@@ -9,6 +9,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -127,6 +128,8 @@ internal fun PlayingFrom(
     compactProgress: Float,
     lyricSource: Source? = null,
     lyricSourceSplit: Float = 0f,
+    clickable: Boolean = false,
+    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     if (context == null && (lyricSource == null || lyricSourceSplit <= 0.01f)) return
@@ -134,7 +137,20 @@ internal fun PlayingFrom(
     val split = lyricSourceSplit.coerceIn(0f, 1f)
     val density = LocalDensity.current
 
-    BoxWithConstraints(modifier.fillMaxWidth().height(44.dp)) {
+    BoxWithConstraints(
+        modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .then(
+                if (clickable && onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                        onClick = onClick,
+                    )
+                } else Modifier,
+            ),
+    ) {
         val maxW = constraints.maxWidth.toFloat()
         if (context != null && p < 0.99f) {
             Column(

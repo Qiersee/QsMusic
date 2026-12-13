@@ -666,6 +666,12 @@ class RecommendationEngine @Inject constructor(
         }
     }
 
+    fun reloadAfterRestore() {
+        _seaLibraryIds.value = loadSeaLibraryIdsSync()
+        _archivesVersion.value++
+        _statsVersion.value++
+    }
+
     fun isSeaLibraryPlaylist(playlistId: String): Boolean = playlistId in _seaLibraryIds.value
 
     suspend fun toggleSeaLibraryPlaylist(playlistId: String): Boolean = withContext(Dispatchers.IO) {

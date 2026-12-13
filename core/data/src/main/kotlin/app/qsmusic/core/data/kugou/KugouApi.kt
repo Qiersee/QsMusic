@@ -247,16 +247,44 @@ class KugouApi @Inject constructor(@ApplicationContext context: Context) {
     }
 
     private fun cloudRequest(path: String, params: Map<String, String>, body: String? = null): JsonObject {
-        val args = params + mapOf("appid" to APPID, "clientver" to CLIENTVER, "mid" to mid, "dfid" to dfid,
-            "clienttime" to (System.currentTimeMillis() / 1000).toString(), "uuid" to mid)
-        val req = Request.Builder().url(signedUrl("https://gateway.kugou.com/$path", args, body.orEmpty()))
-            .header("User-Agent", UA).header("mid", mid).header("dfid", dfid)
-        if (body != null) req.header("x-router", "cloudlist.service.kugou.com")
-            .post(body.toRequestBody("application/json".toMediaType()))
+        val ts = (System.currentTimeMillis() / 1000).toString()
+        val uid = prefs.getString(KEY_UID, null)?.takeIf { it.isNotBlank() }
+        val tok = prefs.getString(KEY_TOKEN, null)?.takeIf { it.isNotBlank() }
+        val defaults = buildMap {
+            put("appid", APPID)
+            put("clientver", CLIENTVER)
+            put("mid", mid)
+            put("dfid", dfid)
+            put("clienttime", ts)
+            put("uuid", "-")
+            if (uid != null) put("userid", uid)
+            if (tok != null) put("token", tok)
+        }
+        val args = defaults + params
+        val req = Request.Builder()
+            .url(signedUrl("https://gateway.kugou.com/$path", args, body.orEmpty()))
+            .header("User-Agent", UA)
+            .header("mid", mid)
+            .header("dfid", dfid)
+            .header("clienttime", ts)
+            .header("kg-rc", "1")
+            .header("kg-thash", "5d816a0")
+            .header("kg-rec", "1")
+            .header("kg-rf", "B9EDA08A64250DEFFBCADDEE00F8F25F")
+        if (body != null) {
+            req.header("x-router", "cloudlist.service.kugou.com")
+                .post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
+        }
         http.newCall(req.build()).execute().use {
-            if (!it.isSuccessful) throw IOException("KuGou: " + UiText.CouldnTLoadPlaylist())
-            val root = json.parseToJsonElement(it.body.string()).jsonObject
-            if (root.str("status") == "0") throw IOException("KuGou: " + UiText.EmptyResponse())
+            if (!it.isSuccessful) throw IOException("KuGou: " + UiText.CouldnTLoadPlaylist() + " (${it.code})")
+            val raw = it.body.string()
+            val root = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
+                ?: throw IOException("KuGou: " + UiText.InvalidResponse())
+            val errCode = (root.str("error_code") ?: root.str("errcode"))?.toIntOrNull() ?: 0
+            if (root.str("status") == "0" || errCode != 0) {
+                val msg = root.str("errmsg") ?: root.str("error") ?: root.str("msg")
+                throw IOException("KuGou: " + (msg?.takeIf { s -> s.isNotBlank() } ?: UiText.EmptyResponse()) + if (errCode != 0) " ($errCode)" else "")
+            }
             return root["data"] as? JsonObject ?: root
         }
     }
@@ -268,10 +296,11 @@ class KugouApi @Inject constructor(@ApplicationContext context: Context) {
         for (page in 1..20) {
             val body = buildJsonObject {
                 put("userid", uid); put("token", token); put("total_ver", 979)
-                put("type", 2); put("page", page); put("pagesize", 50)
+                put("type", 2); put("page", page); put("pagesize", 30)
             }.toString()
             val data = cloudRequest("v7/get_all_list", mapOf("plat" to "1", "userid" to uid, "token" to token), body)
-            val rows = (data["info"] ?: data["list"])?.arr() ?: throw IOException("KuGou: " + UiText.InvalidResponse())
+            val rows = (data["info"] ?: data["list"])?.arr().orEmpty()
+            if (rows.isEmpty()) break
             for (row in rows.filterIsInstance<JsonObject>()) {
                 val id = row.str("global_collection_id")?.takeIf { it.isNotBlank() } ?: continue
                 val name = row.str("name") ?: row.str("listname") ?: continue
@@ -280,7 +309,7 @@ class KugouApi @Inject constructor(@ApplicationContext context: Context) {
                     row.str("count")?.toIntOrNull() ?: 0, row.str("nickname"),
                     isLiked = name in setOf("我喜欢", "我喜欢的音乐", "我的收藏") || row.str("listid") == "1"))
             }
-            if (rows.size < 50) break
+            if (rows.size < 30) break
         }
         lists.distinctBy { it.id }
     }
@@ -289,18 +318,41 @@ class KugouApi @Inject constructor(@ApplicationContext context: Context) {
         val songs = mutableListOf<Track>()
         for (page in 0 until 50) {
             val data = cloudRequest("pubsongs/v2/get_other_list_file_nofilt", mapOf(
-                "global_collection_id" to id, "begin_idx" to (page * 100).toString(), "pagesize" to "100",
-                "area_code" to "1", "plat" to "1", "type" to "1", "mode" to "1", "personal_switch" to "1"))
-            val rows = (data["info"] ?: data["list"])?.arr() ?: throw IOException("KuGou: " + UiText.InvalidResponse())
+                "global_collection_id" to id,
+                "begin_idx" to (page * 100).toString(),
+                "pagesize" to "100",
+                "area_code" to "1",
+                "plat" to "1",
+                "type" to "1",
+                "mode" to "1",
+                "personal_switch" to "1",
+                "extend_fields" to "abtags,hot_cmt,popularization",
+            ))
+            val rows = (data["songs"] ?: data["info"] ?: data["list"])?.arr()
+                ?: if ((data.str("count")?.toIntOrNull() ?: 0) == 0) break else throw IOException("KuGou: " + UiText.InvalidResponse())
+            if (rows.isEmpty()) break
             for (row in rows.filterIsInstance<JsonObject>()) {
                 val hash = row.str("hash")?.takeIf { it.isNotBlank() } ?: continue
-                val file = row.str("filename").orEmpty()
-                val title = row.str("songname") ?: file.substringAfter(" - ")
+                val fullName = row.str("name") ?: row.str("filename").orEmpty()
+                val title = row.str("songname")?.takeIf { it.isNotBlank() }
+                    ?: if (" - " in fullName) fullName.substringAfter(" - ").trim() else fullName.trim()
                 if (title.isBlank()) continue
-                val singer = row.str("singername") ?: file.substringBefore(" - ", "")
-                songs.add(Track(Source.Kugou, hash, title, listOf(Artist("", singer)), row.str("album_name").orEmpty(),
-                    row.str("cover")?.replace("{size}", "400")?.https(),
-                    (row.str("duration")?.toLongOrNull() ?: 0L) * 1000).withCatalog())
+                val singerList = row["singerinfo"]?.arr().orEmpty()
+                    .filterIsInstance<JsonObject>()
+                    .mapNotNull { s -> s.str("name")?.takeIf { it.isNotBlank() }?.let { Artist("", it) } }
+                val fallbackSinger = row.str("singername")?.takeIf { it.isNotBlank() }
+                    ?: if (" - " in fullName) fullName.substringBefore(" - ").trim() else ""
+                val artists = singerList.ifEmpty {
+                    fallbackSinger.split("、", "/", ",").map { it.trim() }.filter { it.isNotEmpty() }.map { Artist("", it) }
+                }.ifEmpty { listOf(Artist("", UiText.UnknownArtist())) }
+                val album = (row["albuminfo"] as? JsonObject)?.str("name")?.takeIf { it.isNotBlank() }
+                    ?: row.str("album_name")?.takeIf { it.isNotBlank() }
+                    ?: row.str("remark").orEmpty()
+                val cover = (row.str("cover") ?: (row["trans_param"] as? JsonObject)?.str("union_cover"))
+                    ?.replace("{size}", "400")?.https()
+                val durationMs = row.str("timelen")?.toLongOrNull()?.takeIf { it > 0L }
+                    ?: ((row.str("duration")?.toLongOrNull() ?: 0L) * 1000L)
+                songs.add(Track(Source.Kugou, hash, title, artists, album, cover, durationMs).withCatalog())
             }
             if (rows.size < 100) break
         }

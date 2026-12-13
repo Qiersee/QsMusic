@@ -31,7 +31,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -51,6 +50,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
@@ -71,6 +71,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -238,15 +239,20 @@ private fun NowPlayingSheet(
     val starAnchor = rememberMorphAnchor()
     val qualityAnchor = rememberMorphAnchor()
     val toolsAnchor = rememberMorphAnchor()
+    val lyricSourceAnchor = rememberMorphAnchor()
     val context = LocalContext.current
     val message by player.message.collectAsStateWithLifecycle()
     LaunchedEffect(message) {
         message?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show(); player.consumeMessage() }
     }
     val settings by player.settings.collectAsStateWithLifecycle()
+    val lyricProviders by player.lyricProviders.collectAsStateWithLifecycle()
     var enriched by remember(p.track) { mutableStateOf<Track?>(null) }
     LaunchedEffect(p.track) { p.track?.let { enriched = player.catalogTrack(it) } }
     val track = enriched ?: p.track
+    val currentLyricProvider = track?.let { lyricProviders[it.key] }?.takeIf { provider ->
+        provider.source?.let { settings.isFeatureEnabled(it, app.qsmusic.core.model.PlatformFeature.Lyrics) } != false
+    } ?: app.qsmusic.core.data.lyrics.LyricsRepository.LyricProvider.Auto
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -254,9 +260,11 @@ private fun NowPlayingSheet(
     var mode by remember { mutableStateOf(if (settings.showLyricsByDefault) Mode.Lyrics else Mode.Art) }
     var lyrics by remember(track?.key) { mutableStateOf<Lyrics?>(null) }
     var lyricsAttempt by remember(track?.key) { mutableIntStateOf(0) }
-    LaunchedEffect(track?.key, lyricsAttempt) {
+    LaunchedEffect(track?.key, lyricsAttempt, currentLyricProvider, settings.platformFeatures) {
         val t = track ?: return@LaunchedEffect
-        lyrics = player.lyricsFor(t)
+        lyrics = null
+        val result = player.lyricsFor(t)
+        if (isActive) lyrics = result
     }
 
     val noLyrics = lyrics?.lines?.isEmpty() == true
@@ -264,9 +272,11 @@ private fun NowPlayingSheet(
     LaunchedEffect(lyrics) {
         val l = lyrics ?: return@LaunchedEffect
         if (l.lines.isNotEmpty() && openLyricsWhenFound) { openLyricsWhenFound = false; mode = Mode.Lyrics }
-        if (l.lines.isEmpty() && mode == Mode.Lyrics) mode = Mode.Art
+        if (l.lines.isEmpty() && mode == Mode.Lyrics && currentLyricProvider == app.qsmusic.core.data.lyrics.LyricsRepository.LyricProvider.Auto) {
+            mode = Mode.Art
     }
 
+    }
     var motionTarget by remember { mutableStateOf<MotionArtworkRepository.MotionArt?>(null) }
     var motion by remember { mutableStateOf<MotionArtworkRepository.MotionArt?>(null) }
     var motionReady by remember { mutableStateOf(false) }
@@ -580,10 +590,34 @@ private fun NowPlayingSheet(
                     compactProgress = m,
                     lyricSource = shownLyricSource,
                     lyricSourceSplit = lyricSourceSplit,
+                    clickable = mode == Mode.Lyrics && track != null,
+                    onClick = {
+                        val t = track ?: return@PlayingFrom
+                        lastTouch = System.currentTimeMillis()
+                        val providers = player.availableLyricProviders()
+                        lyricSourceAnchor.open(
+                            providers.map { prov ->
+                                MorphMenuItem(prov.label, checked = prov == currentLyricProvider) {
+                                    player.setLyricProvider(t.key, prov)
+                                }
+                            },
+                            width = 190.dp,
+                            bare = true,
+                        ) {
+                            PlayingFrom(
+                                p.context,
+                                t.source,
+                                compactProgress = 1f,
+                                lyricSource = shownLyricSource,
+                                lyricSourceSplit = lyricSourceSplit,
+                            )
+                        }
+                    },
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .padding(top = with(density) { statusTop.toDp() } + 18.dp, start = 28.dp, end = 28.dp),
+                        .padding(top = with(density) { statusTop.toDp() } + 18.dp, start = 28.dp, end = 28.dp)
+                        .then(lyricSourceAnchor.modifier),
                 )
 
                 val titleY = lerpF(bigRect.bottom + titleGap, smallRect.top + with(density) { 8.dp.toPx() }, m)
@@ -598,6 +632,39 @@ private fun NowPlayingSheet(
                     var titleBoxW by remember { mutableIntStateOf(0) }
                     var titleTextW by remember(track?.key) { mutableIntStateOf(0) }
                     var artistTextW by remember(track?.key) { mutableIntStateOf(0) }
+                    val titleScroll = remember(track?.key) { Animatable(0f) }
+                    val artistScroll = remember(track?.key) { Animatable(0f) }
+                    val marqueeGap = 48.dp
+                    val marqueeGapPx = with(density) { marqueeGap.toPx() }
+                    val marqueeVelPx = with(density) { 40.dp.toPx() }
+                    val titleOverflows = titleBoxW > 0 && titleTextW > titleBoxW
+                    val artistOverflows = titleBoxW > 0 && artistTextW > titleBoxW
+                    LaunchedEffect(track?.key, titleBoxW, titleTextW, artistTextW) {
+                        titleScroll.snapTo(0f)
+                        artistScroll.snapTo(0f)
+                        if (!titleOverflows && !artistOverflows) return@LaunchedEffect
+                        val titleDist = if (titleOverflows) titleTextW + marqueeGapPx else 0f
+                        val artistDist = if (artistOverflows) artistTextW + marqueeGapPx else 0f
+                        val titleMs = ((titleDist / marqueeVelPx) * 1000f).roundToInt().coerceAtLeast(1)
+                        val artistMs = ((artistDist / marqueeVelPx) * 1000f).roundToInt().coerceAtLeast(1)
+                        while (isActive) {
+                            delay(3_000L)
+                            kotlinx.coroutines.coroutineScope {
+                                if (titleOverflows) {
+                                    launch {
+                                        titleScroll.animateTo(titleDist, tween(titleMs, easing = androidx.compose.animation.core.LinearEasing))
+                                        titleScroll.snapTo(0f)
+                                    }
+                                }
+                                if (artistOverflows) {
+                                    launch {
+                                        artistScroll.animateTo(artistDist, tween(artistMs, easing = androidx.compose.animation.core.LinearEasing))
+                                        artistScroll.snapTo(0f)
+                                    }
+                                }
+                            }
+                        }
+                    }
                     Column(
                         Modifier
                             .weight(1f)
@@ -606,29 +673,26 @@ private fun NowPlayingSheet(
                             .clip(RoundedCornerShape(8.dp))
                             .clickable(enabled = track != null) { goMenu = true },
                     ) {
-                        Text(
-                            track?.title ?: UiText.NotPlaying(),
+                        SyncedMarqueeText(
+                            text = track?.title ?: UiText.NotPlaying(),
                             color = Color.White,
                             fontSize = lerpF(21f, 17f, m).sp,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            onTextLayout = { titleTextW = it.size.width },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .fadeRightEdge(titleBoxW > 0 && titleTextW > titleBoxW)
-                                .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2500, velocity = 40.dp),
+                            scrollPx = { titleScroll.value },
+                            overflows = titleOverflows,
+                            gap = marqueeGap,
+                            onMeasureWidth = { titleTextW = it },
                         )
-                        Text(
-                            track?.artistText.orEmpty(),
+                        SyncedMarqueeText(
+                            text = track?.artistText.orEmpty(),
                             color = Color.White.copy(alpha = 0.80f),
                             fontSize = lerpF(20f, 16f, m).sp,
-                            maxLines = 1,
-                            onTextLayout = { artistTextW = it.size.width },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 2.dp)
-                                .fadeRightEdge(titleBoxW > 0 && artistTextW > titleBoxW)
-                                .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2500, velocity = 40.dp),
+                            fontWeight = FontWeight.Normal,
+                            scrollPx = { artistScroll.value },
+                            overflows = artistOverflows,
+                            gap = marqueeGap,
+                            onMeasureWidth = { artistTextW = it },
+                            modifier = Modifier.padding(top = 2.dp),
                         )
                     }
                     track?.let { t ->
@@ -850,7 +914,7 @@ private fun NowPlayingSheet(
                     ) {
                         ToggleGlyph(R.drawable.ic_lyrics, UiText.Lyrics(), mode == Mode.Lyrics, dimmed = noLyrics && mode != Mode.Lyrics) {
                             lastTouch = System.currentTimeMillis()
-                            if (noLyrics && mode != Mode.Lyrics) {
+                            if (noLyrics && mode != Mode.Lyrics && currentLyricProvider == app.qsmusic.core.data.lyrics.LyricsRepository.LyricProvider.Auto) {
                                 openLyricsWhenFound = true
                                 lyricsAttempt++
                             } else {
@@ -1318,21 +1382,78 @@ private fun formatLyricOffset(ms: Long): String {
 }
 
 @Composable
-private fun Modifier.fadeRightEdge(active: Boolean, width: androidx.compose.ui.unit.Dp = 28.dp): Modifier {
-    val strength by animateFloatAsState(if (active) 1f else 0f, tween(240), label = "rightFade")
-    if (strength <= 0.01f) return this
+private fun SyncedMarqueeText(
+    text: String,
+    color: Color,
+    fontSize: androidx.compose.ui.unit.TextUnit,
+    fontWeight: FontWeight,
+    scrollPx: () -> Float,
+    overflows: Boolean,
+    gap: androidx.compose.ui.unit.Dp,
+    onMeasureWidth: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scrolling by rememberUpdatedState(scrollPx)
+    val moved by remember { derivedStateOf { scrolling() > 1f } }
+    Box(
+        modifier
+            .fillMaxWidth()
+            .fadeHorizontalEdges(fadeLeft = overflows && moved, fadeRight = overflows)
+            .clipToBounds(),
+    ) {
+        Row(
+            Modifier
+                .wrapContentWidth(unbounded = true, align = Alignment.Start)
+                .graphicsLayer { translationX = -scrollPx() },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text,
+                color = color,
+                fontSize = fontSize,
+                fontWeight = fontWeight,
+                maxLines = 1,
+                softWrap = false,
+                onTextLayout = { onMeasureWidth(it.size.width) },
+            )
+            if (overflows) {
+                Spacer(Modifier.width(gap))
+                Text(
+                    text,
+                    color = color,
+                    fontSize = fontSize,
+                    fontWeight = fontWeight,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Modifier.fadeHorizontalEdges(
+    fadeLeft: Boolean,
+    fadeRight: Boolean,
+    width: androidx.compose.ui.unit.Dp = 26.dp,
+): Modifier {
+    val leftStrength by animateFloatAsState(if (fadeLeft) 1f else 0f, tween(200), label = "leftFade")
+    val rightStrength by animateFloatAsState(if (fadeRight) 1f else 0f, tween(240), label = "rightFade")
+    if (leftStrength <= 0.01f && rightStrength <= 0.01f) return this
     return this
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
             drawContent()
-            val fadeW = width.toPx().coerceAtMost(size.width * 0.45f)
-            val startX = (size.width - fadeW).coerceAtLeast(0f)
-            val startFrac = (startX / size.width.coerceAtLeast(1f)).coerceIn(0f, 0.99f)
+            val w = size.width.coerceAtLeast(1f)
+            val fadeW = width.toPx().coerceAtMost(w * 0.35f)
+            val leftFrac = (fadeW / w).coerceIn(0.01f, 0.45f)
+            val rightFrac = ((w - fadeW) / w).coerceIn(0.55f, 0.99f)
             drawRect(
                 brush = Brush.horizontalGradient(
-                    0f to Color.Black,
-                    startFrac to Color.Black,
-                    1f to Color.Black.copy(alpha = 1f - strength),
+                    0f to Color.Black.copy(alpha = 1f - leftStrength),
+                    leftFrac to Color.Black,
+                    rightFrac to Color.Black,
+                    1f to Color.Black.copy(alpha = 1f - rightStrength),
                 ),
                 blendMode = BlendMode.DstIn,
             )

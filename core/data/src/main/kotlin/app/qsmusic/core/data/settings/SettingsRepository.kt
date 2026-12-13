@@ -107,6 +107,35 @@ class SettingsRepository @Inject constructor(
         )
     }
 
+    private val backupBooleans = listOf(lyricsKey, translationKey, inlineLyricKey, animatedArtworkKey)
+    private val backupStrings = listOf(
+        themeKey, libraryLayoutKey, tabReselectKey, navStyleKey, lyricAlignmentKey,
+        wifiQualityKey, cellularQualityKey, searchPriorityKey, playbackPriorityKey,
+        recommendationOrderKey, hiddenRecommendationsKey, hiddenPlaylistsKey, pinnedSourcesKey,
+    ) + Source.entries.flatMap { listOf(platformKey(it), seenKey(it)) }
+
+    internal suspend fun backupPreferences(): Map<String, String> {
+        val values = context.dataStore.data.first()
+        return buildMap {
+            backupBooleans.forEach { k -> values[k]?.let { put(k.name, it.toString()) } }
+            backupStrings.forEach { k -> values[k]?.let { put(k.name, it) } }
+        }
+    }
+
+    internal suspend fun restorePreferences(values: Map<String, String>) {
+        require(values.keys.all { name -> backupBooleans.any { it.name == name } || backupStrings.any { it.name == name } })
+        context.dataStore.edit { prefs ->
+            backupBooleans.forEach { k ->
+                prefs.remove(k)
+                values[k.name]?.let { prefs[k] = it.toBooleanStrict() }
+            }
+            backupStrings.forEach { k ->
+                prefs.remove(k)
+                values[k.name]?.let { prefs[k] = it }
+            }
+        }
+    }
+
     suspend fun currentSettings(): AppSettings = settings.first()
 
     fun isWifi(): Boolean = runCatching {

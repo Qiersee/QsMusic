@@ -150,6 +150,17 @@
     <string name="qs_liked_songs">Liked songs</string>
     <string name="qs_net_ease_music">NetEase Music</string>
     <string name="qs_kugou_music">KuGou Music</string>
+    <string name="qs_disclaimer">Disclaimer</string>
+    <string name="qs_disclaimer_body">QsMusic is an independent, unofficial client. It is not affiliated with, endorsed by or acting on behalf of any music service. It grants no music rights, subscriptions or access to paid content. Music, lyrics, artwork, trademarks and other third-party content belong to their respective owners.\n\nOnly use accounts and content you are authorized to access. Follow applicable law and each service’s terms. Saving artwork does not grant rights to republish, commercialize or sublicense it.\n\nChanges to third-party APIs or websites may disrupt sign-in, playback and library sync or restrict account access. Editing favorites and playlists may change your account on the service. Back up important data.\n\nThe software is provided as is. To the extent permitted by law, the authors and contributors do not guarantee availability, accuracy or fitness for a particular purpose and accept no liability for losses from use or inability to use it. Mandatory rights and liabilities remain unaffected.</string>
+    <string name="qs_backup_title">Data backup</string>
+    <string name="qs_backup_export">Export ZIP</string>
+    <string name="qs_backup_import">Import ZIP</string>
+    <string name="qs_backup_hint">Includes settings, listening and search history, statistics, lyric preferences, playlist order and custom covers. Backups are unencrypted and exclude credentials, music and cloud playlists.</string>
+    <string name="qs_backup_confirm">Importing replaces the corresponding local data. Platform accounts stay unchanged. Only import trusted QsMusic backups. Consider exporting your current data first.</string>
+    <string name="qs_backup_saved">Backup exported</string>
+    <string name="qs_backup_restored">Import complete. Restart the app to refresh all data.</string>
+    <string name="qs_backup_invalid">Import failed. Check that this is a valid QsMusic ZIP backup.</string>
+    <string name="qs_backup_failed">Export failed. Check storage space and file permissions.</string>
     <string name="qs_automatic">Automatic</string>
     <string name="qs_no_recommendations_yet">No recommendations yet</string>
     <string name="qs_home">Home</string>

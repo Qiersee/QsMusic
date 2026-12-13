@@ -48,7 +48,7 @@ android {
         targetSdk = libs.versions.targetSdk.get().toInt()
 
         val beta = 1
-        versionCode = 52 + beta
+        versionCode = 53 + beta
         versionName = "0.1.0.b$beta"
     }
 

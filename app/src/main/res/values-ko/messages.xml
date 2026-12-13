@@ -150,6 +150,17 @@
     <string name="qs_liked_songs">좋아요 표시한 곡</string>
     <string name="qs_net_ease_music">NetEase Music</string>
     <string name="qs_kugou_music">KuGou Music</string>
+    <string name="qs_disclaimer">면책 조항</string>
+    <string name="qs_disclaimer_body">QsMusic은 독립적인 비공식 클라이언트이며 각 서비스를 대리하거나 제휴 또는 보증을 받지 않습니다. 음악 저작권, 구독이나 유료 콘텐츠 접근 권한을 제공하지 않습니다. 음악, 가사, 앨범 표지, 상표 등은 각 권리자에게 귀속됩니다.\n\n사용 권한이 있는 계정과 콘텐츠만 이용하고 관련 법률과 서비스 약관을 준수하세요. 표지를 저장해도 재배포, 상업적 이용이나 재허가 권리가 생기지 않습니다.\n\n외부 API나 웹사이트 변경으로 로그인, 재생, 동기화에 문제가 생기거나 계정이 제한될 수 있습니다. 즐겨찾기와 플레이리스트 변경은 서비스 계정에 직접 반영될 수 있으므로 중요한 자료는 백업하세요.\n\n소프트웨어는 있는 그대로 제공됩니다. 법이 허용하는 범위에서 작성자와 기여자는 지속적인 이용 가능성, 정확성이나 특정 목적 적합성을 보증하지 않으며 이용 또는 이용 불가로 인한 손해에 책임지지 않습니다. 법으로 배제할 수 없는 권리와 책임은 유지됩니다.</string>
+    <string name="qs_backup_title">데이터 백업</string>
+    <string name="qs_backup_export">ZIP 내보내기</string>
+    <string name="qs_backup_import">ZIP 가져오기</string>
+    <string name="qs_backup_hint">설정, 재생 및 검색 기록, 통계, 가사 설정, 재생목록 순서와 맞춤 표지를 포함합니다. 암호화되지 않으며 로그인 정보, 음악, 클라우드 재생목록은 제외됩니다.</string>
+    <string name="qs_backup_confirm">기기의 해당 데이터를 덮어씁니다. 플랫폼 계정은 변경되지 않습니다. 먼저 현재 데이터를 내보내고 신뢰할 수 있는 QsMusic 백업만 가져오세요.</string>
+    <string name="qs_backup_saved">백업을 내보냈습니다</string>
+    <string name="qs_backup_restored">가져왔습니다. 앱을 다시 시작해 모든 변경 사항을 적용하세요.</string>
+    <string name="qs_backup_invalid">가져오지 못했습니다. 유효한 QsMusic ZIP 백업인지 확인하세요.</string>
+    <string name="qs_backup_failed">내보내지 못했습니다. 저장 공간과 파일 권한을 확인하세요.</string>
     <string name="qs_automatic">자동</string>
     <string name="qs_no_recommendations_yet">추천 곡이 없습니다</string>
     <string name="qs_home">홈</string>

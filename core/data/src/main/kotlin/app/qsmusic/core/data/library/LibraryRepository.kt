@@ -153,6 +153,28 @@ class LibraryRepository @Inject constructor(
         out
     }
 
+    suspend fun refreshPlatformRecommendations(src: Source): List<Playlist> {
+        val session = owner(src)
+        val online = when (src) {
+            Source.Netease -> if (netease.isLoggedIn) recommendPlaylists(refresh = true) else emptyList()
+            Source.Spotify -> if (spotifyAuth.loggedIn.value) spotify.recommendPlaylists() else emptyList()
+            Source.QQ -> qq.recommendPlaylists()
+            Source.Kugou -> kugou.recommendPlaylists()
+            Source.AppleMusic -> if (apple.loggedIn.value) apple.recommendPlaylists() else emptyList()
+            Source.YouTube -> youtube.recommendPlaylists()
+        }
+        if (owner(src) != session) return emptyList()
+        if (online.isEmpty()) return emptyList()
+        online.forEach { playlists.putIfAbsent(it.id, it) }
+        cache.saveLists("recommend:$session", online)
+        if (owner(src) != session) return emptyList()
+        synchronized(this) {
+            val prev = cachedRecommendPlaylistsByPlatform()
+            recommendationOwners = recommendationOwners + (src to session)
+            recommendedByPlatform = LocalDate.now() to (prev + (src to online))
+        }
+        return online
+    }
     suspend fun moreRecommendations(src: Source, page: Int, existing: List<Playlist>): List<Playlist> {
         val session = owner(src)
         val incoming = when (src) {
@@ -508,6 +530,8 @@ class LibraryRepository @Inject constructor(
         persist(playlist.source)
         _libraryVersion.value++
     }
+
+    internal fun notifyBackupRestored() { _libraryVersion.value++ }
 
     fun orderLocally(items: List<Playlist>, liked: Boolean) {
         val key = if (liked) "likedIds" else "ids"

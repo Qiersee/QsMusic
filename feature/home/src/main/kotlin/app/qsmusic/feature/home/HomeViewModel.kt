@@ -47,6 +47,7 @@ data class HomeUiState(
     val seaLoading: Boolean = false,
     val rowLimits: Map<Source, Int> = emptyMap(),
     val loadingRows: Set<Source> = emptySet(),
+    val refreshingRows: Set<Source> = emptySet(),
     val endedRows: Set<Source> = emptySet(),
 
     val likedPlaylists: List<Playlist> = emptyList(),
@@ -165,7 +166,7 @@ class HomeViewModel @Inject constructor(
 
     fun loadMore(src: Source) {
         val current = content.value
-        if (src in current.loadingRows || src in current.endedRows) return
+        if (src in current.refreshingRows || src in current.loadingRows || src in current.endedRows) return
         val list = rawRecommends.value[src] ?: return
         val limit = current.rowLimits[src] ?: 8
         if (list.size > limit) {
@@ -191,6 +192,32 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    fun refreshPlatform(src: Source) {
+        if (src in content.value.refreshingRows) return
+        pageJobs.remove(src)?.cancel()
+        content.update {
+            it.copy(
+                refreshingRows = it.refreshingRows + src,
+                loadingRows = it.loadingRows - src,
+            )
+        }
+        pageJobs[src] = viewModelScope.launch {
+            try {
+                val fresh = library.refreshPlatformRecommendations(src)
+                if (fresh.isNotEmpty()) {
+                    pages.remove(src)
+                    rawRecommends.update { it + (src to fresh) }
+                    content.update { it.copy(endedRows = it.endedRows - src, rowLimits = it.rowLimits - src) }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                content.update { it.copy(message = UiText.CouldnTLoad()) }
+            } finally {
+                content.update { it.copy(refreshingRows = it.refreshingRows - src) }
+            }
+        }
+    }
     fun refresh() = load(
         AuthSnapshot(
             account.profile.value,
@@ -207,7 +234,7 @@ class HomeViewModel @Inject constructor(
         pageJobs.values.forEach { it.cancel() }
         pageJobs.clear()
         pages.clear()
-        content.update { it.copy(rowLimits = emptyMap(), endedRows = emptySet(), loadingRows = emptySet()) }
+        content.update { it.copy(refreshingRows = emptySet(), rowLimits = emptyMap(), endedRows = emptySet(), loadingRows = emptySet()) }
         loadJob = viewModelScope.launch {
             if (!refresh) rawRecommends.value = library.savedRecommendations() + library.cachedRecommendPlaylistsByPlatform()
             val allListsJob = async { runCatching { library.allPlaylists(auth.netease?.userId, refresh) }.getOrNull() }

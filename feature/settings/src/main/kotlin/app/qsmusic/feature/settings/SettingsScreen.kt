@@ -446,6 +446,7 @@ fun SettingsScreen(
             SettingsDivider()
             SettingsRow(UiText.PlaylistOrderAndVisibility(), icon = R.drawable.ic_eye_off, iconColor = SystemGray, value = (settings.hiddenPlaylists.size + settings.hiddenRecommendations.size).takeIf { it > 0 }?.toString(), onClick = onOpenHidden)
         }
+        BackupControls()
         SettingsGroup(title = UiText.Accounts()) {
             PlatformAccountRow(
                 title = UiText.NetEaseMusic(),
@@ -646,7 +647,11 @@ private val OpenSourceCredits = listOf(
 )
 
 @Composable
-fun AboutScreen(contentPadding: PaddingValues, onBack: () -> Unit) {
+fun AboutScreen(
+    contentPadding: PaddingValues,
+    onBack: () -> Unit,
+    onOpenDisclaimer: () -> Unit = {},
+) {
     val context = LocalContext.current
     val version = versionName()
     val appIcon = remember {
@@ -654,7 +659,7 @@ fun AboutScreen(contentPadding: PaddingValues, onBack: () -> Unit) {
     }
     SettingsPage(UiText.About(), contentPadding, onBack) {
         Column(
-            Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 12.dp),
+            Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -665,7 +670,9 @@ fun AboutScreen(contentPadding: PaddingValues, onBack: () -> Unit) {
             if (version.isNotBlank()) {
                 Text("v$version", style = MaterialTheme.typography.bodyMedium, color = Qs.colors.secondaryLabel)
             }
-            Text("Created by Qiersee & His AIs", style = MaterialTheme.typography.bodySmall, color = Qs.colors.tertiaryLabel)
+        }
+        SettingsGroup {
+            SettingsRow(UiText.Disclaimer(), icon = R.drawable.ic_info, iconColor = SystemGray, onClick = onOpenDisclaimer)
         }
         var document by rememberSaveable { mutableStateOf<String?>(null) }
         val documents = remember(context) {
@@ -710,6 +717,43 @@ fun AboutScreen(contentPadding: PaddingValues, onBack: () -> Unit) {
             documents.forEachIndexed { index, file ->
                 if (index > 0) SettingsDivider(withIcon = false)
                 SettingsRow(title = file.substringAfterLast('/'), onClick = { document = file })
+            }
+        }
+        Box(
+            Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 28.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.size(width = 86.dp, height = 28.dp)) {
+                Image(
+                    painter = painterResource(R.drawable.sig_qiersee_text),
+                    contentDescription = "qiersee.",
+                    contentScale = ContentScale.Fit,
+                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Qs.colors.label),
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Image(
+                    painter = painterResource(R.drawable.sig_qiersee_dot),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun DisclaimerScreen(contentPadding: PaddingValues, onBack: () -> Unit) {
+    SettingsPage(UiText.Disclaimer(), contentPadding, onBack) {
+        SettingsGroup {
+            UiText.DisclaimerBody().split("\n\n").forEachIndexed { index, body ->
+                if (index > 0) SettingsDivider(withIcon = false)
+                Text(
+                    body,
+                    color = Qs.colors.label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                )
             }
         }
     }

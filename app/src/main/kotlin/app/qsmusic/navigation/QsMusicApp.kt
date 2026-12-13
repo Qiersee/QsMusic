@@ -105,6 +105,7 @@ import app.qsmusic.core.model.Source
 import app.qsmusic.core.model.TabReselect
 import app.qsmusic.feature.settings.AboutScreen
 import app.qsmusic.feature.settings.AppearanceSettingsScreen
+import app.qsmusic.feature.settings.DisclaimerScreen
 import app.qsmusic.feature.settings.KugouAccountScreen
 import app.qsmusic.feature.settings.KugouLoginScreen
 import app.qsmusic.feature.settings.ListeningStatsScreen
@@ -140,6 +141,7 @@ private object Routes {
     const val DAILY_ARCHIVE_DETAIL = "daily/archive/{${DailyArchiveDetailViewModel.DATE_ARG}}?autoPlay={${DailyArchiveDetailViewModel.AUTO_PLAY_ARG}}"
     fun dailyArchiveDetail(date: String, autoPlay: Boolean = false) = "daily/archive/${Uri.encode(date)}?autoPlay=$autoPlay"
     const val ABOUT = "settings/about"
+    const val DISCLAIMER = "settings/about/disclaimer"
     const val NETEASE_LOGIN = "netease/login"
     const val SPOTIFY_LOGIN = "spotify/login"
     const val SPOTIFY_ACCOUNT = "spotify/account"
@@ -439,7 +441,14 @@ fun QsMusicApp() {
                         composable(Routes.SETTINGS_ACCOUNT) {
                             NeteaseAccountScreen(contentPadding, onBack = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.Netease)) })
                         }
-                        composable(Routes.ABOUT) { AboutScreen(contentPadding, onBack = back) }
+                        composable(Routes.ABOUT) {
+                            AboutScreen(
+                                contentPadding,
+                                onBack = back,
+                                onOpenDisclaimer = { nav.navigate(Routes.DISCLAIMER) },
+                            )
+                        }
+                        composable(Routes.DISCLAIMER) { DisclaimerScreen(contentPadding, onBack = back) }
                         composable(Routes.NETEASE_LOGIN) {
                             NeteaseLoginScreen(contentPadding, onBack = back, onLoggedIn = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.Netease)) })
                         }

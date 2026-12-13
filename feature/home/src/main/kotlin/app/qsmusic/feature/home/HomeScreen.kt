@@ -196,7 +196,37 @@ fun HomeScreen(
         }
 
         state.platformRecommends.forEach { (source, playlists) ->
-            item(key = "header:${source.name}") { SectionHeader(UiText.From(platformFullName(source))) }
+            item(key = "header:${source.name}") {
+                val refreshing = source in state.refreshingRows
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 12.dp, top = 20.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = !refreshing) { viewModel.refreshPlatform(source) }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            UiText.From(platformFullName(source)),
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = Qs.colors.label,
+                        )
+                        if (refreshing) {
+                            CircularProgressIndicator(
+                                color = Qs.colors.secondaryLabel,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+            }
             item(key = "row:${source.name}") {
                 val row = rememberLazyListState()
                 val busy = source in state.loadingRows

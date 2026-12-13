@@ -157,6 +157,17 @@ class SearchViewModel @Inject constructor(
 ) : ViewModel() {
     private val prefs = context.getSharedPreferences("search_history", Context.MODE_PRIVATE)
     private val _state = MutableStateFlow(SearchUiState(history = loadHistory()))
+    private val historyListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || key == KEY_ITEMS) _state.update { it.copy(history = loadHistory()) }
+    }
+
+    init { prefs.registerOnSharedPreferenceChangeListener(historyListener) }
+
+    override fun onCleared() {
+        prefs.unregisterOnSharedPreferenceChangeListener(historyListener)
+        super.onCleared()
+    }
+
     val state: StateFlow<SearchUiState> = _state.asStateFlow()
     val spotifyConnected: StateFlow<Boolean> = spotify.connected
     val enabledSearchSources: StateFlow<Set<Source>> = settings.settings

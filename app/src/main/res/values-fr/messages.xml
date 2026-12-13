@@ -150,6 +150,17 @@
     <string name="qs_liked_songs">Titres aimés</string>
     <string name="qs_net_ease_music">NetEase Music</string>
     <string name="qs_kugou_music">KuGou Music</string>
+    <string name="qs_disclaimer">Avertissement</string>
+    <string name="qs_disclaimer_body">QsMusic est un client indépendant et non officiel, sans affiliation, mandat ni approbation des plateformes. Il ne fournit aucun droit musical, abonnement ou accès à des contenus payants. Musique, paroles, pochettes, marques et autres contenus tiers appartiennent à leurs titulaires respectifs.\n\nUtilisez uniquement des comptes et contenus autorisés. Respectez les lois et les conditions des services. Enregistrer une pochette ne confère aucun droit de republication, d’exploitation commerciale ou de sous-licence.\n\nLes changements des API ou sites tiers peuvent perturber la connexion, la lecture et la synchronisation ou limiter l’accès au compte. Les modifications de favoris et playlists peuvent se répercuter sur le compte d’origine. Sauvegardez les données importantes.\n\nCe logiciel est fourni en l’état. Dans les limites légales, les auteurs et contributeurs ne garantissent ni disponibilité, ni exactitude, ni adéquation à un usage particulier et déclinent toute responsabilité pour les pertes liées à son utilisation ou à l’impossibilité de l’utiliser. Les droits et responsabilités impératifs restent applicables.</string>
+    <string name="qs_backup_title">Sauvegarde</string>
+    <string name="qs_backup_export">Exporter en ZIP</string>
+    <string name="qs_backup_import">Importer un ZIP</string>
+    <string name="qs_backup_hint">Réglages, historiques d’écoute et de recherche, statistiques, préférences des paroles, ordre des playlists et pochettes personnalisées. Archive non chiffrée, sans identifiants, musique ni playlists en ligne.</string>
+    <string name="qs_backup_confirm">Les données locales correspondantes seront remplacées. Vos comptes resteront inchangés. Exportez d’abord vos données et importez uniquement des sauvegardes QsMusic fiables.</string>
+    <string name="qs_backup_saved">Sauvegarde exportée</string>
+    <string name="qs_backup_restored">Importation terminée. Relancez l’application pour actualiser les données.</string>
+    <string name="qs_backup_invalid">Échec de l’importation. Vérifiez que le ZIP est une sauvegarde QsMusic valide.</string>
+    <string name="qs_backup_failed">Échec de l’exportation. Vérifiez l’espace libre et les autorisations.</string>
     <string name="qs_automatic">Automatique</string>
     <string name="qs_no_recommendations_yet">Aucune suggestion</string>
     <string name="qs_home">Accueil</string>

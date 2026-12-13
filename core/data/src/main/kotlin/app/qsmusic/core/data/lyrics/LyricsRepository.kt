@@ -1,6 +1,7 @@
 package app.qsmusic.core.data.lyrics
 
 import android.content.Context
+import app.qsmusic.core.model.UiText
 import app.qsmusic.core.data.kugou.KugouApi
 import app.qsmusic.core.data.netease.NeteaseApi
 import app.qsmusic.core.data.qq.QqMusicApi
@@ -41,11 +42,47 @@ class LyricsRepository @Inject constructor(
     private val qq: QqMusicApi,
     private val settings: SettingsRepository,
 ) {
-    private val cache = ConcurrentHashMap<String, Lyrics>()
+    enum class LyricProvider(val source: Source?, private val title: UiText?) {
+        Auto(null, UiText.Automatic),
+        Netease(Source.Netease, UiText.NetEaseMusic),
+        QQ(Source.QQ, UiText.QqMusic),
+        Kugou(Source.Kugou, UiText.KugouMusic),
+        Lrclib(null, null);
+
+        val label: String get() = title?.invoke() ?: "LRCLIB"
+    }
+
+    private val cache = ConcurrentHashMap<Pair<String, LyricProvider>, Lyrics>()
     private val offsetPrefs = context.getSharedPreferences("lyric_offsets", Context.MODE_PRIVATE)
+    private val providerPrefs = context.getSharedPreferences("lyric_providers", Context.MODE_PRIVATE)
     private val _offsets = MutableStateFlow(loadOffsets())
 
+    private val _preferredProviders = MutableStateFlow(loadProviders())
     val offsets: StateFlow<Map<String, Long>> = _offsets.asStateFlow()
+
+    val preferredProviders: StateFlow<Map<String, LyricProvider>> = _preferredProviders.asStateFlow()
+
+    private fun loadProviders(): Map<String, LyricProvider> =
+        providerPrefs.all.mapNotNull { (k, v) ->
+            (v as? String)?.let { name -> LyricProvider.entries.firstOrNull { it.name == name } }?.let { k to it }
+        }.toMap()
+
+    fun setProvider(trackKey: String, provider: LyricProvider) {
+        cache.remove(trackKey to provider)
+        if (provider == LyricProvider.Auto) {
+            providerPrefs.edit().remove(trackKey).apply()
+            _preferredProviders.update { it - trackKey }
+        } else {
+            providerPrefs.edit().putString(trackKey, provider.name).apply()
+            _preferredProviders.update { it + (trackKey to provider) }
+        }
+    }
+
+    internal fun reloadPreferences() {
+        cache.clear()
+        _offsets.value = loadOffsets()
+        _preferredProviders.value = loadProviders()
+    }
 
     private fun loadOffsets(): Map<String, Long> =
         offsetPrefs.all.mapNotNull { (k, v) -> (v as? Number)?.toLong()?.takeIf { it != 0L }?.let { k to it } }.toMap()
@@ -74,26 +111,55 @@ class LyricsRepository @Inject constructor(
     suspend fun lyricsFor(track: Track): Lyrics {
         val cfg = settings.currentSettings()
         if (!cfg.isFeatureEnabled(track.source, PlatformFeature.Lyrics)) return Lyrics.Empty
-        cache[track.key]?.let { return it }
+        val preferred = _preferredProviders.value[track.key]?.takeIf { provider ->
+            provider.source?.let { cfg.isFeatureEnabled(it, PlatformFeature.Lyrics) } != false
+        } ?: LyricProvider.Auto
+        val key = track.key to preferred
+        cache[key]?.takeIf { result ->
+            result.source?.let { cfg.isFeatureEnabled(it, PlatformFeature.Lyrics) } != false
+        }?.let { return it }
+        if (preferred != LyricProvider.Auto) {
+            val picked = runCatching { fetchFromProvider(track, preferred) }.getOrDefault(Lyrics.Empty)
+            if (picked.lines.isNotEmpty()) {
+                val tagged = picked.copy(source = preferred.source)
+                cache[key] = tagged
+                return tagged
+            }
+            return Lyrics.Empty
+        }
         fun allowed(src: Source) = src != track.source && cfg.isFeatureEnabled(src, PlatformFeature.Lyrics)
         val steps: List<Pair<Source?, suspend () -> Lyrics>> = listOf(
             track.source to { own(track) },
-            Source.Netease to { if (allowed(Source.Netease)) borrow(track, { netease.searchSongs(it) }) { t -> netease.lyrics(t.id).let { r -> LyricsParser.fromNetease(r.lrc, r.yrc, r.translation) } } else Lyrics.Empty },
-            Source.QQ to { if (allowed(Source.QQ)) borrow(track, { qq.searchSongs(it, 10) }) { t -> qq.lyrics(t.id).let { (lrc, trans) -> if (lrc != null) LyricsParser.fromNetease(lrc, null, trans) else Lyrics.Empty } } else Lyrics.Empty },
-            Source.Kugou to { if (allowed(Source.Kugou)) borrow(track, { kugou.searchSongs(it, 10) }) { t -> kugou.lyrics(t.id, t.title, t.durationMs)?.let { LyricsParser.fromNetease(it, null, null) } ?: Lyrics.Empty } else Lyrics.Empty },
+            Source.Netease to { if (allowed(Source.Netease)) borrowFrom(track, Source.Netease) else Lyrics.Empty },
+            Source.QQ to { if (allowed(Source.QQ)) borrowFrom(track, Source.QQ) else Lyrics.Empty },
+            Source.Kugou to { if (allowed(Source.Kugou)) borrowFrom(track, Source.Kugou) else Lyrics.Empty },
             null to { fetchLrclib(track) },
         )
         for ((src, step) in steps) {
             val l = runCatching { step() }.getOrDefault(Lyrics.Empty)
             if (l.lines.isNotEmpty()) {
                 val tagged = l.copy(source = src)
-                cache[track.key] = tagged
+                cache[key] = tagged
                 return tagged
             }
         }
         return Lyrics.Empty
     }
 
+    private suspend fun fetchFromProvider(track: Track, provider: LyricProvider): Lyrics = when (provider) {
+        LyricProvider.Auto -> Lyrics.Empty
+        LyricProvider.Lrclib -> fetchLrclib(track)
+        LyricProvider.Netease -> if (track.source == Source.Netease) own(track) else borrowFrom(track, Source.Netease)
+        LyricProvider.QQ -> if (track.source == Source.QQ) own(track) else borrowFrom(track, Source.QQ)
+        LyricProvider.Kugou -> if (track.source == Source.Kugou) own(track) else borrowFrom(track, Source.Kugou)
+    }
+
+    private suspend fun borrowFrom(track: Track, target: Source): Lyrics = when (target) {
+        Source.Netease -> borrow(track, { netease.searchSongs(it) }) { t -> netease.lyrics(t.id).let { r -> LyricsParser.fromNetease(r.lrc, r.yrc, r.translation) } }
+        Source.QQ -> borrow(track, { qq.searchSongs(it, 10) }) { t -> qq.lyrics(t.id).let { (lrc, trans) -> if (lrc != null) LyricsParser.fromNetease(lrc, null, trans) else Lyrics.Empty } }
+        Source.Kugou -> borrow(track, { kugou.searchSongs(it, 10) }) { t -> kugou.lyrics(t.id, t.title, t.durationMs)?.let { LyricsParser.fromNetease(it, null, null) } ?: Lyrics.Empty }
+        else -> Lyrics.Empty
+    }
     private suspend fun own(track: Track): Lyrics = when (track.source) {
         Source.Netease -> netease.lyrics(track.id).let { LyricsParser.fromNetease(it.lrc, it.yrc, it.translation) }
         Source.Kugou -> kugou.lyrics(track.id, track.title, track.durationMs)?.let { LyricsParser.fromNetease(it, null, null) } ?: Lyrics.Empty

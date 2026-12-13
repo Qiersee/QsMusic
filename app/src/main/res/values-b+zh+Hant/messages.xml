@@ -150,6 +150,17 @@
     <string name="qs_liked_songs">已按讚的歌曲</string>
     <string name="qs_net_ease_music">網易雲音樂</string>
     <string name="qs_kugou_music">酷狗音樂</string>
+    <string name="qs_disclaimer">免責聲明</string>
+    <string name="qs_disclaimer_body">QsMusic 為獨立的非官方用戶端，與各平台沒有隸屬、代理或背書關係。專案不提供音樂版權、會員資格或付費內容存取權。音樂、歌詞、封面、商標及其他第三方內容的權利歸各權利人所有。\n\n請僅使用有權存取的帳號和內容，並遵守適用法律與各平台的服務條款。儲存封面不代表取得再發布、商用或轉授權的權利。\n\n第三方介面或網頁變動可能導致登入失效、播放中斷、帳號受限或資料庫同步異常。收藏與歌單操作可能直接修改平台帳號內的資料，重要內容請另行備份。\n\n本軟體按現狀提供。在法律允許的範圍內，作者及貢獻者不保證服務持續可用、結果準確或適合特定用途，亦不對使用或無法使用所致的損失負責。依法不得排除或限制的權責仍然適用。</string>
+    <string name="qs_backup_title">資料備份</string>
+    <string name="qs_backup_export">匯出 ZIP</string>
+    <string name="qs_backup_import">匯入 ZIP</string>
+    <string name="qs_backup_hint">含設定、播放與搜尋紀錄、聆聽統計、歌詞偏好、歌單排序及自訂封面。備份未加密，不含登入憑證、音樂或雲端歌單。</string>
+    <string name="qs_backup_confirm">匯入會覆寫本機對應資料，不會修改平台帳號。請僅匯入可信的 QsMusic 備份，建議先匯出目前資料。</string>
+    <string name="qs_backup_saved">已匯出備份</string>
+    <string name="qs_backup_restored">匯入完成，請重新啟動應用程式以更新所有內容。</string>
+    <string name="qs_backup_invalid">匯入失敗，請確認是否為有效的 QsMusic ZIP 備份。</string>
+    <string name="qs_backup_failed">匯出失敗，請檢查可用空間和檔案權限。</string>
     <string name="qs_automatic">自動</string>
     <string name="qs_no_recommendations_yet">還沒有推薦曲目</string>
     <string name="qs_home">首頁</string>

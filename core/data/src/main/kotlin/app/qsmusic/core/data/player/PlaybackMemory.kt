@@ -46,13 +46,25 @@ class PlaybackMemory @Inject constructor(
 
     fun record(track: Track) {
         val list = _history.updateAndGet { (listOf(track) + it.filterNot { t -> t.key == track.key }).take(MAX_HISTORY) }
-        scope.launch(Dispatchers.IO) { runCatching { write(historyFile, json.encodeToString(kotlinx.serialization.builtins.ListSerializer(Track.serializer()), list)) } }
+        scope.launch(Dispatchers.IO) {
+            synchronized(this@PlaybackMemory) {
+                if (_history.value === list) runCatching { replaceHistory(list) }
+            }
+        }
     }
 
+    @Synchronized
+    internal fun replaceHistory(tracks: List<Track>) {
+        require(tracks.size <= MAX_HISTORY)
+        write(historyFile, json.encodeToString(kotlinx.serialization.builtins.ListSerializer(Track.serializer()), tracks))
+        _history.value = tracks
+    }
+
+    @Synchronized
     private fun write(file: File, text: String) {
         val tmp = File(file.parentFile, file.name + ".tmp")
         tmp.writeText(text)
-        tmp.renameTo(file)
+        check(tmp.renameTo(file))
     }
 
     private inline fun <T> MutableStateFlow<T>.updateAndGet(f: (T) -> T): T {

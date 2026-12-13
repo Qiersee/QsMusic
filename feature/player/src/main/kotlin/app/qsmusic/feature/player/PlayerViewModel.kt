@@ -56,9 +56,21 @@ class PlayerViewModel @Inject constructor(
 
     val lyricOffsets: StateFlow<Map<String, Long>> = lyrics.offsets
 
+    val lyricProviders: StateFlow<Map<String, LyricsRepository.LyricProvider>> = lyrics.preferredProviders
     fun adjustLyricOffset(trackKey: String, deltaMs: Long) = lyrics.adjustOffset(trackKey, deltaMs)
     fun resetLyricOffset(trackKey: String) = lyrics.resetOffset(trackKey)
 
+    fun setLyricProvider(trackKey: String, provider: LyricsRepository.LyricProvider) = lyrics.setProvider(trackKey, provider)
+    fun availableLyricProviders(): List<LyricsRepository.LyricProvider> {
+        val cfg = settings.value
+        return buildList {
+            add(LyricsRepository.LyricProvider.Auto)
+            if (cfg.isFeatureEnabled(Source.Netease, app.qsmusic.core.model.PlatformFeature.Lyrics)) add(LyricsRepository.LyricProvider.Netease)
+            if (cfg.isFeatureEnabled(Source.QQ, app.qsmusic.core.model.PlatformFeature.Lyrics)) add(LyricsRepository.LyricProvider.QQ)
+            if (cfg.isFeatureEnabled(Source.Kugou, app.qsmusic.core.model.PlatformFeature.Lyrics)) add(LyricsRepository.LyricProvider.Kugou)
+            add(LyricsRepository.LyricProvider.Lrclib)
+        }
+    }
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
 

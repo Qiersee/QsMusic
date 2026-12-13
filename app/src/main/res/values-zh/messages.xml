@@ -150,6 +150,17 @@
     <string name="qs_liked_songs">已点赞的歌曲</string>
     <string name="qs_net_ease_music">网易云音乐</string>
     <string name="qs_kugou_music">酷狗音乐</string>
+    <string name="qs_disclaimer">免责声明</string>
+    <string name="qs_disclaimer_body">QsMusic 是独立的非官方客户端，与所接入的音乐平台没有隶属、代理或背书关系。项目不提供音乐版权、会员资格或付费内容的访问授权。音乐、歌词、封面、商标及其他第三方内容的权利由各自权利人保留。\n\n请仅使用有权访问的账号和内容，遵守适用法律及相关平台的服务条款。保存封面等功能不授予再次发布、商用或转授权的权利。\n\n部分功能依赖第三方接口和网页行为。服务调整可能导致登录失效、播放中断、账号访问受限或资料库同步异常。收藏和歌单操作可能直接修改平台账户中的数据，重要内容请另行备份。\n\n本软件按现状提供。在适用法律允许的范围内，作者及贡献者不保证服务持续可用、结果准确或适合特定用途，也不承担因使用或无法使用本软件产生的损失。依法不得排除或限制的责任仍然适用。</string>
+    <string name="qs_backup_title">数据备份</string>
+    <string name="qs_backup_export">导出 ZIP</string>
+    <string name="qs_backup_import">导入 ZIP</string>
+    <string name="qs_backup_hint">含设置、播放与搜索历史、听歌统计、歌词偏好、歌单排序及自定义封面。备份未加密，不含登录凭据、音乐或云端歌单。</string>
+    <string name="qs_backup_confirm">导入会覆盖本机对应数据，不会修改平台账号。请仅导入可信的 QsMusic 备份，建议先导出当前数据。</string>
+    <string name="qs_backup_saved">备份已导出</string>
+    <string name="qs_backup_restored">导入完成，请重启应用以刷新全部内容。</string>
+    <string name="qs_backup_invalid">导入失败，请检查是否为有效的 QsMusic ZIP 备份。</string>
+    <string name="qs_backup_failed">导出失败，请检查可用空间和文件权限。</string>
     <string name="qs_automatic">自动</string>
     <string name="qs_no_recommendations_yet">还没有推荐曲目</string>
     <string name="qs_home">主页</string>
