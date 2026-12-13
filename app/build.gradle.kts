@@ -48,7 +48,7 @@ android {
         targetSdk = libs.versions.targetSdk.get().toInt()
 
         val beta = 1
-        versionCode = 51 + beta
+        versionCode = 52 + beta
         versionName = "0.1.0.b$beta"
     }
 
@@ -57,14 +57,13 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
 
         create("preview") {
             initWith(getByName("release"))
-            isMinifyEnabled = true
-            isShrinkResources = true
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
             applicationIdSuffix = ".preview"
