@@ -1,5 +1,12 @@
 # QsMusic
 
+<details>
+<summary>🌐 简体中文 · 选择语言 / Languages</summary>
+
+**简体中文** · [繁體中文](docs/readme/zh-Hant.md) · [English](docs/readme/en.md) · [日本語](docs/readme/ja.md) · [한국어](docs/readme/ko.md) · [Français](docs/readme/fr.md) · [Deutsch](docs/readme/de.md) · [Español](docs/readme/es.md) · [Русский](docs/readme/ru.md) · [Português](docs/readme/pt.md)
+
+</details>
+
 此项目的开发时间很短，尚在进步，仍有不成熟的地方。
 
 喜欢的歌散落在不同平台，听歌时却只想打开一个播放器。QsMusic 把搜索、歌单、收藏和播放放在同一个 Android 应用里。
@@ -23,7 +30,7 @@
 
 ## 界面语言
 
-支持简体中文、繁體中文、English、日本語、한국어、Français、Deutsch、Español、Русский 和 Português。默认跟随系统，也可以在「我的 → 设置 → 应用语言」中单独选择。切换界面语言不会翻译歌名、艺人名、用户创建的歌单或歌词原文。
+支持十种界面语言，默认跟随系统，也可以在「我的 → 设置 → 应用语言」中单独选择。切换界面语言不会翻译歌名、艺人名、用户创建的歌单或歌词原文。
 
 ## 运行环境
 

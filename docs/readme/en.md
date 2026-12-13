@@ -1,0 +1,76 @@
+# QsMusic
+
+<details>
+<summary>🌐 English · Choose language</summary>
+
+[简体中文](../../README.md) · [繁體中文](zh-Hant.md) · **English** · [日本語](ja.md) · [한국어](ko.md) · [Français](fr.md) · [Deutsch](de.md) · [Español](es.md) · [Русский](ru.md) · [Português](pt.md)
+
+</details>
+
+QsMusic is still young. We’re improving it, and some features may feel unfinished.
+
+Your favorite songs may live on different services. With QsMusic you can search, manage playlists, save favorites and play music in one Android app.
+
+## Screenshots
+
+| Home | Now playing | Bilingual lyrics | Favorites across services |
+| :---: | :---: | :---: | :---: |
+| ![Home](../../screenshots/home.png) | ![Now playing](../../screenshots/player.png) | ![Bilingual lyrics](../../screenshots/lyrics.png) | ![Favorites across services](../../screenshots/favorites.png) |
+| **Artist** | **Album tracks** | **Listening stats** | **Settings** |
+| ![Artist](../../screenshots/artist.png) | ![Album tracks](../../screenshots/album.png) | ![Listening stats](../../screenshots/listening-stats.png) | ![Settings](../../screenshots/settings.png) |
+
+## Listening
+
+- **Search across services** — Find songs, albums or artists, or narrow results to one service.
+- **Your library** — Browse playlists, favorites and recent plays. Choose what appears on Home and in what order.
+- **Playback and lyrics** — Follow synced lyrics, adjust their timing, edit the queue or set a sleep timer.
+- **Discover music** — Identify a song playing nearby and get recommendations based on your local listening history.
+
+NetEase Cloud Music, QQ Music, KuGou Music, Apple Music and YouTube Music are available by default. The screenshots also show the optional Spotify integration. Sign-in, search, playback and library features vary by service, account permissions, subscription, region and device.
+
+## App language
+
+QsMusic supports ten languages and follows your system by default. To override it, go to **Me → Settings → App language**. This does not translate song titles, artist names, user playlists or lyrics.
+
+## Requirements
+
+Android 13 or later. Some services use the system WebView for sign-in and playback.
+
+### Build from source
+
+Install JDK 21 and Android SDK Platform 37.2. Open the project root in Android Studio or set `ANDROID_HOME` to your SDK directory and run the following command from the project root.
+
+```sh
+./gradlew :app:assembleDebug
+```
+
+On Windows, run `.\gradlew.bat :app:assembleDebug`. The APK is saved to `app/build/outputs/apk/debug/app-debug.apk`.
+
+### Spotify integration (off by default)
+
+1. Open **Me → Settings → Accounts → Spotify** and read the warning. [Spotify’s developer policy](https://developer.spotify.com/policy) restricts integration with other music services and lyrics. A personal Client ID does not grant permission to integrate or distribute.
+2. Register `http://127.0.0.1:8989/login` as the redirect URI for your app in the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard).
+3. Only proceed if you have the necessary permissions. Enter your 32-character Client ID, check the confirmation box, enable Spotify and sign in on the authorization page. Never enter a client secret, token or password in the ID field.
+4. To remove the stored ID and tokens, tap the checkbox next to Spotify and confirm. Disable Spotify before changing IDs. Signing out alone keeps the ID.
+
+## Data and permissions
+
+QsMusic stores your session, preferences, listening history and parts of your library on the device. After sign-in, playlists and favorites may sync in the background. Searches, playback, lyrics and artwork requests contact external services. Some queries share song and artist names with other platforms.
+
+Song recognition requests microphone or system audio access, depending on the capture mode. QsMusic computes an audio fingerprint locally and sends it to Shazam. Only capture audio you have permission to use. Remove account details, sign-in QR codes, cookies and tokens before sharing screenshots or logs.
+
+## Disclaimer
+
+QsMusic is an independent, unofficial client. It is not affiliated with, endorsed by or acting on behalf of any music service. It grants no music rights, subscriptions or access to paid content. Music, lyrics, artwork, trademarks and other third-party content belong to their respective owners.
+
+Only use accounts and content you are authorized to access. Follow applicable law and each service’s terms. Saving artwork does not grant rights to republish, commercialize or sublicense it.
+
+Changes to third-party APIs or websites may disrupt sign-in, playback and library sync or restrict account access. Editing favorites and playlists may change your account on the service. Back up important data.
+
+The software is provided as is. To the extent permitted by law, the authors and contributors do not guarantee availability, accuracy or fitness for a particular purpose and accept no liability for losses from use or inability to use it. Mandatory rights and liabilities remain unaffected.
+
+## License
+
+Original QsMusic code is available under the [MIT License](../../LICENSE). Screenshots illustrate the interface. The license excludes third-party artwork, lyrics, artist photos and service logos. Other components and assets retain their own licenses. See [third-party notices](../../THIRD_PARTY_NOTICES.md).
+
+AI contributed to a substantial part of this project.
