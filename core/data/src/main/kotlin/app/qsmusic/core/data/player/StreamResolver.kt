@@ -1,0 +1,51 @@
+package app.qsmusic.core.data.player
+
+import app.qsmusic.core.model.UiText
+
+import android.net.Uri
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.ResolvingDataSource
+import app.qsmusic.core.model.Source
+import app.qsmusic.core.model.Track
+import app.qsmusic.core.data.netease.NeteaseApi
+import kotlinx.coroutines.runBlocking
+import java.io.IOException
+
+@UnstableApi
+class StreamResolver(
+    private val netease: NeteaseApi,
+    private val kugou: app.qsmusic.core.data.kugou.KugouApi,
+    private val qq: app.qsmusic.core.data.qq.QqMusicApi,
+    private val settings: app.qsmusic.core.data.settings.SettingsRepository,
+) : ResolvingDataSource.Resolver {
+
+    override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
+        val uri = dataSpec.uri
+        if (uri.scheme != SCHEME) return dataSpec
+        val id = uri.lastPathSegment ?: throw IOException(UiText.InvalidSongUrl())
+        val url = when (uri.host) {
+            Source.Netease.name.lowercase() -> runBlocking {
+                netease.songUrl(id, settings.currentQuality().neteaseLevel)
+            } ?: throw IOException("NetEase: " + UiText.NoStreamAvailableCheckYourSignIn())
+            Source.Kugou.name.lowercase() -> runBlocking {
+                kugou.songUrl(id, settings.currentQuality())
+            } ?: throw IOException("KuGou: " + UiText.NoStreamAvailableCheckYourSignIn())
+            Source.QQ.name.lowercase() -> runBlocking {
+                qq.songUrl(id, settings.currentQuality())
+            } ?: throw IOException("QQ Music: " + UiText.NoStreamAvailableCheckYourSignIn())
+            else -> throw IOException(UiText.PlaybackUnavailableFromThisSource())
+        }
+        return dataSpec.withUri(Uri.parse(url))
+    }
+
+    companion object {
+        const val SCHEME = "qsmusic"
+
+        fun uriFor(track: Track): Uri = when (track.source) {
+
+            Source.Spotify, Source.AppleMusic, Source.YouTube -> Uri.parse("$SCHEME://${track.source.name.lowercase()}/${track.id}?d=${track.durationMs}")
+            else -> Uri.parse("$SCHEME://${track.source.name.lowercase()}/${track.id}")
+        }
+    }
+}

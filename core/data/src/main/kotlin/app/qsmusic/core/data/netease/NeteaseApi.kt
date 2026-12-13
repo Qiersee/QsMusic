@@ -1,0 +1,567 @@
+package app.qsmusic.core.data.netease
+
+import app.qsmusic.core.model.UiText
+
+import app.qsmusic.core.model.Album
+import app.qsmusic.core.model.Artist
+import app.qsmusic.core.model.ArtistProfile
+import app.qsmusic.core.model.ArtistSongOrder
+import app.qsmusic.core.model.TrackPage
+import app.qsmusic.core.model.NeteaseProfile
+import app.qsmusic.core.model.QrCheck
+import app.qsmusic.core.model.QrStatus
+import app.qsmusic.core.model.Playlist
+import app.qsmusic.core.model.Source
+import app.qsmusic.core.model.Track
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
+import okhttp3.FormBody
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import java.net.Proxy
+import java.net.URLEncoder
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import javax.inject.Inject
+import javax.inject.Singleton
+
+class NeteaseException(val code: Int, message: String) : IOException(message)
+
+data class NeteaseLyrics(val lrc: String?, val translation: String?, val yrc: String?)
+
+@Singleton
+class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar) {
+
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    private val client = OkHttpClient.Builder()
+        .followSslRedirects(false)
+        .cookieJar(cookieJar)
+        .proxy(Proxy.NO_PROXY)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build()
+
+    private val eapiClient = client.newBuilder().cookieJar(object : CookieJar {
+        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = cookieJar.saveFromResponse(url, cookies)
+        override fun loadForRequest(url: HttpUrl): List<Cookie> = emptyList()
+    }).build()
+
+    val isLoggedIn: Boolean get() = cookieJar.valueOf("MUSIC_U") != null
+
+    private val sessionLock = Mutex()
+
+    private suspend fun ensureSession() {
+        if (cookieJar.valueOf("MUSIC_U") != null || cookieJar.valueOf("MUSIC_A") != null) return
+        sessionLock.withLock {
+            if (cookieJar.valueOf("MUSIC_U") != null || cookieJar.valueOf("MUSIC_A") != null) return
+            runCatching {
+                rawWeapi(ANONYMOUS_PATH, buildJsonObject { put("username", NeteaseCrypto.anonymousUsername()) })
+            }
+        }
+    }
+
+    fun logout() = cookieJar.clear()
+
+    private suspend fun weapi(path: String, body: JsonObject): JsonObject {
+        if (path != ANONYMOUS_PATH) ensureSession()
+        return rawWeapi(path, body)
+    }
+
+    private suspend fun rawWeapi(path: String, body: JsonObject): JsonObject = withContext(Dispatchers.IO) {
+        val csrf = cookieJar.valueOf("__csrf").orEmpty()
+        val payload = JsonObject(body + ("csrf_token" to JsonPrimitive(csrf)))
+        val form = NeteaseCrypto.weapi(payload.toString())
+        weapiRoute.call(client) { base ->
+            Request.Builder()
+                .url("$base/weapi/$path?csrf_token=$csrf")
+                .header("User-Agent", DESKTOP_UA)
+                .header("Referer", "https://music.163.com/")
+                .header("Origin", "https://music.163.com")
+                .post(FormBody.Builder().add("params", form.params).add("encSecKey", form.encSecKey).build())
+                .build()
+        }
+    }
+
+    private val deviceId: String = randomHex(32).uppercase()
+    private val ntesNuid: String = randomHex(32)
+    private val wnmcid: String = buildString {
+        repeat(6) { append("abcdefghijklmnopqrstuvwxyz"[(0..25).random()]) }
+        append(".${System.currentTimeMillis()}.01.0")
+    }
+
+    private suspend fun eapi(apiPath: String, body: JsonObject): JsonObject {
+        ensureSession()
+        return rawEapi(apiPath, body)
+    }
+
+    private suspend fun rawEapi(apiPath: String, body: JsonObject): JsonObject = withContext(Dispatchers.IO) {
+        val jar = cookieJar.loadForRequest("https://interface.music.163.com/".toHttpUrl()).associate { it.name to it.value }
+        val header = buildMap {
+            put("osver", "Microsoft-Windows-10-Professional-build-19045-64bit")
+            put("deviceId", deviceId)
+            put("os", "pc")
+            put("appver", PC_APP_VERSION)
+            put("versioncode", "140")
+            put("mobilename", "")
+            put("buildver", (System.currentTimeMillis() / 1000).toString())
+            put("resolution", "1920x1080")
+            put("__csrf", jar["__csrf"].orEmpty())
+            put("channel", "netease")
+            put("requestId", "${System.currentTimeMillis()}_${(0..999).random().toString().padStart(4, '0')}")
+            jar["MUSIC_U"]?.let { put("MUSIC_U", it) }
+            if (jar["MUSIC_U"] == null) jar["MUSIC_A"]?.let { put("MUSIC_A", it) }
+            jar["NMTID"]?.let { put("NMTID", it) }
+        }
+        val payload = JsonObject(
+            body + ("header" to JsonObject(header.mapValues { JsonPrimitive(it.value) })) + ("e_r" to JsonPrimitive(false)),
+        )
+        val params = NeteaseCrypto.eapi(apiPath, payload.toString())
+        val cookies = header + mapOf(
+            "__remember_me" to "true",
+            "ntes_kaola_ad" to "1",
+            "_ntes_nuid" to ntesNuid,
+            "_ntes_nnid" to "$ntesNuid,${System.currentTimeMillis()}",
+            "WNMCID" to wnmcid,
+            "WEVNSM" to "1.0.0",
+        )
+        val cookieHeader = cookies.entries.joinToString("; ") {
+            "${URLEncoder.encode(it.key, "UTF-8")}=${URLEncoder.encode(it.value, "UTF-8")}"
+        }
+        eapiRoute.call(eapiClient) { base ->
+            Request.Builder()
+                .url("$base/eapi/${apiPath.removePrefix("/api/")}")
+                .header("User-Agent", PC_CLIENT_UA)
+                .header("Cookie", cookieHeader)
+                .post(FormBody.Builder().add("params", params).build())
+                .build()
+        }
+    }
+
+    private inner class Route(private val bases: List<String>) {
+        @Volatile private var preferred = 0
+
+        fun call(client: OkHttpClient, build: (base: String) -> Request): JsonObject {
+            val failures = mutableListOf<String>()
+            for (step in bases.indices) {
+                val index = (preferred + step) % bases.size
+                val base = bases[index]
+                val response = try {
+                    client.newCall(build(base)).execute()
+                } catch (e: IOException) {
+                    failures += "${base.substringAfter("://")}：${e.javaClass.simpleName}"
+                    continue
+                }
+                preferred = index
+                return parse(response)
+            }
+            throw NeteaseException(-1, "NetEase: " + UiText.ConnectionFailed() + ": " + failures.joinToString("；"))
+        }
+    }
+
+    private val weapiRoute = Route(listOf("https://music.163.com"))
+    private val eapiRoute = Route(
+        listOf(
+            "https://interfacepc.music.163.com",
+            "https://interface.music.163.com",
+            "https://interface3.music.163.com",
+        ),
+    )
+
+    private fun parse(response: okhttp3.Response): JsonObject = response.use {
+        val text = response.body.string()
+        val obj = runCatching { json.parseToJsonElement(text).jsonObject }
+            .getOrElse { throw NeteaseException(response.code, "NetEase: " + UiText.InvalidResponse() + " (" + text.take(120) + ")") }
+        val code = obj.int("code") ?: response.code
+        if (code != 200 && code !in QR_CODES) {
+            throw NeteaseException(code, obj.str("message") ?: obj.str("msg") ?: "NetEase: " + UiText.RequestFailed() + " (" + code + ")")
+        }
+        obj
+    }
+
+    suspend fun createQrLogin(): Pair<String, String> {
+        val res = eapi("/api/login/qrcode/unikey", buildJsonObject { put("type", 3) })
+        val key = res.str("unikey") ?: throw NeteaseException(-1, UiText.MissingQrKey())
+        return key to "https://music.163.com/login?codekey=$key"
+    }
+
+    suspend fun checkQrLogin(key: String): QrCheck {
+        val res = eapi("/api/login/qrcode/client/login", buildJsonObject { put("key", key); put("type", 3) })
+        val status = when (res.int("code")) {
+            801 -> QrStatus.Waiting
+            802 -> QrStatus.Scanned
+            803 -> QrStatus.Confirmed
+            800 -> QrStatus.Expired
+            else -> QrStatus.Unknown
+        }
+        return QrCheck(status, res.str("message"))
+    }
+
+    suspend fun profile(): NeteaseProfile? {
+        val res = weapi("w/nuser/account/get", JsonObject(emptyMap()))
+        val profile = res.obj("profile") ?: return null
+        val account = res.obj("account")
+        return NeteaseProfile(
+            userId = profile.long("userId") ?: return null,
+            nickname = profile.str("nickname").orEmpty(),
+            avatarUrl = profile.str("avatarUrl"),
+            vipType = account?.int("vipType") ?: profile.int("vipType") ?: 0,
+        )
+    }
+
+    suspend fun searchSongs(keyword: String, limit: Int = 30, offset: Int = 0): List<Track> {
+
+        val res = eapi("/api/cloudsearch/pc", buildJsonObject {
+            put("s", keyword); put("type", 1); put("limit", limit); put("offset", offset); put("total", true)
+        })
+        return res.obj("result")?.arr("songs")?.mapNotNull { it.toTrack() }.orEmpty()
+    }
+
+    suspend fun userPlaylists(userId: Long): List<Playlist> {
+        val res = weapi("user/playlist", buildJsonObject {
+            put("uid", userId); put("limit", 1000); put("offset", 0); put("includeVideo", true)
+        })
+        return res.arr("playlist")?.mapNotNull { el ->
+            val p = el.jsonObject
+            Playlist(
+                source = Source.Netease,
+                id = p.long("id")?.toString() ?: return@mapNotNull null,
+                name = p.str("name").orEmpty(),
+                coverUrl = p.str("coverImgUrl"),
+                trackCount = p.int("trackCount") ?: 0,
+                creator = p.obj("creator")?.str("nickname"),
+                isLiked = p.int("specialType") == 5,
+                creatorId = p.obj("creator")?.long("userId"),
+                subscribed = p.bool("subscribed") ?: false,
+                description = p.str("description")?.takeIf { it.isNotBlank() },
+            )
+        }.orEmpty()
+    }
+
+    suspend fun playlistTracks(playlistId: String): List<Track> {
+        val detail = weapi("v6/playlist/detail", buildJsonObject {
+            put("id", playlistId); put("n", 100000); put("s", 8)
+        })
+        val playlist = detail.obj("playlist") ?: return emptyList()
+        val ids = playlist.arr("trackIds")?.mapNotNull { it.jsonObject.long("id") }.orEmpty()
+        val inline = playlist.arr("tracks")?.mapNotNull { it.toTrack() }.orEmpty()
+        if (ids.size <= inline.size) return inline
+
+        return ids.chunked(500).flatMap { songDetails(it) }
+    }
+
+    suspend fun songDetails(ids: List<Long>): List<Track> {
+        val c = JsonArray(ids.map { JsonObject(mapOf("id" to JsonPrimitive(it))) })
+        val res = weapi("v3/song/detail", buildJsonObject { put("c", c.toString()) })
+        return res.arr("songs")?.mapNotNull { it.toTrack() }.orEmpty()
+    }
+
+    suspend fun songUrl(id: String, level: String = "lossless"): String? {
+        val res = weapi("song/enhance/player/url/v1", buildJsonObject {
+            put("ids", "[$id]"); put("level", level); put("encodeType", "flac")
+        })
+        return res.arr("data")?.firstOrNull()?.jsonObject?.str("url")
+    }
+
+    suspend fun lyrics(id: String): NeteaseLyrics {
+        val res = eapi("/api/song/lyric/v1", buildJsonObject {
+            put("id", id); put("cp", false); put("tv", 0); put("lv", 0); put("rv", 0)
+            put("kv", 0); put("yv", 0); put("ytv", 0); put("yrv", 0)
+        })
+        return NeteaseLyrics(
+            lrc = res.obj("lrc")?.str("lyric")?.takeIf { it.isNotBlank() },
+            translation = res.obj("tlyric")?.str("lyric")?.takeIf { it.isNotBlank() },
+            yrc = res.obj("yrc")?.str("lyric")?.takeIf { it.isNotBlank() },
+        )
+    }
+
+    suspend fun dailySongs(): List<Track> {
+        val res = weapi("v3/discovery/recommend/songs", JsonObject(emptyMap()))
+        return res.obj("data")?.arr("dailySongs")?.mapNotNull { it.toTrack() }.orEmpty()
+    }
+
+    suspend fun recentSongs(limit: Int = 100): List<Track> {
+        val res = weapi("play-record/song/list", buildJsonObject { put("limit", limit) })
+        return res.obj("data")?.arr("list")?.mapNotNull { (it as? JsonObject)?.get("data")?.toTrack() }.orEmpty()
+    }
+
+    suspend fun searchArtists(keyword: String, limit: Int = 3): List<ArtistProfile> {
+        val res = eapi("/api/cloudsearch/pc", buildJsonObject {
+            put("s", keyword); put("type", 100); put("limit", limit); put("offset", 0); put("total", true)
+        })
+        return res.obj("result")?.arr("artists")?.mapNotNull { el ->
+            val a = el as? JsonObject ?: return@mapNotNull null
+            ArtistProfile(
+                source = Source.Netease,
+                id = a.long("id")?.toString() ?: return@mapNotNull null,
+                name = a.str("name").orEmpty(),
+                avatarUrl = (a.str("img1v1Url") ?: a.str("picUrl"))?.https(),
+                coverUrl = a.str("picUrl")?.https(),
+                songCount = a.int("musicSize") ?: 0,
+                albumCount = a.int("albumSize") ?: 0,
+            )
+        }.orEmpty()
+    }
+
+    suspend fun searchAlbums(keyword: String, limit: Int = 5): List<Album> {
+        val res = eapi("/api/cloudsearch/pc", buildJsonObject {
+            put("s", keyword); put("type", 10); put("limit", limit); put("offset", 0); put("total", true)
+        })
+        return res.obj("result")?.arr("albums")?.mapNotNull { (it as? JsonObject)?.toAlbum() }.orEmpty()
+    }
+
+    suspend fun artistProfile(id: String): ArtistProfile {
+        val res = eapi("/api/artist/head/info/get", buildJsonObject { put("id", id) })
+        val a = res.obj("data")?.obj("artist") ?: throw NeteaseException(-1, UiText.ArtistNotFound())
+        return ArtistProfile(
+            source = Source.Netease,
+            id = id,
+            name = a.str("name").orEmpty(),
+            avatarUrl = (a.str("avatar") ?: a.str("cover"))?.https(),
+            coverUrl = (a.str("cover") ?: a.str("avatar"))?.https(),
+            description = a.str("briefDesc")?.takeIf { it.isNotBlank() },
+            songCount = a.int("musicSize") ?: 0,
+            albumCount = a.int("albumSize") ?: 0,
+        )
+    }
+
+    suspend fun artistSongs(id: String, order: ArtistSongOrder, offset: Int, limit: Int = 100): TrackPage {
+        val res = eapi("/api/v1/artist/songs", buildJsonObject {
+            put("id", id); put("private_cloud", "true"); put("work_type", 1)
+            put("order", if (order == ArtistSongOrder.Time) "time" else "hot")
+            put("offset", offset); put("limit", limit)
+        })
+        val tracks = res.arr("songs")?.mapNotNull { it.toTrack() }.orEmpty()
+        return TrackPage(tracks, total = res.int("total") ?: tracks.size, hasMore = res.bool("more") ?: false)
+    }
+
+    suspend fun deletePlaylist(id: String) {
+        weapi("playlist/remove", buildJsonObject { put("ids", "[$id]") })
+    }
+
+    suspend fun artistFollowed(id: String): Boolean =
+        eapi("/api/artist/detail/dynamic", buildJsonObject { put("id", id) }).bool("followed") ?: false
+
+    suspend fun setArtistFollowed(id: String, follow: Boolean) {
+        weapi(if (follow) "artist/sub" else "artist/unsub", buildJsonObject { put("artistId", id); put("artistIds", "[$id]") })
+    }
+
+    suspend fun albumSubscribed(id: String): Boolean =
+        eapi("/api/album/detail/dynamic", buildJsonObject { put("id", id) }).bool("isSub") ?: false
+
+    suspend fun setAlbumSubscribed(id: String, subscribe: Boolean) {
+        weapi(if (subscribe) "album/sub" else "album/unsub", buildJsonObject { put("id", id) })
+    }
+
+    suspend fun unsubscribePlaylist(id: String) {
+        eapi("/api/playlist/unsubscribe", buildJsonObject { put("id", id) })
+    }
+
+    suspend fun renamePlaylist(id: String, name: String) {
+        eapi("/api/playlist/update/name", buildJsonObject { put("id", id); put("name", name) })
+    }
+
+    suspend fun createPlaylist(name: String, creator: String? = null, creatorId: Long? = null): Playlist {
+        val res = eapi("/api/playlist/create", buildJsonObject {
+            put("name", name); put("privacy", 0); put("type", "NORMAL")
+        })
+        val p = res.obj("playlist")
+        val id = p?.long("id")?.toString() ?: res.long("id")?.toString()
+            ?: throw IOException(UiText.CouldnTCreatePlaylist())
+        return Playlist(
+            source = Source.Netease,
+            id = id,
+            name = p?.str("name") ?: name,
+            coverUrl = p?.str("coverImgUrl"),
+            trackCount = 0,
+            creator = creator,
+            creatorId = creatorId,
+        )
+    }
+
+    suspend fun reorderPlaylists(ids: List<String>) {
+        weapi("playlist/order/update", buildJsonObject { put("ids", ids.joinToString(",", "[", "]")) })
+    }
+
+    suspend fun likedSongIds(userId: Long): Set<String> =
+        eapi("/api/song/like/get", buildJsonObject { put("uid", userId) }).arr("ids")
+            ?.mapNotNull { (it as? JsonPrimitive)?.content }?.toSet().orEmpty()
+
+    suspend fun likeSong(id: String, like: Boolean, likedPlaylistId: String? = null) {
+        val primary = runCatching {
+            eapi("/api/radio/like", buildJsonObject {
+                put("alg", "itembased"); put("trackId", id); put("like", like); put("time", "3")
+            })
+        }
+        if (primary.isSuccess) return
+        if (!likedPlaylistId.isNullOrBlank()) {
+            editPlaylistTracks(likedPlaylistId, add = like, ids = listOf(id))
+            return
+        }
+        throw primary.exceptionOrNull()!!
+    }
+
+    suspend fun scrobble(id: String, sourceId: String?, seconds: Long) {
+        val log = buildJsonObject {
+            put("action", "play")
+            put("json", buildJsonObject {
+                put("download", 0); put("end", "playend"); put("id", id); put("sourceId", sourceId.orEmpty())
+                put("time", seconds); put("type", "song"); put("wifi", 0); put("source", "list")
+                put("mainsite", "1"); put("mainsiteWeb", "1")
+            })
+        }
+        weapi("feedback/weblog", buildJsonObject { put("logs", JsonArray(listOf(log)).toString()) })
+    }
+
+    suspend fun morePlaylists(page: Int): List<Playlist> {
+        val result = weapi("playlist/list", buildJsonObject {
+            put("cat", "全部"); put("order", "hot"); put("limit", 30); put("offset", (page - 1) * 30)
+        })
+        return result.arr("playlists").orEmpty().filterIsInstance<JsonObject>().mapNotNull { p ->
+            Playlist(Source.Netease, p.long("id")?.toString() ?: return@mapNotNull null,
+                p.str("name") ?: return@mapNotNull null, p.str("coverImgUrl")?.https(),
+                p.int("trackCount") ?: 0, p.obj("creator")?.str("nickname"))
+        }
+    }
+
+    suspend fun recommendPlaylists(): List<Playlist> {
+        val res = weapi("v1/discovery/recommend/resource", JsonObject(emptyMap()))
+        return res.arr("recommend")?.mapNotNull { el ->
+            val p = el as? JsonObject ?: return@mapNotNull null
+            Playlist(
+                source = Source.Netease,
+                id = p.long("id")?.toString() ?: return@mapNotNull null,
+                name = p.str("name").orEmpty(),
+                coverUrl = p.str("picUrl")?.https(),
+                trackCount = p.int("trackcount") ?: p.int("trackCount") ?: 0,
+                creator = p.obj("creator")?.str("nickname"),
+                description = p.str("copywriter")?.takeIf { it.isNotBlank() },
+            )
+        }.orEmpty()
+    }
+
+    suspend fun editPlaylistTracks(playlistId: String, add: Boolean, ids: List<String>) {
+        eapi("/api/playlist/manipulate/tracks", buildJsonObject {
+            put("op", if (add) "add" else "del"); put("pid", playlistId)
+            put("trackIds", ids.joinToString(",", "[", "]")); put("imme", "true")
+        })
+    }
+
+    suspend fun artistAlbums(artistId: String, limit: Int = 100): List<Album> {
+        val res = weapi("artist/albums/$artistId", buildJsonObject { put("limit", limit); put("offset", 0); put("total", true) })
+        return res.arr("hotAlbums")?.mapNotNull { (it as? JsonObject)?.toAlbum() }.orEmpty()
+    }
+
+    suspend fun album(id: String): Pair<Album, List<Track>> {
+        val res = weapi("v1/album/$id", JsonObject(emptyMap()))
+        val album = res.obj("album")?.toAlbum() ?: throw NeteaseException(-1, UiText.AlbumNotFound())
+        val tracks = res.arr("songs")?.mapNotNull { it.toTrack() }.orEmpty()
+            .map { if (it.coverUrl == null) it.copy(coverUrl = album.coverUrl) else it }
+        return album to tracks
+    }
+
+    private fun JsonObject.toAlbum(): Album? = Album(
+        source = Source.Netease,
+        id = long("id")?.toString() ?: return null,
+        name = str("name").orEmpty(),
+        coverUrl = (str("picUrl") ?: str("blurPicUrl"))?.https(),
+        artists = (arr("artists") ?: obj("artist")?.let { JsonArray(listOf(it)) })?.mapNotNull { el ->
+            val a = el as? JsonObject ?: return@mapNotNull null
+            Artist(a.long("id")?.toString().orEmpty(), a.str("name").orEmpty())
+        }.orEmpty(),
+        publishTime = long("publishTime") ?: 0L,
+        trackCount = int("size") ?: 0,
+        type = str("type"),
+        description = str("description")?.takeIf { it.isNotBlank() },
+        company = str("company")?.takeIf { it.isNotBlank() },
+    )
+
+    private fun String.https() = replace("http://", "https://")
+
+    suspend fun audioMatch(fingerprint: String, durationSec: Int): List<Pair<Track, Long>> = withContext(Dispatchers.IO) {
+        var last: Exception? = null
+        for (scheme in listOf("https", "http")) {
+            val url = "$scheme://interface.music.163.com/api/music/audio/match".toHttpUrl().newBuilder()
+                .addQueryParameter("sessionId", randomHex(16))
+                .addQueryParameter("algorithmCode", "shazam_v2")
+                .addQueryParameter("duration", durationSec.toString())
+                .addQueryParameter("rawdata", fingerprint)
+                .addQueryParameter("times", "1")
+                .addQueryParameter("decrypt", "1")
+                .build()
+            try {
+                val text = client.newCall(Request.Builder().url(url).header("User-Agent", DESKTOP_UA).get().build())
+                    .execute().use { it.body.string() }
+                val data = json.parseToJsonElement(text).jsonObject.obj("data") ?: return@withContext emptyList()
+                return@withContext data.arr("result").orEmpty().mapNotNull { r ->
+                    val o = r as? JsonObject ?: return@mapNotNull null
+                    val track = o["song"]?.toTrack() ?: return@mapNotNull null
+                    track to (o.long("startTime") ?: 0L)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                last = e
+            }
+        }
+        throw IOException("NetEase: " + UiText.ConnectionFailed() + " (" + last?.javaClass?.simpleName + ")", last)
+    }
+
+    private fun JsonElement.toTrack(): Track? {
+        val o = this as? JsonObject ?: return null
+        val album = o.obj("al") ?: o.obj("album")
+        val artists = (o.arr("ar") ?: o.arr("artists"))?.map {
+            val a = it.jsonObject
+            Artist(id = a.long("id")?.toString().orEmpty(), name = a.str("name").orEmpty())
+        }.orEmpty()
+        return Track(
+            source = Source.Netease,
+            id = o.long("id")?.toString() ?: return null,
+            title = o.str("name").orEmpty(),
+            artists = artists,
+            album = album?.str("name").orEmpty(),
+            coverUrl = album?.str("picUrl")?.replace("http://", "https://"),
+            durationMs = o.long("dt") ?: o.long("duration") ?: 0L,
+            albumId = album?.long("id")?.takeIf { it > 0 }?.toString(),
+        )
+    }
+
+    private fun JsonObject.str(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
+    private fun JsonObject.int(key: String) = (this[key] as? JsonPrimitive)?.intOrNull
+    private fun JsonObject.long(key: String) = (this[key] as? JsonPrimitive)?.longOrNull
+    private fun JsonObject.bool(key: String) = (this[key] as? JsonPrimitive)?.booleanOrNull
+    private fun JsonObject.obj(key: String) = this[key] as? JsonObject
+    private fun JsonObject.arr(key: String) = (this[key] as? JsonArray)?.jsonArray
+
+    private companion object {
+        val QR_CODES = setOf(800, 801, 802, 803)
+        const val ANONYMOUS_PATH = "register/anonimous"
+        const val PC_APP_VERSION = "3.1.17.204416"
+        const val DESKTOP_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        const val PC_CLIENT_UA =
+            "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.164 NeteaseMusicDesktop/3.1.17.204416 Safari/537.36"
+    }
+}
+
+private fun randomHex(length: Int): String =
+    buildString(length) { repeat(length) { append("0123456789abcdef"[(0..15).random()]) } }

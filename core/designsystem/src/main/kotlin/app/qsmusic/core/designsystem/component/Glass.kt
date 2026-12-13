@@ -1,0 +1,293 @@
+package app.qsmusic.core.designsystem.component
+
+import app.qsmusic.core.model.UiText
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.qsmusic.core.designsystem.R
+import app.qsmusic.core.designsystem.component.liquid.InteractiveHighlight
+import app.qsmusic.core.designsystem.theme.Qs
+import app.qsmusic.core.model.PlaybackState
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.tanh
+
+@Composable
+fun Modifier.liquidGlass(backdrop: Backdrop, cornerRadius: Int = 50): Modifier {
+    val tint = Qs.colors.glassTint
+    return this.drawBackdrop(
+        backdrop = backdrop,
+        shape = { RoundedCornerShape(cornerRadius) },
+        effects = {
+            vibrancy()
+            blur(10.dp.toPx())
+            lens(refractionHeight = 14.dp.toPx(), refractionAmount = 28.dp.toPx())
+        },
+        onDrawSurface = { drawRect(tint) },
+    )
+}
+
+data class GlassTab(val label: String, val icon: Int)
+
+val MiniPlayerHeight = 52.dp
+
+@Composable
+fun GlassMiniPlayer(
+    backdrop: Backdrop,
+    state: PlaybackState,
+    onOpen: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier,
+    onPrevious: () -> Unit = {},
+    onCapsuleBounds: (Rect) -> Unit = {},
+    onArtBounds: (Rect) -> Unit = {},
+) {
+    val track = state.track ?: return
+    val colors = Qs.colors
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val highlight = remember(scope) { InteractiveHighlight(scope) }
+
+    val latestOpen by rememberUpdatedState(onOpen)
+    val latestNext by rememberUpdatedState(onNext)
+    val latestPrev by rememberUpdatedState(onPrevious)
+    val latestHasNext by rememberUpdatedState(state.hasNext)
+    val latestHasPrev by rememberUpdatedState(state.hasPrevious)
+
+    val deformX = remember { Animatable(0f) }
+    val deformY = remember { Animatable(0f) }
+    val deformScale = remember { Animatable(1f) }
+
+    val swipeX = remember { Animatable(0f) }
+    var slideDir by remember { mutableIntStateOf(1) }
+
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(MiniPlayerHeight)
+            .graphicsLayer {
+                translationX = deformX.value
+                translationY = deformY.value
+                val sx = deformScale.value * (1f + abs(deformX.value) * 0.002f).coerceAtMost(1.035f)
+                val sy = deformScale.value * (1f + abs(deformY.value) * 0.002f).coerceAtMost(1.035f)
+                scaleX = sx
+                scaleY = sy
+            }
+            .onGloballyPositioned { onCapsuleBounds(it.boundsInRoot()) }
+            .liquidGlass(backdrop)
+            .clip(RoundedCornerShape(50))
+            .then(highlight.modifier)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+
+                    val onButtons = down.position.x > size.width - 88.dp.toPx()
+                    highlight.start(down.position)
+                    if (onButtons) {
+                        while (true) {
+                            val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            highlight.move(change.position)
+                        }
+                        highlight.end()
+                        return@awaitEachGesture
+                    }
+
+                    var mode = 0
+                    var totalDx = 0f
+                    var totalDy = 0f
+                    val holdJob = scope.launch {
+                        delay(800L)
+                        if (mode == 0) {
+                            mode = 2
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            deformScale.animateTo(1.025f, spring(dampingRatio = 0.65f, stiffness = 420f))
+                        }
+                    }
+                    val slop = viewConfiguration.touchSlop
+                    val maxDeform = 8.dp.toPx()
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            if (mode != 0) change.consume()
+                            break
+                        }
+                        val dx = change.position.x - change.previousPosition.x
+                        val dy = change.position.y - change.previousPosition.y
+                        totalDx += dx
+                        totalDy += dy
+                        highlight.move(change.position)
+                        if (mode == 0 && (abs(totalDx) > slop || abs(totalDy) > slop)) {
+                            holdJob.cancel()
+                            if (abs(totalDx) > abs(totalDy) * 1.2f) {
+                                mode = 1
+                            } else {
+
+                                break
+                            }
+                        }
+                        when (mode) {
+                            1 -> {
+                                change.consume()
+                                scope.launch { swipeX.snapTo(totalDx.coerceIn(-size.width * 0.45f, size.width * 0.45f)) }
+                            }
+                            2 -> {
+                                change.consume()
+                                val nx = tanh(totalDx / 75f) * maxDeform
+                                val ny = tanh(totalDy / 75f) * maxDeform
+                                scope.launch { deformX.snapTo(nx); deformY.snapTo(ny) }
+                            }
+                        }
+                    }
+                    holdJob.cancel()
+                    highlight.end()
+                    when (mode) {
+                        0 -> latestOpen()
+                        1 -> {
+                            val threshold = 54.dp.toPx()
+                            when {
+                                totalDx < -threshold && latestHasNext -> {
+                                    slideDir = 1
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    latestNext()
+                                }
+                                totalDx > threshold && latestHasPrev -> {
+                                    slideDir = -1
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    latestPrev()
+                                }
+                            }
+                            scope.launch { swipeX.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 420f)) }
+                        }
+                        2 -> {
+                            scope.launch { deformX.animateTo(0f, spring(dampingRatio = 0.58f, stiffness = 320f)) }
+                            scope.launch { deformY.animateTo(0f, spring(dampingRatio = 0.58f, stiffness = 320f)) }
+                            scope.launch { deformScale.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 340f)) }
+                        }
+                    }
+                }
+            },
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 6.dp)
+                .align(Alignment.Center),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .graphicsLayer { translationX = swipeX.value },
+            ) {
+                AnimatedContent(
+                    targetState = track,
+                    transitionSpec = {
+                        (slideInHorizontally(tween(260)) { it * slideDir / 2 } + fadeIn(tween(220))) togetherWith
+                            (slideOutHorizontally(tween(220)) { -it * slideDir / 2 } + fadeOut(tween(160)))
+                    },
+                    contentKey = { it.key },
+                    label = "miniTrackSlide",
+                ) { t ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Artwork(
+                            t.coverUrl,
+                            34.dp,
+                            corner = 7.dp,
+                            modifier = Modifier.onGloballyPositioned { onArtBounds(it.boundsInRoot()) },
+                        )
+                        Spacer(Modifier.width(11.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                t.title,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 18.sp),
+                                color = colors.label,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                t.artistText,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 15.sp),
+                                color = colors.secondaryLabel,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+            MotionIconButton(
+                if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
+                if (state.isPlaying) UiText.Pause() else UiText.Play(),
+                colors.label,
+                onPlayPause,
+                Modifier.size(40.dp),
+                iconSize = 22.dp,
+            )
+            MotionIconButton(
+                R.drawable.ic_next,
+                UiText.NextSong(),
+                if (state.hasNext) colors.label else colors.tertiaryLabel,
+                onNext,
+                Modifier.size(40.dp),
+                iconSize = 22.dp,
+                enabled = state.hasNext,
+            )
+        }
+    }
+}

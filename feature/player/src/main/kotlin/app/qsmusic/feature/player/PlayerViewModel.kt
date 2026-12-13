@@ -1,0 +1,338 @@
+package app.qsmusic.feature.player
+
+import app.qsmusic.core.model.UiText
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.qsmusic.core.data.artwork.MotionArtworkRepository
+import app.qsmusic.core.data.library.LibraryRepository
+import app.qsmusic.core.data.likes.LikeRepository
+import app.qsmusic.core.data.lyrics.LyricsRepository
+import app.qsmusic.core.data.netease.NeteaseAccount
+import app.qsmusic.core.data.player.PlayerController
+import app.qsmusic.core.data.search.UnifiedSearch
+import app.qsmusic.core.data.settings.SettingsRepository
+import app.qsmusic.core.data.spotify.SpotifyAuth
+import app.qsmusic.core.model.AppSettings
+import app.qsmusic.core.model.AudioQuality
+import app.qsmusic.core.model.Lyrics
+import app.qsmusic.core.model.PlayContextKind
+import app.qsmusic.core.model.PlaybackState
+import app.qsmusic.core.model.Playlist
+import app.qsmusic.core.model.Source
+import app.qsmusic.core.model.Track
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@HiltViewModel
+class PlayerViewModel @Inject constructor(
+    private val player: PlayerController,
+    private val lyrics: LyricsRepository,
+    private val likes: LikeRepository,
+    private val library: LibraryRepository,
+    private val account: NeteaseAccount,
+    private val spotifyApi: app.qsmusic.core.data.spotify.SpotifyApi,
+    private val spotifyAuth: SpotifyAuth,
+    private val settingsRepository: SettingsRepository,
+    private val unifiedSearch: UnifiedSearch,
+    private val saver: app.qsmusic.core.data.artwork.CoverSaver,
+    private val motionArtwork: MotionArtworkRepository,
+    private val appleMusic: app.qsmusic.core.data.applemusic.AppleMusicApi,
+    private val youtubeMusic: app.qsmusic.core.data.youtube.YouTubeMusicApi,
+) : ViewModel() {
+    val state: StateFlow<PlaybackState> = player.state
+    val settings: StateFlow<AppSettings> = settingsRepository.settings
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
+    val sessionQuality: StateFlow<AudioQuality?> = settingsRepository.sessionQuality
+    val sleepTimer: StateFlow<Int?> = player.sleepTimer
+    val liked: StateFlow<Set<String>> = likes.liked
+
+    val lyricOffsets: StateFlow<Map<String, Long>> = lyrics.offsets
+
+    fun adjustLyricOffset(trackKey: String, deltaMs: Long) = lyrics.adjustOffset(trackKey, deltaMs)
+    fun resetLyricOffset(trackKey: String) = lyrics.resetOffset(trackKey)
+
+    private val _message = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = _message.asStateFlow()
+
+    init {
+        likes.observe()
+        player.connect()
+        viewModelScope.launch {
+            account.profile.collect { p -> if (p != null) runCatching { library.allPlaylists(p.userId) } }
+        }
+        viewModelScope.launch {
+            spotifyAuth.loggedIn.collect { ok -> if (ok) runCatching { library.allPlaylists(account.profile.value?.userId) } }
+        }
+        viewModelScope.launch { likes.error.collect { e -> if (e != null) { _message.value = UiText.CouldnTSaveFavorite() + ": " + e; likes.clearError() } } }
+    }
+
+    suspend fun lyricsFor(track: Track): Lyrics =
+        runCatching { lyrics.lyricsFor(track) }.getOrDefault(Lyrics.Empty)
+
+    suspend fun motionArtFor(track: Track): MotionArtworkRepository.MotionArt? = motionArtwork.find(track)
+
+    suspend fun catalogTrack(t: Track): Track {
+        if (t.source == Source.Spotify) return spotifyApi.trackDetails(t)
+        if (t.source != Source.AppleMusic || (t.albumId != null && t.artists.any { it.id.isNotBlank() })) return t
+        return runCatching { appleMusic.details(t.id) }.getOrNull() ?: t
+    }
+    fun saveCover(t: Track) {
+        viewModelScope.launch {
+            _message.value = runCatching { saver.save(t.source, t.album.ifBlank { t.title }, t.coverUrl ?: error(UiText.NoAlbumCover())) }
+                .getOrElse { UiText.CouldnTSaveCover() }
+        }
+    }
+
+    fun togglePlayPause() = player.togglePlayPause()
+    fun next() = player.next()
+    fun previous() = player.previous()
+    fun seekTo(positionMs: Long) = player.seekTo(positionMs)
+    fun playAt(index: Int) = player.playAt(index)
+    fun removeAt(index: Int) = player.removeAt(index)
+    fun move(from: Int, to: Int) = player.move(from, to)
+    fun toggleShuffle() = player.toggleShuffle()
+    fun cycleRepeat() = player.cycleRepeat()
+    private var queueJob: kotlinx.coroutines.Job? = null
+    fun normalMode(shuffle: Boolean, repeat: app.qsmusic.core.model.RepeatMode) {
+        queueJob?.cancel()
+        player.normalMode(shuffle, repeat)
+    }
+    fun toggleHeartMode() {
+        queueJob?.cancel()
+        player.toggleHeartMode { _message.value = it }
+    }
+    fun platformQueue() {
+        if (queueJob?.isActive == true) {
+            queueJob?.cancel()
+            _message.value = UiText.LoadingCanceled()
+            return
+        }
+        if (state.value.context?.kind == PlayContextKind.PlatformQueue) {
+            normalMode(false, app.qsmusic.core.model.RepeatMode.Off)
+            _message.value = UiText.ServiceMixOff()
+            return
+        }
+        queueJob = viewModelScope.launch {
+            val cfg = settingsRepository.currentSettings()
+            val seed = state.value.track
+            val sources = cfg.playbackPriority.filter { it in player.allowedPlaybackSources() && (cfg.pinnedSources.isEmpty() || it in cfg.pinnedSources) }
+            _message.value = UiText.LoadingQueuesAndPlaylists()
+            val tracks = runCatching { library.platformQueue(sources, seed) }.getOrDefault(emptyList())
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (state.value.track?.key != seed?.key || settings.value.pinnedSources != cfg.pinnedSources) return@launch
+            if (tracks.isEmpty()) {
+                _message.value = UiText.NoQueuesOrPlaylistsAvailable()
+                return@launch
+            }
+            val label = tracks.map { it.source }.distinct().singleOrNull()?.label ?: UiText.MixedSources()
+            player.playTracks(tracks, context = app.qsmusic.core.model.PlayContext(label, PlayContextKind.PlatformQueue))
+            _message.value = UiText.ServiceMix() + " · " + label + " · " + UiText.SongCount(tracks.size)
+        }
+    }
+    fun clearError() = player.clearError()
+
+    fun effectiveQuality(s: AppSettings, override: AudioQuality?): AudioQuality =
+        override ?: settingsRepository.effectiveQuality(s)
+
+    fun switchQuality(quality: AudioQuality) {
+        viewModelScope.launch { settingsRepository.rememberQualityForCurrentNetwork(quality) }
+        val cur = state.value.track
+        if (cur?.source == Source.Netease) {
+            player.reloadCurrentTrack()
+        }
+        _message.value = UiText.AudioQuality(quality.label)
+    }
+
+    fun setSleepTimer(minutes: Int?) {
+        player.setSleepTimer(minutes)
+        _message.value = when (minutes) {
+            null -> UiText.SleepTimerOff()
+            0 -> UiText.PausingAfterThisSong()
+            else -> UiText.PausingInMin(minutes)
+        }
+    }
+
+    fun shareLyricsText(track: Track, lyrics: Lyrics?): String {
+        val body = lyrics?.lines?.joinToString("\n") { l ->
+            if (!l.translation.isNullOrBlank()) "${l.text}\n${l.translation}" else l.text
+        }.orEmpty()
+        return if (body.isBlank()) shareText(track) else "${track.title} - ${track.artistText}\n\n$body"
+    }
+
+    fun togglePinnedSource(source: Source) = viewModelScope.launch {
+        val cur = settings.value.pinnedSources
+        settingsRepository.setPinnedSources(if (source in cur) cur - source else cur + source)
+    }
+
+    fun clearPinnedSources() = viewModelScope.launch { settingsRepository.setPinnedSources(emptySet()) }
+
+    fun pinnableSources(): List<Source> = settings.value.playbackPriority.filter { it in player.allowedPlaybackSources() }
+
+    fun otherSourceOf(source: Source): Source = if (source == Source.Netease) Source.Spotify else Source.Netease
+
+    fun otherSourcesOf(source: Source): List<Source> = Source.entries.filter { it != source }
+
+    fun isSourceLoggedIn(source: Source): Boolean = when (source) {
+        Source.Netease -> account.profile.value != null
+        Source.Spotify -> spotifyAuth.loggedIn.value
+        Source.AppleMusic -> appleMusic.loggedIn.value
+        Source.YouTube -> youtubeMusic.loggedIn.value
+        Source.Kugou, Source.QQ -> true
+    }
+
+    fun switchSource(track: Track, target: Source = otherSourceOf(track.source)) {
+        if (target == Source.Spotify && !spotifyAuth.loggedIn.value) {
+            _message.value = UiText.SignInToInSettings("Spotify")
+            return
+        }
+        if (target == Source.AppleMusic && !appleMusic.loggedIn.value) {
+            _message.value = UiText.SignInToInSettings("Apple Music")
+            return
+        }
+        viewModelScope.launch {
+            val match = findMatchingTrack(track, target)
+            if (match == null) {
+                _message.value = UiText.NoMatchOn(target.label)
+            } else {
+                player.replaceCurrentTrack(match)
+                _message.value = UiText.SwitchedTo(target.label)
+            }
+        }
+    }
+
+    fun syncLikeToOtherPlatform(track: Track) {
+        val target = otherSourceOf(track.source)
+        if (!isSourceLoggedIn(target)) {
+            _message.value = UiText.SignInTo(target.label)
+            return
+        }
+        viewModelScope.launch {
+            val match = findMatchingTrack(track, target)
+            if (match == null) {
+                _message.value = UiText.NoMatchOn(target.label)
+            } else {
+                if (!likes.isLiked(match)) likes.toggle(match)
+                _message.value = UiText.LikedOn(target.label)
+            }
+        }
+    }
+
+    fun syncToOtherPlaylist(track: Track, playlist: Playlist) {
+        viewModelScope.launch {
+            val match = if (track.source == playlist.source) track else findMatchingTrack(track, playlist.source)
+            if (match == null) {
+                _message.value = UiText.NoMatchOn(playlist.source.label)
+            } else {
+                runCatching { library.addToPlaylist(playlist.id, match) }
+                    .onSuccess { _message.value = UiText.SyncedTo(playlist.name) }
+                    .onFailure { _message.value = it.message ?: UiText.SyncFailed() }
+            }
+        }
+    }
+
+    private suspend fun findMatchingTrack(track: Track, target: Source): Track? {
+        val q = "${track.title} ${track.artists.firstOrNull()?.name.orEmpty()}".trim()
+        val result = runCatching { unifiedSearch.search(q) }.getOrNull() ?: return null
+        return result.hits.flatMap { it.all }.firstOrNull { it.source == target }
+    }
+
+    fun toggleLike(track: Track) {
+        when (track.source) {
+            Source.Netease -> if (account.profile.value == null) { _message.value = UiText.SignInTo(UiText.NetEaseMusic()); return }
+            Source.Spotify -> if (!spotifyAuth.loggedIn.value) { _message.value = UiText.SignInTo("Spotify"); return }
+            Source.AppleMusic -> if (!appleMusic.loggedIn.value) { _message.value = UiText.SignInTo("Apple Music"); return }
+            Source.YouTube -> if (!youtubeMusic.loggedIn.value) { _message.value = UiText.SignInTo("YouTube Music"); return }
+            Source.Kugou, Source.QQ -> { _message.value = UiText.HoldTheStarToLikeOnOther(); return }
+        }
+        likes.toggle(track)
+    }
+
+    private val _likeTargets = MutableStateFlow<Map<Source, Track?>>(emptyMap())
+    val readingLikes = likes.reading
+    val likeTargets: StateFlow<Map<Source, Track?>> = _likeTargets.asStateFlow()
+    val likeSources: List<Source> get() = likes.likeSources
+    private var likeJob: kotlinx.coroutines.Job? = null
+
+    fun prepareLikeTargets(track: Track) {
+        likeJob?.cancel()
+        _likeTargets.value = emptyMap()
+        val others = likes.likeSources.filter { it != track.source && isSourceLoggedIn(it) }
+        _likeTargets.value = likes.likeSources.filterNot(::isSourceLoggedIn).associateWith { null }
+        likeJob = viewModelScope.launch {
+            if (likes.canLike(track.source) && isSourceLoggedIn(track.source)) {
+                launch {
+                    if (track.source == Source.AppleMusic) likes.refreshApple(listOf(track.id))
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    _likeTargets.value = _likeTargets.value + (track.source to track)
+                }
+            }
+            if (others.isEmpty()) return@launch
+            val q = "${track.title} ${track.artists.firstOrNull()?.name.orEmpty()}".trim()
+            val all = runCatching { unifiedSearch.search(q) }.getOrNull()?.hits?.flatMap { it.all }.orEmpty()
+            fun norm(s: String) = s.lowercase().replace(Regex("""[\s\p{P}\p{S}]"""), "")
+            val found = others.associateWith { src ->
+                all.firstOrNull { it.source == src && norm(it.title) == norm(track.title) } ?: all.firstOrNull { it.source == src }
+            }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            _likeTargets.value = _likeTargets.value + (found - Source.AppleMusic)
+            if (Source.AppleMusic in found) {
+                found[Source.AppleMusic]?.let { likes.refreshApple(listOf(it.id)) }
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                _likeTargets.value = _likeTargets.value + (Source.AppleMusic to found[Source.AppleMusic])
+            }
+        }
+    }
+
+    fun toggleLikeOn(source: Source) {
+        val targets = _likeTargets.value
+        if (source !in targets || source in readingLikes.value) return
+        if (!isSourceLoggedIn(source)) { _message.value = UiText.SignInTo(source.label); return }
+        val t = targets[source] ?: run { _message.value = UiText.NoMatchOn(source.label); return }
+        likes.toggle(t)
+    }
+
+    fun ownPlaylists(source: Source): List<Playlist> =
+        library.cachedPlaylists().orEmpty().filter { it.source == source && !it.subscribed && !it.isLiked }
+
+    fun removablePlaylist(track: Track): Playlist? {
+        val ctx = state.value.context ?: return null
+        if (ctx.kind != PlayContextKind.Playlist) return null
+        val id = ctx.sourceId ?: return null
+        return library.cachedPlaylist(id)?.takeIf { it.source == track.source && !it.subscribed && !it.isLiked }
+    }
+
+    fun addToPlaylist(playlist: Playlist, track: Track) = edit(UiText.AddedTo(playlist.name)) { library.addToPlaylist(playlist.id, track) }
+
+    fun removeFromPlaylist(playlist: Playlist, track: Track) = edit(UiText.RemovedFrom(playlist.name)) { library.removeFromPlaylist(playlist.id, track) }
+
+    fun enqueue(track: Track) { player.enqueue(listOf(track)); _message.value = UiText.AddedToQueue() }
+
+    fun playNext(track: Track) { player.playNext(track); _message.value = UiText.PlayingNext() }
+
+    fun consumeMessage() { _message.value = null }
+
+    private fun edit(done: String, block: suspend () -> Unit) {
+        viewModelScope.launch {
+            runCatching { block() }
+                .onSuccess { _message.value = done }
+                .onFailure { _message.value = it.message ?: UiText.ActionFailed() }
+        }
+    }
+
+    fun shareText(track: Track): String = when (track.source) {
+        Source.Netease -> "${track.title} - ${track.artistText} https://music.163.com/song?id=${track.id}"
+        Source.Spotify -> "${track.title} - ${track.artistText} https://open.spotify.com/track/${track.id}"
+        Source.Kugou -> "${track.title} - ${track.artistText}"
+        Source.QQ -> "${track.title} - ${track.artistText} https://y.qq.com/n/ryqq/songDetail/${track.id}"
+        Source.AppleMusic -> "${track.title} - ${track.artistText} https://music.apple.com/song/${track.id}"
+        Source.YouTube -> "${track.title} - ${track.artistText} https://music.youtube.com/watch?v=${track.id}"
+    }
+}

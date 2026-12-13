@@ -1,0 +1,674 @@
+package app.qsmusic.navigation
+
+import app.qsmusic.core.model.UiText
+
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import app.qsmusic.core.designsystem.component.liquid.LiquidTabMenu
+import app.qsmusic.core.designsystem.component.liquid.TabMenuButtonSize
+import app.qsmusic.core.model.NavStyle
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable as navComposable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import app.qsmusic.core.designsystem.R
+import app.qsmusic.core.designsystem.component.ContextMenuHost
+import app.qsmusic.core.designsystem.component.MorphMenuHost
+import app.qsmusic.core.designsystem.component.LocalSharedTransition
+import app.qsmusic.core.designsystem.component.LocalNavAnimatedScope
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import app.qsmusic.core.designsystem.component.GlassIconButton
+import app.qsmusic.core.designsystem.component.GlassMiniPlayer
+import app.qsmusic.core.designsystem.component.GlassTab
+import app.qsmusic.core.designsystem.component.LocalScrollToTopEvents
+import app.qsmusic.core.designsystem.component.MiniPlayerHeight
+import kotlinx.coroutines.flow.MutableSharedFlow
+import app.qsmusic.core.designsystem.component.liquid.LiquidBottomTabs
+import app.qsmusic.core.designsystem.component.liquid.LiquidTabScale
+import app.qsmusic.core.designsystem.theme.Qs
+import app.qsmusic.feature.artist.AlbumScreen
+import app.qsmusic.feature.artist.AlbumViewModel
+import app.qsmusic.feature.artist.ArtistScreen
+import app.qsmusic.feature.artist.ArtistSongsScreen
+import app.qsmusic.feature.artist.ArtistViewModel
+import app.qsmusic.feature.home.HomeList
+import app.qsmusic.feature.home.HomeScreen
+import app.qsmusic.feature.home.TrackListScreen
+import app.qsmusic.feature.home.TrackListViewModel
+import app.qsmusic.feature.library.DailyArchiveDetailScreen
+import app.qsmusic.feature.library.DailyArchiveDetailViewModel
+import app.qsmusic.feature.library.DailyArchiveListScreen
+import app.qsmusic.feature.library.LibraryScreen
+import app.qsmusic.feature.library.PlaylistScreen
+import app.qsmusic.feature.library.PlaylistViewModel
+import app.qsmusic.feature.player.NowPlayingHost
+import app.qsmusic.feature.player.PlayerViewModel
+import app.qsmusic.feature.player.rememberNowPlayingController
+import app.qsmusic.feature.search.SearchScreen
+import app.qsmusic.AppViewModel
+import app.qsmusic.core.model.Source
+import app.qsmusic.core.model.TabReselect
+import app.qsmusic.feature.settings.AboutScreen
+import app.qsmusic.feature.settings.AppearanceSettingsScreen
+import app.qsmusic.feature.settings.KugouAccountScreen
+import app.qsmusic.feature.settings.KugouLoginScreen
+import app.qsmusic.feature.settings.ListeningStatsScreen
+import app.qsmusic.feature.settings.MeScreen
+import app.qsmusic.feature.settings.NeteaseAccountScreen
+import app.qsmusic.feature.settings.NeteaseLoginScreen
+import app.qsmusic.feature.settings.PlatformFeaturesScreen
+import app.qsmusic.feature.settings.QqAccountScreen
+import app.qsmusic.feature.settings.AppleMusicLoginScreen
+import app.qsmusic.feature.settings.AppleMusicAccountScreen
+import app.qsmusic.feature.settings.QqLoginScreen
+import app.qsmusic.feature.settings.SpotifyAccountScreen
+import app.qsmusic.feature.settings.SpotifyLoginScreen
+import app.qsmusic.feature.settings.PlaybackSettingsScreen
+import app.qsmusic.feature.settings.SettingsScreen
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+
+private object Routes {
+    const val HOME = "home"
+    const val LIBRARY = "library"
+    const val SEARCH = "search"
+    const val RECOGNIZE = "search/recognize"
+    const val ME = "me"
+    const val SETTINGS = "settings"
+    const val SETTINGS_APPEARANCE = "settings/appearance"
+    const val SETTINGS_PLAYBACK = "settings/playback"
+    const val SETTINGS_PRIORITY = "settings/priority"
+    const val SETTINGS_HIDDEN = "settings/hidden"
+    const val SETTINGS_ACCOUNT = "settings/netease"
+    const val STATS = "stats"
+    const val DAILY_ARCHIVES = "daily/archives"
+    const val DAILY_ARCHIVE_DETAIL = "daily/archive/{${DailyArchiveDetailViewModel.DATE_ARG}}?autoPlay={${DailyArchiveDetailViewModel.AUTO_PLAY_ARG}}"
+    fun dailyArchiveDetail(date: String, autoPlay: Boolean = false) = "daily/archive/${Uri.encode(date)}?autoPlay=$autoPlay"
+    const val ABOUT = "settings/about"
+    const val NETEASE_LOGIN = "netease/login"
+    const val SPOTIFY_LOGIN = "spotify/login"
+    const val SPOTIFY_ACCOUNT = "spotify/account"
+    const val KUGOU_LOGIN = "kugou/login"
+    const val KUGOU_ACCOUNT = "kugou/account"
+    const val QQ_LOGIN = "qq/login"
+    const val QQ_ACCOUNT = "qq/account"
+    const val APPLE_LOGIN = "apple/login"
+    const val APPLE_ACCOUNT = "apple/account"
+    const val YOUTUBE_LOGIN = "youtube/login"
+    const val YOUTUBE_ACCOUNT = "youtube/account"
+    const val PLATFORM_FEATURES_ARG = "source"
+    const val PLATFORM_FEATURES = "settings/platform/{$PLATFORM_FEATURES_ARG}"
+    fun platformFeatures(source: Source) = "settings/platform/${source.name}"
+    const val PLAYLIST = "playlist/{${PlaylistViewModel.PLAYLIST_ID_ARG}}"
+    fun playlist(id: String) = "playlist/${Uri.encode(id)}"
+    const val ARTIST = "artist/{${ArtistViewModel.ARTIST_ID_ARG}}"
+    fun artist(id: String) = "artist/${Uri.encode(id)}"
+    const val ARTIST_SONGS = "artist/{${ArtistViewModel.ARTIST_ID_ARG}}/songs"
+    fun artistSongs(id: String) = "artist/${Uri.encode(id)}/songs"
+    const val ALBUM = "album/{${AlbumViewModel.ALBUM_ID_ARG}}"
+    fun album(id: String) = "album/${Uri.encode(id)}"
+    const val TRACKS = "tracks/{${TrackListViewModel.LIST_ARG}}"
+    fun tracks(list: HomeList) = "tracks/${list.name}"
+}
+
+private enum class TopLevel(val route: String, private val titleKey: UiText, private val icon: Int) {
+    Home(Routes.HOME, UiText.Home, R.drawable.ic_home),
+    Library(Routes.LIBRARY, UiText.Library, R.drawable.ic_library),
+    Search(Routes.SEARCH, UiText.Search, R.drawable.ic_search),
+
+    Me(Routes.ME, UiText.Me, R.drawable.ic_person);
+
+    val tab: GlassTab get() = GlassTab(titleKey(), icon)
+}
+
+private val topLevelRoutes = TopLevel.entries.map { it.route }.toSet()
+
+private val PushEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+private const val PUSH_MS = 320
+private const val TAB_MS = 260
+private const val TAB_OUT_MS = 150
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.isTabSwitch() =
+    initialState.destination.route in topLevelRoutes && targetState.destination.route in topLevelRoutes
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.tabDirection(): AnimatedContentTransitionScope.SlideDirection {
+    val from = TopLevel.entries.indexOfFirst { it.route == initialState.destination.route }
+    val to = TopLevel.entries.indexOfFirst { it.route == targetState.destination.route }
+    return if (to >= from) AnimatedContentTransitionScope.SlideDirection.Start else AnimatedContentTransitionScope.SlideDirection.End
+}
+
+private fun NavHostController.openTab(tab: TopLevel) = navigate(tab.route) {
+    popUpTo(graph.findStartDestination().id) { saveState = true }
+    launchSingleTop = true
+    restoreState = true
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun QsMusicApp() {
+    val context = LocalContext.current
+    val nav = rememberNavController()
+    val nowPlaying = rememberNowPlayingController()
+
+    val player: PlayerViewModel = hiltViewModel()
+    val playback by player.state.collectAsStateWithLifecycle()
+
+    LaunchedEffect(playback.error) {
+        playback.error?.let {
+            Toast.makeText(context, it, Toast.LENGTH_LONG).show()
+            player.clearError()
+        }
+    }
+
+    val entry by nav.currentBackStackEntryAsState()
+    val currentTab = remember(entry) {
+        // openTab keeps Home and at most one other top-level destination.
+        TopLevel.entries.firstOrNull { it.route == entry?.destination?.route }
+            ?: TopLevel.entries.firstOrNull { tab ->
+                tab != TopLevel.Home && entry != null &&
+                    runCatching { nav.getBackStackEntry(tab.route) }.isSuccess
+            } ?: TopLevel.Home
+    }
+
+    val appSettings by hiltViewModel<AppViewModel>().settings.collectAsState()
+    val selectTab: (TopLevel) -> Unit = { tab ->
+        val onRoot = entry?.destination?.route == tab.route
+        when {
+            tab != currentTab -> nav.openTab(tab)
+            onRoot -> Unit
+            appSettings.tabReselect == TabReselect.Root -> nav.popBackStack(tab.route, inclusive = false)
+            appSettings.tabReselect == TabReselect.Back -> nav.popBackStack()
+            else -> Unit
+        }
+    }
+
+    val backdrop = rememberLayerBackdrop()
+    val hasMiniPlayer = playback.track != null
+    val designB = appSettings.navStyle == NavStyle.B
+
+    var navMenuOpen by remember { mutableStateOf(false) }
+    if (!designB) navMenuOpen = false
+    BackHandler(navMenuOpen) { navMenuOpen = false }
+    val bottomChrome = (if (designB) TabMenuButtonSize else chromeHeight(hasMiniPlayer)) + 24.dp
+
+    var minimized by remember { mutableStateOf(false) }
+    val scrollToTopEvents = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
+    val minimize by animateFloatAsState(if (minimized && hasMiniPlayer) 1f else 0f, spring(dampingRatio = 0.8f, stiffness = 360f), label = "tabBarMinimize")
+    val density = LocalDensity.current
+    val scrollWatcher = remember(density) {
+        val threshold = with(density) { 36.dp.toPx() }
+        object : NestedScrollConnection {
+            var travelled = 0f
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                val dy = consumed.y
+                if (dy == 0f) return Offset.Zero
+                if (dy * travelled < 0f) travelled = 0f
+                travelled += dy
+                if (travelled < -threshold) minimized = true else if (travelled > threshold) minimized = false
+                return Offset.Zero
+            }
+        }
+    }
+    LaunchedEffect(currentTab) { minimized = false }
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val contentPadding = PaddingValues(top = top, bottom = bottomChrome + 32.dp)
+    val back: () -> Unit = { nav.popBackStack() }
+
+    run {
+    MorphMenuHost { ContextMenuHost {
+        NowPlayingHost(
+            nowPlaying,
+            onOpenArtist = { nav.navigate(Routes.artist(it.id)) },
+            onOpenAlbum = { nav.navigate(Routes.album(it)) },
+        ) {
+            Box(Modifier.fillMaxSize().background(Qs.colors.background)) {
+
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .nestedScroll(scrollWatcher)
+                        .layerBackdrop(backdrop)
+                        .background(Qs.colors.background),
+                ) {
+                    SharedTransitionLayout { CompositionLocalProvider(LocalSharedTransition provides this, LocalScrollToTopEvents provides scrollToTopEvents) {
+                    NavHost(
+                        navController = nav,
+                        startDestination = Routes.HOME,
+                        enterTransition = {
+                            if (isTabSwitch()) slideIntoContainer(tabDirection(), tween(TAB_MS, easing = PushEasing)) { it / 6 } + fadeIn(tween(TAB_MS))
+                            else slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Start, tween(PUSH_MS, easing = PushEasing))
+                        },
+                        exitTransition = {
+                            if (isTabSwitch()) slideOutOfContainer(tabDirection(), tween(TAB_MS, easing = PushEasing)) { it / 6 } + fadeOut(tween(TAB_OUT_MS))
+                            else slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.Start, tween(PUSH_MS, easing = PushEasing))
+                        },
+                        popEnterTransition = {
+                            if (isTabSwitch()) slideIntoContainer(tabDirection(), tween(TAB_MS, easing = PushEasing)) { it / 6 } + fadeIn(tween(TAB_MS))
+                            else slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(PUSH_MS, easing = PushEasing))
+                        },
+                        popExitTransition = {
+                            if (isTabSwitch()) slideOutOfContainer(tabDirection(), tween(TAB_MS, easing = PushEasing)) { it / 6 } + fadeOut(tween(TAB_OUT_MS))
+                            else slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(PUSH_MS, easing = PushEasing))
+                        },
+
+                        predictivePopEnterTransition = {
+                            if (isTabSwitch()) slideIntoContainer(tabDirection(), tween(TAB_MS, easing = PushEasing)) { it / 6 } + fadeIn(tween(TAB_MS))
+                            else slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(PUSH_MS, easing = PushEasing))
+                        },
+                        predictivePopExitTransition = {
+                            if (isTabSwitch()) slideOutOfContainer(tabDirection(), tween(TAB_MS, easing = PushEasing)) { it / 6 } + fadeOut(tween(TAB_OUT_MS))
+                            else slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(PUSH_MS, easing = PushEasing))
+                        },
+                    ) {
+                        composable(Routes.HOME) {
+                            HomeScreen(
+                                contentPadding,
+                                onOpenMe = { nav.openTab(TopLevel.Me) },
+                                onLogin = { nav.navigate(Routes.NETEASE_LOGIN) },
+                                onOpenList = { nav.navigate(Routes.tracks(it)) },
+                                onOpenPlaylist = { nav.navigate(Routes.playlist(it.id)) },
+                                onOpenTodayPlatformDaily = {
+                                    nav.navigate(Routes.dailyArchiveDetail(java.time.LocalDate.now().toString(), autoPlay = true))
+                                },
+                            )
+                        }
+                        composable(Routes.LIBRARY) {
+                            LibraryScreen(
+                                contentPadding,
+                                onOpenPlaylist = { nav.navigate(Routes.playlist(it.id)) },
+                                onLogin = { nav.navigate(Routes.NETEASE_LOGIN) },
+                                onOpenRecent = { nav.navigate(Routes.tracks(app.qsmusic.feature.home.HomeList.LocalRecent)) },
+                                onOpenDailyArchives = { nav.navigate(Routes.DAILY_ARCHIVES) },
+                            )
+                        }
+                        composable(Routes.SEARCH) { SearchScreen(contentPadding, onOpenAlbum = { nav.navigate(Routes.album(it)) }, onOpenArtist = { nav.navigate(Routes.artist(it.id)) }, onOpenRecognize = { nav.navigate(Routes.RECOGNIZE) }) }
+                        composable(Routes.RECOGNIZE) { app.qsmusic.feature.search.RecognizeScreen(contentPadding, onBack = back) }
+                        composable(Routes.ME) {
+                            MeScreen(
+                                contentPadding,
+                                onLogin = { nav.navigate(Routes.NETEASE_LOGIN) },
+                                onOpenAccount = { nav.navigate(Routes.SETTINGS_ACCOUNT) },
+                                onOpenLiked = { nav.navigate(Routes.playlist(it.id)) },
+                                onOpenDaily = { nav.navigate(Routes.tracks(HomeList.SmartDaily)) },
+                                onOpenRecent = { nav.navigate(Routes.tracks(HomeList.Recent)) },
+                                onOpenStats = { nav.navigate(Routes.STATS) },
+                                onOpenSettings = { nav.navigate(Routes.SETTINGS) },
+                                onOpenAbout = { nav.navigate(Routes.ABOUT) },
+                            )
+                        }
+                        composable(Routes.STATS) { ListeningStatsScreen(contentPadding, onBack = back) }
+                        composable(Routes.DAILY_ARCHIVES) {
+                            DailyArchiveListScreen(
+                                contentPadding,
+                                onBack = back,
+                                onOpenDate = { date -> nav.navigate(Routes.dailyArchiveDetail(date, autoPlay = false)) },
+                            )
+                        }
+                        composable(
+                            Routes.DAILY_ARCHIVE_DETAIL,
+                            arguments = listOf(
+                                navArgument(DailyArchiveDetailViewModel.DATE_ARG) { type = NavType.StringType },
+                                navArgument(DailyArchiveDetailViewModel.AUTO_PLAY_ARG) {
+                                    type = NavType.BoolType
+                                    defaultValue = false
+                                },
+                            ),
+                        ) {
+                            DailyArchiveDetailScreen(contentPadding, onBack = back)
+                        }
+                        composable(
+                            Routes.ARTIST,
+                            arguments = listOf(navArgument(ArtistViewModel.ARTIST_ID_ARG) { type = NavType.StringType }),
+                        ) { entry ->
+                            val id = entry.arguments?.getString(ArtistViewModel.ARTIST_ID_ARG).orEmpty()
+                            ArtistScreen(
+                                contentPadding,
+                                onBack = back,
+                                onOpenSongs = { nav.navigate(Routes.artistSongs(id)) },
+                                onOpenAlbum = { nav.navigate(Routes.album(it.id)) },
+                                onOpenAlbumId = { nav.navigate(Routes.album(it)) },
+                                onSwitchSource = { newId -> nav.navigate(Routes.artist(newId)) { popUpTo(Routes.ARTIST) { inclusive = true } } },
+                            )
+                        }
+                        composable(
+                            Routes.ARTIST_SONGS,
+                            arguments = listOf(navArgument(ArtistViewModel.ARTIST_ID_ARG) { type = NavType.StringType }),
+                        ) {
+                            ArtistSongsScreen(contentPadding, onBack = back)
+                        }
+                        composable(
+                            Routes.ALBUM,
+                            arguments = listOf(navArgument(AlbumViewModel.ALBUM_ID_ARG) { type = NavType.StringType }),
+                        ) {
+                            AlbumScreen(
+                                contentPadding,
+                                onBack = back,
+                                onOpenArtist = { nav.navigate(Routes.artist(it.id)) },
+                                onOpenAlbum = { nav.navigate(Routes.album(it.id)) },
+                                onSwitchSource = { newId -> nav.navigate(Routes.album(newId)) { popUpTo(Routes.ALBUM) { inclusive = true } } },
+                            )
+                        }
+                        composable(
+                            Routes.TRACKS,
+                            arguments = listOf(navArgument(TrackListViewModel.LIST_ARG) { type = NavType.StringType }),
+                        ) {
+                            TrackListScreen(contentPadding, onBack = back)
+                        }
+                        composable(Routes.SETTINGS) {
+                            SettingsScreen(
+                                contentPadding,
+                                onBack = back,
+                                onOpenAppearance = { nav.navigate(Routes.SETTINGS_APPEARANCE) },
+                                onOpenPlayback = { nav.navigate(Routes.SETTINGS_PLAYBACK) },
+                                onOpenPriority = { nav.navigate(Routes.SETTINGS_PRIORITY) },
+                                onOpenHidden = { nav.navigate(Routes.SETTINGS_HIDDEN) },
+                                onOpenAccount = { nav.navigate(Routes.SETTINGS_ACCOUNT) },
+                                onLogin = { nav.navigate(Routes.NETEASE_LOGIN) },
+                                onSpotifyLogin = { nav.navigate(Routes.SPOTIFY_LOGIN) },
+                                onOpenSpotify = { nav.navigate(Routes.SPOTIFY_ACCOUNT) },
+                                onKugouLogin = { nav.navigate(Routes.KUGOU_LOGIN) },
+                                onOpenKugou = { nav.navigate(Routes.KUGOU_ACCOUNT) },
+                                onQqLogin = { nav.navigate(Routes.QQ_LOGIN) },
+                                onOpenQq = { nav.navigate(Routes.QQ_ACCOUNT) },
+                                onAppleLogin = { nav.navigate(Routes.APPLE_LOGIN) },
+                                onOpenApple = { nav.navigate(Routes.APPLE_ACCOUNT) },
+                                onOpenYouTube = { nav.navigate(Routes.YOUTUBE_ACCOUNT) },
+                                onYouTubeLogin = { nav.navigate(Routes.YOUTUBE_LOGIN) },
+                                onOpenAbout = { nav.navigate(Routes.ABOUT) },
+                            )
+                        }
+                        composable(Routes.SETTINGS_APPEARANCE) { AppearanceSettingsScreen(contentPadding, onBack = back) }
+                        composable(Routes.SETTINGS_PLAYBACK) { PlaybackSettingsScreen(contentPadding, onBack = back) }
+                        composable(Routes.SETTINGS_PRIORITY) { app.qsmusic.feature.settings.PrioritySettingsScreen(contentPadding, onBack = back) }
+                        composable(Routes.SETTINGS_HIDDEN) { app.qsmusic.feature.settings.HiddenPlaylistsScreen(contentPadding, onBack = back) }
+                        composable(Routes.SETTINGS_ACCOUNT) {
+                            NeteaseAccountScreen(contentPadding, onBack = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.Netease)) })
+                        }
+                        composable(Routes.ABOUT) { AboutScreen(contentPadding, onBack = back) }
+                        composable(Routes.NETEASE_LOGIN) {
+                            NeteaseLoginScreen(contentPadding, onBack = back, onLoggedIn = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.Netease)) })
+                        }
+                        composable(Routes.SPOTIFY_LOGIN) {
+                            SpotifyLoginScreen(contentPadding, onBack = back, onLoggedIn = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.Spotify)) })
+                        }
+                        composable(Routes.SPOTIFY_ACCOUNT) {
+                            SpotifyAccountScreen(contentPadding, onBack = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.Spotify)) })
+                        }
+                        composable(Routes.KUGOU_LOGIN) {
+                            KugouLoginScreen(contentPadding, onBack = back, onLoggedIn = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.Kugou)) })
+                        }
+                        composable(Routes.KUGOU_ACCOUNT) {
+                            KugouAccountScreen(contentPadding, onBack = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.Kugou)) })
+                        }
+                        composable(Routes.APPLE_LOGIN) {
+                            AppleMusicLoginScreen(contentPadding, onBack = back, onLoggedIn = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.AppleMusic)) })
+                        }
+                        composable(Routes.APPLE_ACCOUNT) {
+                            AppleMusicAccountScreen(contentPadding, onBack = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.AppleMusic)) })
+                        }
+                        composable(Routes.YOUTUBE_LOGIN) {
+                            app.qsmusic.feature.settings.YouTubeLoginScreen(contentPadding, onBack = back, onLoggedIn = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.YouTube)) })
+                        }
+                        composable(Routes.YOUTUBE_ACCOUNT) {
+                            app.qsmusic.feature.settings.YouTubeAccountScreen(contentPadding, onBack = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.YouTube)) })
+                        }
+                        composable(Routes.QQ_LOGIN) {
+                            QqLoginScreen(contentPadding, onBack = back, onLoggedIn = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.QQ)) })
+                        }
+                        composable(Routes.QQ_ACCOUNT) {
+                            QqAccountScreen(contentPadding, onBack = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.QQ)) })
+                        }
+                        composable(
+                            Routes.PLATFORM_FEATURES,
+                            arguments = listOf(navArgument(Routes.PLATFORM_FEATURES_ARG) { type = NavType.StringType }),
+                        ) { entry ->
+                            val raw = entry.arguments?.getString(Routes.PLATFORM_FEATURES_ARG)
+                            val source = raw?.let { runCatching { Source.valueOf(it) }.getOrNull() } ?: Source.Netease
+                            PlatformFeaturesScreen(source, contentPadding, onBack = back)
+                        }
+                        composable(
+                            Routes.PLAYLIST,
+                            arguments = listOf(navArgument(PlaylistViewModel.PLAYLIST_ID_ARG) { type = NavType.StringType }),
+                        ) {
+                            PlaylistScreen(onOpenArtist = { nav.navigate(Routes.artist(it)) }, onOpenAlbum = { nav.navigate(Routes.album(it)) }, contentPadding = contentPadding, onBack = back)
+                        }
+                    }
+                    } }
+                }
+
+                if (designB) {
+
+                    if (navMenuOpen) {
+                        Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { navMenuOpen = false } })
+                    }
+                    DesignBChrome(
+                        hasMiniPlayer = hasMiniPlayer,
+                        menu = { mod ->
+                            LiquidTabMenu(
+                                items = TopLevel.entries.map { it.tab } + GlassTab(UiText.BackToTop(), R.drawable.ic_arrow_up),
+                                selectedIndex = currentTab.ordinal,
+                                expanded = navMenuOpen,
+                                onExpandedChange = { navMenuOpen = it },
+                                onSelect = { i ->
+                                    TopLevel.entries.getOrNull(i)?.let(selectTab) ?: scrollToTopEvents.tryEmit(Unit)
+                                },
+                                backdrop = backdrop,
+                                modifier = mod,
+                            )
+                        },
+                        miniPlayer = { mod ->
+                            GlassMiniPlayer(
+                                backdrop = backdrop,
+                                state = playback,
+                                onOpen = { navMenuOpen = false; nowPlaying.open() },
+                                onPlayPause = player::togglePlayPause,
+                                onNext = player::next,
+                                onPrevious = player::previous,
+                                onCapsuleBounds = { nowPlaying.miniCapsule = it },
+                                onArtBounds = { nowPlaying.miniArt = it },
+                                modifier = mod,
+                            )
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = 8.dp),
+                    )
+                } else {
+
+                BottomChrome(
+                    minimize = minimize,
+                    hasMiniPlayer = hasMiniPlayer,
+                    showRightAction = true,
+                    miniPlayer = { mod ->
+                        GlassMiniPlayer(
+                            backdrop = backdrop,
+                            state = playback,
+                            onOpen = { nowPlaying.open() },
+                            onPlayPause = player::togglePlayPause,
+                            onNext = player::next,
+                            onPrevious = player::previous,
+                            onCapsuleBounds = { nowPlaying.miniCapsule = it },
+                            onArtBounds = { nowPlaying.miniArt = it },
+                            modifier = mod,
+                        )
+                    },
+                    tabs = { mod ->
+
+                        LiquidBottomTabs(
+                            tabs = TopLevel.entries.map { it.tab },
+                            selectedIndex = currentTab.ordinal,
+                            onSelect = { selectTab(TopLevel.entries[it]) },
+                            backdrop = backdrop,
+                            modifier = mod,
+                        )
+                    },
+                    collapsedTab = { mod ->
+                        GlassIconButton(backdrop, currentTab.tab.icon, UiText.ExpandNavigation(), { minimized = false }, mod, size = CollapsedButton, tint = Qs.colors.accent)
+                    },
+                    rightAction = { mod ->
+
+                        GlassIconButton(
+                            backdrop, R.drawable.ic_arrow_up, UiText.BackToTop(),
+                            { scrollToTopEvents.tryEmit(Unit); minimized = false },
+                            mod, size = CollapsedButton,
+                        )
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 8.dp),
+                )
+                }
+            }
+        }
+    } }
+    }
+}
+
+private val CollapsedButton = 52.dp
+private val TabsHeight = (64f * LiquidTabScale).dp
+private val ChromeGap = 8.dp
+
+private fun chromeHeight(hasMiniPlayer: Boolean) = if (hasMiniPlayer) MiniPlayerHeight + ChromeGap + TabsHeight else TabsHeight
+
+@Composable
+private fun BottomChrome(
+    minimize: Float,
+    hasMiniPlayer: Boolean,
+    showRightAction: Boolean,
+    miniPlayer: @Composable (Modifier) -> Unit,
+    tabs: @Composable (Modifier) -> Unit,
+    collapsedTab: @Composable (Modifier) -> Unit,
+    rightAction: @Composable (Modifier) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier.height(chromeHeight(hasMiniPlayer))) {
+        val density = LocalDensity.current
+        val t = minimize.coerceIn(0f, 1f)
+        val h = maxHeight
+        val barW = maxWidth * LiquidTabScale
+        val barLeft = (maxWidth - barW) / 2
+        val rowCenter = h - TabsHeight / 2
+        fun px(d: androidx.compose.ui.unit.Dp) = with(density) { d.roundToPx() }
+
+        if (t < 0.98f) {
+            tabs(
+                Modifier
+                    .offset { IntOffset(px(barLeft), px(h - TabsHeight)) }
+                    .width(barW)
+                    .graphicsLayer {
+                        alpha = (1f - t * 1.6f).coerceIn(0f, 1f)
+                        val s = 1f - 0.45f * t
+                        scaleX = s; scaleY = s
+                        transformOrigin = TransformOrigin(0f, 0.5f)
+                    },
+            )
+        }
+        if (t > 0.02f) {
+            val s = 0.6f + 0.4f * t
+            val circle = Modifier.graphicsLayer { alpha = t; scaleX = s; scaleY = s }
+            collapsedTab(Modifier.offset { IntOffset(px(barLeft), px(rowCenter - CollapsedButton / 2)) }.then(circle))
+            if (showRightAction) rightAction(Modifier.offset { IntOffset(px(barLeft + barW - CollapsedButton), px(rowCenter - CollapsedButton / 2)) }.then(circle))
+        }
+        if (hasMiniPlayer) {
+            val inset = (CollapsedButton + ChromeGap) * t
+            val top = (rowCenter - MiniPlayerHeight / 2) * t
+            miniPlayer(
+                Modifier
+                    .offset { IntOffset(px(barLeft + inset), px(top)) }
+                    .width(barW - inset * 2),
+            )
+        }
+    }
+}
+
+private fun androidx.navigation.NavGraphBuilder.composable(
+    route: String,
+    arguments: List<androidx.navigation.NamedNavArgument> = emptyList(),
+    content: @Composable androidx.compose.animation.AnimatedContentScope.(NavBackStackEntry) -> Unit,
+) = navComposable(route, arguments) { entry ->
+    CompositionLocalProvider(LocalNavAnimatedScope provides this) { content(entry) }
+}
+
+@Composable
+private fun DesignBChrome(
+    hasMiniPlayer: Boolean,
+    menu: @Composable (Modifier) -> Unit,
+    miniPlayer: @Composable (Modifier) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier) {
+        val barW = maxWidth * LiquidTabScale
+        val barLeft = (maxWidth - barW) / 2
+        val inset = TabMenuButtonSize + ChromeGap
+        if (hasMiniPlayer) {
+            miniPlayer(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .offset(x = barLeft + inset, y = -(TabMenuButtonSize - MiniPlayerHeight) / 2)
+                    .width(barW - inset),
+            )
+        }
+        menu(Modifier.align(Alignment.BottomStart).offset(x = barLeft))
+    }
+}

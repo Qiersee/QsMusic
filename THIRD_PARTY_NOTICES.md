@@ -1,0 +1,33 @@
+# 第三方说明
+
+本项目的 [MIT 许可证](LICENSE) 仅适用于 QsMusic 有权许可的自有代码。下列上游作品保留各自许可与署名。平台上的音乐、封面、歌词、商标及账户访问权不随源码授予。
+
+## 随源码提供的组件
+
+- [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) · Copyright 2025 Kyant · [Apache-2.0](third-party/AndroidLiquidGlass-LICENSE.txt)。`core/designsystem` 的 `component/liquid` 中包含改编的 LiquidBottomTabs、InteractiveHighlight、DragGestureInspector 和 DampedDragAnimation。改动包括适配 QsMusic 包名、底栏尺寸、按压跟踪及手势。GlassControls 也参考了 LiquidButton。原文件头保留出处。
+- [Google Material Design Icons](https://github.com/google/material-design-icons) · [Apache-2.0](third-party/Material-Icons-LICENSE.txt)。设计系统中的部分矢量图标沿用 Material Icons 路径，包括首页、搜索、收藏、星标和设置等，已适配 Android 矢量资源格式及主题着色。
+- [Gradle Wrapper](https://github.com/gradle/gradle) · [Apache-2.0](third-party/gradle-wrapper-LICENSE.txt)。随附启动脚本和 Wrapper JAR。Gradle 发行包由 Wrapper 单独下载。
+
+## 依赖
+
+[运行时依赖清单](third-party/runtime.csv) 按 Gradle 解析后的模块和版本去重，包含各构建变体、POM 许可及链接。版本声明见 [libs.versions.toml](gradle/libs.versions.toml)。清单包括跨平台元数据和 BOM，不等同于 APK 中打包的文件数。
+
+- AndroidX、Compose、Media3、Hilt、Kotlin、Coroutines、Serialization、Guava、Coil、OkHttp、ZXing、Backdrop 和 Shapes 等依赖声明 Apache-2.0。另见 [Jakarta Inject NOTICE](third-party/jakarta-inject-NOTICE.md)。
+- DataStore 的外置 Protobuf 组件采用 [BSD-3-Clause](third-party/datastore-preferences-external-protobuf-1.3.0-LICENSE.txt)，另附 [Protobuf 上游声明](third-party/protobuf-LICENSE.txt)。
+- Checker Framework Qualifiers 采用 [MIT](third-party/checker-qual-3.43.0-LICENSE.txt)。
+- [JUnit 4](https://github.com/junit-team/junit4) 仅用于测试，POM 声明 EPL-1.0。
+
+## 实现参考和外部服务
+
+以下项目和服务为相关功能提供了技术参考，各自保留原有许可。
+
+| 功能 | 参考项目或服务 |
+| --- | --- |
+| Spotify 公开页面解析 | [SpotifyScraper](https://pypi.org/project/spotifyscraper/)（[MIT](third-party/SpotifyScraper-LICENSE.txt)）、[OpenWeb](https://github.com/imoonkey/openweb)（[MIT](third-party/OpenWeb-LICENSE.txt)） |
+| 网易云音乐 | [NeteaseCloudMusicApiEnhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced/blob/main/LICENSE)（MIT，Copyright (c) 2013-2022 Binaryify）。 |
+| 酷狗音乐 | [KuGouMusicApi](https://github.com/MakcRe/KuGouMusicApi)（[MIT](third-party/KuGouMusicApi-LICENSE.txt)）、[MoeKoeMusic](https://github.com/MoeKoeMusic/MoeKoeMusic)（GPL v2） |
+| 音频签名算法 | [ShazamIO](https://github.com/shazamio/ShazamIO)（[MIT](third-party/ShazamIO-LICENSE.txt)）、[SongRec](https://github.com/marin-m/SongRec)（GPL v3） |
+| YouTube Music 及推荐 | [Metrolist](https://github.com/MetrolistGroup/Metrolist)、[innertubex](https://github.com/MetrolistGroup/innertubex)、[OuterTune](https://github.com/OuterTune/OuterTune)（GPL v3），以及 OpenTune。 |
+| 动态封面与歌词 | [animated-artworks](https://github.com/Batjrgal/animated-artworks) 的查询思路、[LRCLIB](https://lrclib.net) 歌词服务 |
+
+播放器还会在运行时访问外部网页及 Spotify Web Playback SDK。使用相关服务时需自行满足各平台的账户要求和使用条款。

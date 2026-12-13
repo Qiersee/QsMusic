@@ -1,0 +1,214 @@
+package app.qsmusic.core.data.player
+
+import app.qsmusic.core.model.UiText
+
+import android.app.PendingIntent
+import android.content.Intent
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import android.os.Bundle
+import androidx.media3.session.CommandButton
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import app.qsmusic.core.model.Track
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.launch
+import app.qsmusic.core.data.netease.NeteaseApi
+import app.qsmusic.core.data.spotify.SpotifyEngine
+import app.qsmusic.core.model.Source
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
+import okhttp3.OkHttpClient
+
+@AndroidEntryPoint
+class PlaybackService : MediaSessionService() {
+
+    @Inject lateinit var netease: NeteaseApi
+    @Inject lateinit var kugou: app.qsmusic.core.data.kugou.KugouApi
+    @Inject lateinit var qq: app.qsmusic.core.data.qq.QqMusicApi
+    @Inject lateinit var spotify: SpotifyEngine
+    @Inject lateinit var appleMusic: app.qsmusic.core.data.applemusic.AppleMusicEngine
+    @Inject lateinit var youtube: app.qsmusic.core.data.youtube.YouTubeEngine
+    @Inject lateinit var youtubeStreams: app.qsmusic.core.data.youtube.YouTubeStreams
+    @Inject lateinit var settings: app.qsmusic.core.data.settings.SettingsRepository
+
+    private var externalSync: ExternalSync? = null
+
+    private var session: MediaSession? = null
+    @Inject lateinit var likes: app.qsmusic.core.data.likes.LikeRepository
+    @Inject @app.qsmusic.core.data.di.AppScope lateinit var scope: kotlinx.coroutines.CoroutineScope
+    private var likeJob: kotlinx.coroutines.Job? = null
+    private var lastButtons: List<CommandButton>? = null
+
+    private companion object {
+        const val LIKE_ACTION = "app.qsmusic.LIKE"
+        val LIKE_COMMAND = SessionCommand(LIKE_ACTION, Bundle.EMPTY)
+    }
+
+    @OptIn(UnstableApi::class)
+    override fun onCreate() {
+        super.onCreate()
+        val http = OkHttpDataSource.Factory(OkHttpClient())
+            .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36")
+        val dataSource = ResolvingDataSource.Factory(
+            DefaultDataSource.Factory(this, http),
+            StreamResolver(netease, kugou, qq, settings),
+        )
+
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: android.content.Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): AudioSink? = runCatching<AudioSink?> {
+                DefaultAudioSink.Builder(context)
+                    .setAudioProcessors(arrayOf(AudioLevelMeter.createProcessor()))
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
+                    .build()
+            }.getOrElse {
+                super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)
+            }
+        }
+
+        val player = ExoPlayer.Builder(this, renderersFactory)
+
+            .setMediaSourceFactory(DefaultMediaSourceFactory(SourceSwitchingDataSource.Factory(dataSource, youtubeStreams)))
+            .setAudioAttributes(audioAttributes,   true)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build()
+
+        val openApp = PendingIntent.getActivity(
+            this,
+            0,
+            (packageManager.getLaunchIntentForPackage(packageName) ?: Intent()).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+        likes.observe()
+        session = MediaSession.Builder(this, player)
+            .setSessionActivity(openApp)
+            .setCallback(object : MediaSession.Callback {
+                override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
+                    MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                        .setAvailableSessionCommands(
+                            MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon().add(LIKE_COMMAND).build(),
+                        )
+                        .build()
+
+                override fun onCustomCommand(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                    customCommand: SessionCommand,
+                    args: Bundle,
+                ): ListenableFuture<SessionResult> {
+                    if (customCommand.customAction != LIKE_ACTION) return super.onCustomCommand(session, controller, customCommand, args)
+                    currentTrack()?.let { likes.toggle(it) }
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+            })
+            .build()
+        player.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) = refreshLikeButton()
+        })
+        likeJob = scope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) { likes.liked.collect { refreshLikeButton() } }
+
+        val engines = listOf(
+            ExternalEngine(
+                Source.Spotify, spotify.playback, { spotify.wantedTrackId },
+                play = spotify::play, resume = { id, pos -> spotify.resume(id, pos) },
+                pause = spotify::pause, seek = spotify::seek, stop = spotify::stop,
+                recover = spotify::recover, fail = spotify::stalled,
+            ),
+            ExternalEngine(
+                Source.AppleMusic, appleMusic.playback, { appleMusic.wantedTrackId },
+                play = appleMusic::play, resume = appleMusic::resume,
+                pause = appleMusic::pause, seek = appleMusic::seek, stop = appleMusic::stop,
+                recover = appleMusic::recover, fail = appleMusic::stalled,
+            ),
+            ExternalEngine(
+                Source.YouTube, youtube.playback, { youtube.wantedTrackId },
+                play = youtube::play, resume = youtube::resume,
+                pause = youtube::pause, seek = youtube::seek, stop = youtube::stop,
+
+                native = { id -> youtubeStreams.mode(id) ?: true },
+                modeChanges = youtubeStreams.modes,
+            ),
+        )
+        externalSync = ExternalSync(player, engines, audioAttributes).also { it.start() }
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+    private fun currentTrack(): Track? {
+        val item = session?.player?.currentMediaItem ?: return null
+        val (sourceName, id) = item.mediaId.split(':', limit = 2).takeIf { it.size == 2 } ?: return null
+        val source = Source.entries.firstOrNull { it.name.lowercase() == sourceName } ?: return null
+        val meta = item.mediaMetadata
+        return Track(
+            source = source,
+            id = id,
+            title = meta.title?.toString().orEmpty(),
+            artists = listOf(app.qsmusic.core.model.Artist("", meta.artist?.toString().orEmpty())),
+            album = meta.albumTitle?.toString().orEmpty(),
+            coverUrl = meta.artworkUri?.toString(),
+            durationMs = 0,
+        )
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun refreshLikeButton() {
+        val s = session ?: return
+        val track = currentTrack()
+        val buttons = if (track == null || !likes.canLike(track.source)) emptyList() else {
+            val on = likes.isLiked(track)
+            listOf(
+                CommandButton.Builder(if (on) CommandButton.ICON_STAR_FILLED else CommandButton.ICON_STAR_UNFILLED)
+                    .setDisplayName(if (on) UiText.RemoveFromFavorites() else UiText.Favorite())
+                    .setSessionCommand(LIKE_COMMAND)
+                    .setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW)
+                    .build(),
+            )
+        }
+        if (buttons == lastButtons) return
+        lastButtons = buttons
+        s.setMediaButtonPreferences(buttons)
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val player = session?.player
+        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
+            stopSelf()
+        }
+    }
+
+    override fun onDestroy() {
+        likeJob?.cancel(); likeJob = null
+        externalSync?.stop(); externalSync = null
+        session?.run {
+            player.release()
+            release()
+        }
+        session = null
+        super.onDestroy()
+    }
+}
