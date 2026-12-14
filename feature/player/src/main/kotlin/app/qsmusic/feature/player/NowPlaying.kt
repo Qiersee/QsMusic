@@ -192,11 +192,13 @@ fun NowPlayingHost(
         val height = constraints.maxHeight.toFloat().coerceAtLeast(1f)
         val p = controller.progress.value.coerceIn(0f, 1f)
         val behind = if (controller.dragging) (1f - controller.drag / height * 1.4f).coerceIn(0f, 1f) * p else p
+        val covered = controller.shown && p >= 0.999f && !controller.dragging && controller.closeFrom == null
         Box(
             Modifier
                 .fillMaxSize()
                 .then(if (controller.shown) Modifier.clearAndSetSemantics { } else Modifier)
                 .graphicsLayer {
+                    alpha = if (covered) 0f else 1f
                     val k = 1f - 0.07f * behind
                     scaleX = k; scaleY = k
                     translationY = 8.dp.toPx() * behind

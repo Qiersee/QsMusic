@@ -32,6 +32,7 @@ dependencies {
 
     api(libs.backdrop)
     api(libs.kyant.shapes)
+    api(project(":third-party:glasmio-ui"))
     api(libs.coil.compose)
     implementation(libs.androidx.activity.compose)
     implementation(libs.coil.network.okhttp)

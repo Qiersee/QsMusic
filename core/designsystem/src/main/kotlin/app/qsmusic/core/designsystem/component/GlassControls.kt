@@ -144,6 +144,11 @@ private fun GlassSurface(
     @Suppress("UNUSED_PARAMETER") swell: Float = 0.08f,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val glasmio = glasmioBackdropOf(backdrop)
+    if (glasmio != null) {
+        GlasmioGlassSurface(glasmio, onTap, modifier, contentDescription, enabled, content)
+        return
+    }
     val colors = Qs.colors
     val scope = rememberCoroutineScope()
     val highlight = remember(scope) { InteractiveHighlight(scope) }
@@ -438,7 +443,7 @@ fun GlassPage(
         bottom = contentPadding.calculateBottomPadding(),
     )
     Box(modifier.fillMaxSize().background(background)) {
-        Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(background)) { content(inner) }
+        Box(Modifier.fillMaxSize().qsBackdropSource(backdrop).background(background)) { content(inner) }
 
         val solid = statusTop + GlassPageBarHeight
         val fadeHeight = solid + 32.dp
@@ -486,3 +491,4 @@ fun GlassPage(
         }
     }
 }
+

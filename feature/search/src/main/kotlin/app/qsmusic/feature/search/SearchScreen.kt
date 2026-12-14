@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import app.qsmusic.core.designsystem.component.ExpandableGlassSearch
 import app.qsmusic.core.designsystem.component.OnScrollToTop
+import app.qsmusic.core.designsystem.component.qsBackdropSource
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -285,7 +286,7 @@ fun SearchScreen(contentPadding: PaddingValues, onOpenArtist: (ArtistProfile) ->
 
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().layerBackdrop(pageBackdrop).background(Qs.colors.background),
+            modifier = Modifier.fillMaxSize().qsBackdropSource(pageBackdrop).background(Qs.colors.background),
             contentPadding = contentPadding,
         ) {
             item { LargeTitle(UiText.Search(), Modifier.padding(end = 52.dp)) }

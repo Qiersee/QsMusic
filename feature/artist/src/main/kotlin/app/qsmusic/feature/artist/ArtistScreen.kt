@@ -64,6 +64,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.qsmusic.core.designsystem.R
 import app.qsmusic.core.designsystem.component.MorphMenuItem
+import app.qsmusic.core.designsystem.component.rememberMorphAnchor
+import app.qsmusic.core.designsystem.component.toMorphItems
 import app.qsmusic.core.designsystem.component.sharedCover
 import app.qsmusic.core.designsystem.component.Artwork
 import app.qsmusic.core.designsystem.component.EmptyState
@@ -76,7 +78,6 @@ import app.qsmusic.core.designsystem.component.LargeTitle
 import app.qsmusic.core.designsystem.component.LightStatusBarIcons
 import app.qsmusic.core.designsystem.component.Loading
 import app.qsmusic.core.designsystem.component.OnScrollToTop
-import app.qsmusic.core.designsystem.component.LocalContextMenu
 import app.qsmusic.core.designsystem.component.MenuAction
 import app.qsmusic.core.designsystem.component.PillButton
 import app.qsmusic.core.designsystem.component.PlayShuffleButtons
@@ -149,7 +150,6 @@ fun ArtistScreen(
     OnScrollToTop { listState.animateScrollToItem(0) }
     val pastHero by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
     val context = LocalContext.current
-    val menu = LocalContextMenu.current
     val scope = rememberCoroutineScope()
     var moreBounds by remember { mutableStateOf(Rect.Zero) }
     LightStatusBarIcons()
@@ -204,8 +204,8 @@ fun ArtistScreen(
                 }
                 top.isEmpty() -> item(key = "topEmpty") { Text(UiText.NoSongs(), color = palette.secondary, modifier = Modifier.padding(20.dp)) }
                 else -> item(key = "top") {
-                    TopSongs(top, palette, state.currentKey, state::caption, viewModel::playTop) { track, anchor ->
-                        menu.show(anchor, trackMenu(track, viewModel::playNext, viewModel::enqueue, onOpenAlbum = onOpenAlbumId), track.title)
+                    TopSongs(top, palette, state.currentKey, state::caption, viewModel::playTop) { track ->
+                        trackMenu(track, viewModel::playNext, viewModel::enqueue, onOpenAlbum = onOpenAlbumId).toMorphItems()
                     }
                 }
             }
@@ -333,7 +333,7 @@ private fun TopSongs(
     currentKey: String?,
     caption: (Track) -> String,
     onPlay: (Int) -> Unit,
-    onMore: (Track, Rect) -> Unit,
+    menu: (Track) -> List<MorphMenuItem>,
 ) {
     val pageWidth = (LocalConfiguration.current.screenWidthDp * 0.88f).dp
     LazyHorizontalGrid(
@@ -342,7 +342,7 @@ private fun TopSongs(
         contentPadding = PaddingValues(horizontal = 4.dp),
     ) {
         gridItemsIndexed(tracks, key = { _, t -> t.key }) { index, track ->
-            var bounds by remember { mutableStateOf(Rect.Zero) }
+            val moreAnchor = rememberMorphAnchor()
             Row(
                 Modifier
                     .width(pageWidth)
@@ -367,8 +367,12 @@ private fun TopSongs(
                 Box(
                     Modifier
                         .size(40.dp)
-                        .onGloballyPositioned { bounds = it.boundsInRoot() }
-                        .clickable(interactionSource = null, indication = null) { onMore(track, bounds) },
+                        .then(moreAnchor.modifier)
+                        .clickable(interactionSource = null, indication = null) {
+                            moreAnchor.open(menu(track), bare = true) {
+                                Icon(painterResource(R.drawable.ic_more), null, tint = palette.label, modifier = Modifier.size(20.dp))
+                            }
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(painterResource(R.drawable.ic_more), UiText.More(), tint = palette.label, modifier = Modifier.size(20.dp))
@@ -520,7 +524,6 @@ fun AlbumScreen(
     OnScrollToTop { listState.animateScrollToItem(0) }
     val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 700 } }
     val context = LocalContext.current
-    val menu = LocalContextMenu.current
     var moreBounds by remember { mutableStateOf(Rect.Zero) }
     LightStatusBarIcons()
     ShowMessage(state.message, viewModel::messageShown)
@@ -606,9 +609,7 @@ fun AlbumScreen(
                             number = index + 1,
                             track = track,
                             onClick = { viewModel.play(index) },
-                            onMore = { anchor ->
-                                menu.show(anchor, trackMenu(track, viewModel::playNext, viewModel::enqueue, onOpenArtist = onOpenArtist), track.title)
-                            },
+                            menu = { trackMenu(track, viewModel::playNext, viewModel::enqueue, onOpenArtist = onOpenArtist).toMorphItems() },
                             isCurrent = track.key == state.currentKey,
                             showArtist = album != null && track.artistText != album.artistText,
                         )

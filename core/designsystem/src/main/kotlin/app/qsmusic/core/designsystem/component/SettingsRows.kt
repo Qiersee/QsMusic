@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import io.github.neoruaa.glasmio.glass.glasmioMenuAnchor
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -283,6 +284,7 @@ fun <T> SettingsMenuRow(
 ) {
     val menu = LocalMorphMenu.current
     val key = androidx.compose.runtime.remember { Any() }
+    val glasmioAnchor = io.github.neoruaa.glasmio.glass.rememberGlasmioMenuAnchorState()
     var anchor by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     val interaction = remember { MutableInteractionSource() }
     val scale = pressScale(interaction)
@@ -299,7 +301,7 @@ fun <T> SettingsMenuRow(
             .fillMaxWidth()
             .clickable(interaction, indication = null) {
                 anchor?.let { a ->
-                    menu.open(key, a, options.map { o -> MorphMenuItem(label(o), checked = o == value) { onSelect(o) } }, width = 220.dp, bare = true, keyContent = content)
+                    menu.open(key, a, options.map { o -> MorphMenuItem(label(o), checked = o == value) { onSelect(o) } }, width = 220.dp, bare = true, glasmioAnchor = glasmioAnchor, keyContent = content)
                 }
             }
             .background(if (scale < 1f) Qs.colors.fill.copy(alpha = 0.5f) else Color.Transparent)
@@ -315,6 +317,7 @@ fun <T> SettingsMenuRow(
             Modifier
                 .widthIn(max = 156.dp)
                 .onGloballyPositionedCompat { anchor = it }
+                .glasmioMenuAnchor(glasmioAnchor)
                 .graphicsLayer { alpha = valueAlpha },
         ) { content() }
     }

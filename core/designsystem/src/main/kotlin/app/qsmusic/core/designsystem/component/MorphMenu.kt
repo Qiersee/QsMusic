@@ -47,6 +47,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import io.github.neoruaa.glasmio.glass.GlasmioMenuAnchorState
+import io.github.neoruaa.glasmio.glass.glasmioMenuAnchor
+import io.github.neoruaa.glasmio.glass.rememberGlasmioMenuAnchorState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -115,10 +118,11 @@ class MorphMenuState internal constructor() {
         val keyContent: @Composable () -> Unit,
 
         val bare: Boolean = false,
+        val glasmioAnchor: GlasmioMenuAnchorState? = null,
     )
 
-    fun open(key: Any, anchor: Rect, items: List<MorphMenuItem>, width: Dp = 230.dp, bare: Boolean = false, keyContent: @Composable () -> Unit) {
-        if (request == null && items.isNotEmpty()) request = Request(key, anchor, items, width, keyContent, bare)
+    fun open(key: Any, anchor: Rect, items: List<MorphMenuItem>, width: Dp = 230.dp, bare: Boolean = false, glasmioAnchor: GlasmioMenuAnchorState? = null, keyContent: @Composable () -> Unit) {
+        if (request == null && items.isNotEmpty()) request = Request(key, anchor, items, width, keyContent, bare, glasmioAnchor)
     }
 
     fun isHidden(key: Any) = hiddenKey == key
@@ -132,10 +136,13 @@ fun MorphMenuHost(content: @Composable () -> Unit) {
     val backdrop = rememberLayerBackdrop()
     CompositionLocalProvider(LocalMorphMenu provides state) {
         Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) { content() }
+            Box(Modifier.fillMaxSize().qsBackdropSource(backdrop)) { content() }
             state.request?.let { req ->
+                val glasmio = glasmioBackdropOf(backdrop)
                 key(req) {
-                    MorphMenuOverlay(
+                    if (glasmio != null) {
+                        GlasmioMorphMenu(req, glasmio, onClosed = { state.request = null })
+                    } else MorphMenuOverlay(
                         req, backdrop,
                         onShown = { state.hiddenKey = req.key },
                         onHidden = { state.hiddenKey = null },
@@ -158,41 +165,44 @@ fun GlassMenuButton(
     tint: Color = Qs.colors.label,
     menuWidth: Dp = 230.dp,
 ) {
-    val menu = LocalMorphMenu.current
-    val key = remember { Any() }
-    var bounds by remember { mutableStateOf<Rect?>(null) }
+    val anchor = rememberMorphAnchor()
     GlassIconButton(
         backdrop, icon, contentDescription,
         onClick = {
-            bounds?.let { b ->
-                menu.open(key, b, items(), menuWidth) {
-                    Icon(painterResource(icon), null, tint = tint, modifier = Modifier.size(size * 0.5f))
-                }
+            anchor.open(items(), menuWidth) {
+                Icon(painterResource(icon), null, tint = tint, modifier = Modifier.size(size * 0.5f))
             }
         },
-        modifier = modifier
-            .onGloballyPositioned { bounds = it.boundsInRoot() }
-            .graphicsLayer { alpha = if (menu.isHidden(key)) 0f else 1f },
+        modifier = modifier.then(anchor.modifier),
         size = size,
         tint = tint,
     )
 }
 
-class MorphAnchor internal constructor(private val menu: MorphMenuState, private val key: Any) {
+class MorphAnchor internal constructor(
+    private val menu: MorphMenuState,
+    private val key: Any,
+    private val glasmioAnchor: GlasmioMenuAnchorState,
+) {
     internal var bounds by mutableStateOf<Rect?>(null)
-    val modifier: Modifier = Modifier
+    internal var glasmioModifier: Modifier = Modifier
+    private val base: Modifier = Modifier
         .onGloballyPositioned { bounds = it.boundsInRoot() }
         .graphicsLayer { alpha = if (menu.isHidden(key)) 0f else 1f }
+    val modifier: Modifier get() = base.then(glasmioModifier)
 
     fun open(items: List<MorphMenuItem>, width: Dp = 230.dp, bare: Boolean = false, keyContent: @Composable () -> Unit) {
-        bounds?.let { menu.open(key, it, items, width, bare, keyContent) }
+        bounds?.let { menu.open(key, it, items, width, bare, glasmioAnchor, keyContent) }
     }
 }
 
 @Composable
 fun rememberMorphAnchor(): MorphAnchor {
     val menu = LocalMorphMenu.current
-    return remember(menu) { MorphAnchor(menu, Any()) }
+    val glasmio = rememberGlasmioMenuAnchorState()
+    val anchor = remember(menu, glasmio) { MorphAnchor(menu, Any(), glasmio) }
+    anchor.glasmioModifier = Modifier.glasmioMenuAnchor(glasmio)
+    return anchor
 }
 
 private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t

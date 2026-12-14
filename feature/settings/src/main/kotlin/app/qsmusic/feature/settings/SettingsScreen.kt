@@ -633,6 +633,7 @@ private data class OpenSourceCredit(val name: String, val license: String, val u
 
 private val OpenSourceCredits = listOf(
     OpenSourceCredit("AndroidLiquidGlass (Backdrop)", "Apache-2.0", "https://github.com/Kyant0/AndroidLiquidGlass"),
+    OpenSourceCredit("Glasmio", "Apache-2.0", "https://github.com/NEORUAA/Glasmio"),
     OpenSourceCredit("Jetpack Compose & AndroidX", "Apache-2.0", "https://developer.android.com/jetpack/compose"),
     OpenSourceCredit("AndroidX Media3 (ExoPlayer)", "Apache-2.0", "https://github.com/androidx/media"),
     OpenSourceCredit("Coil 3", "Apache-2.0", "https://github.com/coil-kt/coil"),

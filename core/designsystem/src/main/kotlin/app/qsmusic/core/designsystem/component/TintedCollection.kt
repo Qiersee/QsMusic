@@ -209,12 +209,12 @@ fun TintedTrackRow(
     number: Int,
     track: Track,
     onClick: () -> Unit,
-    onMore: (Rect) -> Unit,
+    menu: () -> List<MorphMenuItem>,
     modifier: Modifier = Modifier,
     isCurrent: Boolean = false,
     showArtist: Boolean = false,
 ) {
-    var moreBounds by remember { mutableStateOf(Rect.Zero) }
+    val moreAnchor = rememberMorphAnchor()
     Column(modifier.background(if (isCurrent) palette.rowHighlight else Color.Transparent).clickable(onClick = onClick)) {
         Row(
             Modifier.fillMaxWidth().padding(start = 6.dp, end = 8.dp).height(if (showArtist) 60.dp else 52.dp),
@@ -234,8 +234,12 @@ fun TintedTrackRow(
             Box(
                 Modifier
                     .size(40.dp)
-                    .onGloballyPositioned { moreBounds = it.boundsInRoot() }
-                    .clickable(interactionSource = null, indication = null) { onMore(moreBounds) },
+                    .then(moreAnchor.modifier)
+                    .clickable(interactionSource = null, indication = null) {
+                        moreAnchor.open(menu(), bare = true) {
+                            Icon(painterResource(R.drawable.ic_more), null, tint = palette.label, modifier = Modifier.size(20.dp))
+                        }
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(painterResource(R.drawable.ic_more), UiText.More(), tint = palette.label, modifier = Modifier.size(20.dp))

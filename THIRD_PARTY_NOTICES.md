@@ -5,6 +5,7 @@
 ## 随源码提供的组件
 
 - [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) · Copyright 2025 Kyant · [Apache-2.0](third-party/AndroidLiquidGlass-LICENSE.txt)。`core/designsystem` 的 `component/liquid` 中包含改编的 LiquidBottomTabs、InteractiveHighlight、DragGestureInspector 和 DampedDragAnimation。改动包括适配 QsMusic 包名、底栏尺寸、按压跟踪及手势。GlassControls 也参考了 LiquidButton。原文件头保留出处。
+- [Glasmio](https://github.com/NEORUAA/Glasmio) · [Apache-2.0](third-party/Glasmio-LICENSE.txt)。`third-party/glasmio-ui` 是 glasmio-ui 0.1.6 的修改副本，改动见该目录 `build.gradle.kts` 头部说明，不含上游的 Apple SF Symbols 与 Tapback 素材。玻璃按键与菜单使用 glasmio-glass 0.1.6。
 - [Google Material Design Icons](https://github.com/google/material-design-icons) · [Apache-2.0](third-party/Material-Icons-LICENSE.txt)。设计系统中的部分矢量图标沿用 Material Icons 路径，包括首页、搜索、收藏、星标和设置等，已适配 Android 矢量资源格式及主题着色。
 - [Gradle Wrapper](https://github.com/gradle/gradle) · [Apache-2.0](third-party/gradle-wrapper-LICENSE.txt)。随附启动脚本和 Wrapper JAR。Gradle 发行包由 Wrapper 单独下载。
 

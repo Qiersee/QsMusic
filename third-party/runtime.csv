@@ -219,3 +219,8 @@
 "org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.13.0","debug,preview,release","Apache-2.0","https://www.apache.org/licenses/LICENSE-2.0.txt",""
 "org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0","debug,preview,release","Apache-2.0","https://www.apache.org/licenses/LICENSE-2.0.txt",""
 "org.jspecify:jspecify:1.0.0","debug,preview,release","Apache-2.0","http://www.apache.org/licenses/LICENSE-2.0.txt",""
+"io.github.neoruaa.glasmio:glasmio-core:0.1.6","debug,preview,release","Apache-2.0","https://github.com/NEORUAA/Glasmio/blob/main/LICENSE",""
+"io.github.neoruaa.glasmio:glasmio-glass:0.1.6","debug,preview,release","Apache-2.0","https://github.com/NEORUAA/Glasmio/blob/main/LICENSE",""
+"io.github.neoruaa.glasmio:glasmio-icons:0.1.6","debug,preview,release","Apache-2.0","https://github.com/NEORUAA/Glasmio/blob/main/LICENSE",""
+"sh.calvin.reorderable:reorderable-android:3.1.0","debug,preview,release","Apache-2.0","https://github.com/Calvin-LL/Reorderable/blob/main/LICENSE",""
+"sh.calvin.reorderable:reorderable:3.1.0","debug,preview,release","Apache-2.0","https://github.com/Calvin-LL/Reorderable/blob/main/LICENSE",""

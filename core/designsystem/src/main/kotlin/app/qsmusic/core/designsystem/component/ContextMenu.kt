@@ -57,6 +57,8 @@ data class MenuAction(
     val onClick: () -> Unit,
 )
 
+fun List<MenuAction>.toMorphItems(): List<MorphMenuItem> = map { MorphMenuItem(it.label, it.icon, destructive = it.destructive, onClick = it.onClick) }
+
 class ContextMenuState internal constructor() {
     internal var request by mutableStateOf<Request?>(null)
 

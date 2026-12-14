@@ -67,6 +67,7 @@ import androidx.navigation.navArgument
 import app.qsmusic.core.designsystem.R
 import app.qsmusic.core.designsystem.component.ContextMenuHost
 import app.qsmusic.core.designsystem.component.MorphMenuHost
+import app.qsmusic.core.designsystem.component.qsBackdropSource
 import app.qsmusic.core.designsystem.component.LocalSharedTransition
 import app.qsmusic.core.designsystem.component.LocalNavAnimatedScope
 import androidx.compose.animation.SharedTransitionLayout
@@ -78,8 +79,18 @@ import app.qsmusic.core.designsystem.component.GlassTab
 import app.qsmusic.core.designsystem.component.LocalScrollToTopEvents
 import app.qsmusic.core.designsystem.component.MiniPlayerHeight
 import kotlinx.coroutines.flow.MutableSharedFlow
-import app.qsmusic.core.designsystem.component.liquid.LiquidBottomTabs
 import app.qsmusic.core.designsystem.component.liquid.LiquidTabScale
+import app.qsmusic.core.designsystem.component.ProvideGlasmio
+import io.github.neoruaa.glasmio.icons.GlasmioIconProvider
+import io.github.neoruaa.glasmio.icons.GlasmioIconResolver
+import io.github.neoruaa.glasmio.icons.SfSymbol
+import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
+import io.github.neoruaa.glasmio.ui.GlasmioTabItem
+import io.github.neoruaa.glasmio.ui.NavigationBarSurfaceHeight
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.layout.layout
+import androidx.compose.runtime.State
 import app.qsmusic.core.designsystem.theme.Qs
 import app.qsmusic.feature.artist.AlbumScreen
 import app.qsmusic.feature.artist.AlbumViewModel
@@ -168,11 +179,11 @@ private object Routes {
     fun tracks(list: HomeList) = "tracks/${list.name}"
 }
 
+/** Bottom tabs, in order. Each is a top-level destination with its own saved back stack. */
 private enum class TopLevel(val route: String, private val titleKey: UiText, private val icon: Int) {
     Home(Routes.HOME, UiText.Home, R.drawable.ic_home),
     Library(Routes.LIBRARY, UiText.Library, R.drawable.ic_library),
     Search(Routes.SEARCH, UiText.Search, R.drawable.ic_search),
-
     Me(Routes.ME, UiText.Me, R.drawable.ic_person);
 
     val tab: GlassTab get() = GlassTab(titleKey(), icon)
@@ -228,6 +239,7 @@ fun QsMusicApp() {
     }
 
     val appSettings by hiltViewModel<AppViewModel>().settings.collectAsState()
+    val scrollToTopEvents = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     val selectTab: (TopLevel) -> Unit = { tab ->
         val onRoot = entry?.destination?.route == tab.route
         when {
@@ -249,8 +261,8 @@ fun QsMusicApp() {
     val bottomChrome = (if (designB) TabMenuButtonSize else chromeHeight(hasMiniPlayer)) + 24.dp
 
     var minimized by remember { mutableStateOf(false) }
-    val scrollToTopEvents = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
-    val minimize by animateFloatAsState(if (minimized && hasMiniPlayer) 1f else 0f, spring(dampingRatio = 0.8f, stiffness = 360f), label = "tabBarMinimize")
+    val minimizeState = animateFloatAsState(if (minimized && hasMiniPlayer) 1f else 0f, spring(dampingRatio = 0.8f, stiffness = 360f), label = "tabBarMinimize")
+    val minimize by minimizeState
     val density = LocalDensity.current
     val scrollWatcher = remember(density) {
         val threshold = with(density) { 36.dp.toPx() }
@@ -284,7 +296,7 @@ fun QsMusicApp() {
                     Modifier
                         .fillMaxSize()
                         .nestedScroll(scrollWatcher)
-                        .layerBackdrop(backdrop)
+                        .qsBackdropSource(backdrop)
                         .background(Qs.colors.background),
                 ) {
                     SharedTransitionLayout { CompositionLocalProvider(LocalSharedTransition provides this, LocalScrollToTopEvents provides scrollToTopEvents) {
@@ -541,11 +553,14 @@ fun QsMusicApp() {
                             .padding(bottom = 8.dp),
                     )
                 } else {
-
-                BottomChrome(
-                    minimize = minimize,
+                GlasmioChrome(
+                    backdrop = backdrop,
+                    minimize = minimizeState,
                     hasMiniPlayer = hasMiniPlayer,
-                    showRightAction = true,
+                    selected = currentTab,
+                    onSelect = selectTab,
+                    onExpand = { minimized = false },
+                    onBackToTop = { scrollToTopEvents.tryEmit(Unit); minimized = false },
                     miniPlayer = { mod ->
                         GlassMiniPlayer(
                             backdrop = backdrop,
@@ -557,27 +572,6 @@ fun QsMusicApp() {
                             onCapsuleBounds = { nowPlaying.miniCapsule = it },
                             onArtBounds = { nowPlaying.miniArt = it },
                             modifier = mod,
-                        )
-                    },
-                    tabs = { mod ->
-
-                        LiquidBottomTabs(
-                            tabs = TopLevel.entries.map { it.tab },
-                            selectedIndex = currentTab.ordinal,
-                            onSelect = { selectTab(TopLevel.entries[it]) },
-                            backdrop = backdrop,
-                            modifier = mod,
-                        )
-                    },
-                    collapsedTab = { mod ->
-                        GlassIconButton(backdrop, currentTab.tab.icon, UiText.ExpandNavigation(), { minimized = false }, mod, size = CollapsedButton, tint = Qs.colors.accent)
-                    },
-                    rightAction = { mod ->
-
-                        GlassIconButton(
-                            backdrop, R.drawable.ic_arrow_up, UiText.BackToTop(),
-                            { scrollToTopEvents.tryEmit(Unit); minimized = false },
-                            mod, size = CollapsedButton,
                         )
                     },
                     modifier = Modifier
@@ -594,58 +588,90 @@ fun QsMusicApp() {
     }
 }
 
-private val CollapsedButton = 52.dp
-private val TabsHeight = (64f * LiquidTabScale).dp
+private val CompactButton = 52.dp
+private val TabsHeight = NavigationBarSurfaceHeight
 private val ChromeGap = 8.dp
 
 private fun chromeHeight(hasMiniPlayer: Boolean) = if (hasMiniPlayer) MiniPlayerHeight + ChromeGap + TabsHeight else TabsHeight
 
 @Composable
-private fun BottomChrome(
-    minimize: Float,
+private fun GlasmioChrome(
+    backdrop: com.kyant.backdrop.Backdrop,
+    minimize: State<Float>,
     hasMiniPlayer: Boolean,
-    showRightAction: Boolean,
+    selected: TopLevel,
+    onSelect: (TopLevel) -> Unit,
+    onExpand: () -> Unit,
+    onBackToTop: () -> Unit,
     miniPlayer: @Composable (Modifier) -> Unit,
-    tabs: @Composable (Modifier) -> Unit,
-    collapsedTab: @Composable (Modifier) -> Unit,
-    rightAction: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val home = ImageVector.vectorResource(R.drawable.ic_home)
+    val library = ImageVector.vectorResource(R.drawable.ic_library)
+    val search = ImageVector.vectorResource(R.drawable.ic_search)
+    val me = ImageVector.vectorResource(R.drawable.ic_person)
+    val resolver = remember(home, library, search, me) {
+        GlasmioIconResolver { name ->
+            when (name) {
+                SfSymbol.HouseFilled.systemName -> home
+                SfSymbol.SquareStackFilled.systemName -> library
+                SfSymbol.Search.systemName -> search
+                SfSymbol.PersonFilled.systemName -> me
+                else -> null
+            }
+        }
+    }
+    val items = listOf(
+        GlasmioTabItem(TopLevel.Home, TopLevel.Home.tab.label, SfSymbol.HouseFilled),
+        GlasmioTabItem(TopLevel.Library, TopLevel.Library.tab.label, SfSymbol.SquareStackFilled),
+        GlasmioTabItem(TopLevel.Search, TopLevel.Search.tab.label, SfSymbol.Search),
+        GlasmioTabItem(TopLevel.Me, TopLevel.Me.tab.label, SfSymbol.PersonFilled),
+    )
     BoxWithConstraints(modifier.height(chromeHeight(hasMiniPlayer))) {
         val density = LocalDensity.current
-        val t = minimize.coerceIn(0f, 1f)
         val h = maxHeight
-        val barW = maxWidth * LiquidTabScale
-        val barLeft = (maxWidth - barW) / 2
+        val w = maxWidth
         val rowCenter = h - TabsHeight / 2
         fun px(d: androidx.compose.ui.unit.Dp) = with(density) { d.roundToPx() }
-
-        if (t < 0.98f) {
-            tabs(
-                Modifier
-                    .offset { IntOffset(px(barLeft), px(h - TabsHeight)) }
-                    .width(barW)
-                    .graphicsLayer {
-                        alpha = (1f - t * 1.6f).coerceIn(0f, 1f)
-                        val s = 1f - 0.45f * t
-                        scaleX = s; scaleY = s
-                        transformOrigin = TransformOrigin(0f, 0.5f)
-                    },
-            )
+        ProvideGlasmio(backdrop) {
+            GlasmioIconProvider(resolver = resolver) {
+                GlasmioNavigationBar(
+                    items = items,
+                    selectedKey = selected,
+                    onSelected = onSelect,
+                    onReselect = onSelect,
+                    onExpand = onExpand,
+                    compactProgress = minimize,
+                    compactSize = CompactButton,
+                    modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth(),
+                )
+            }
         }
+        val t = minimize.value.coerceIn(0f, 1f)
         if (t > 0.02f) {
             val s = 0.6f + 0.4f * t
-            val circle = Modifier.graphicsLayer { alpha = t; scaleX = s; scaleY = s }
-            collapsedTab(Modifier.offset { IntOffset(px(barLeft), px(rowCenter - CollapsedButton / 2)) }.then(circle))
-            if (showRightAction) rightAction(Modifier.offset { IntOffset(px(barLeft + barW - CollapsedButton), px(rowCenter - CollapsedButton / 2)) }.then(circle))
+            GlassIconButton(
+                backdrop, R.drawable.ic_arrow_up, UiText.BackToTop(), onBackToTop,
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset { IntOffset(0, -px((TabsHeight - CompactButton) / 2)) }
+                    .graphicsLayer { alpha = t; scaleX = s; scaleY = s },
+                size = CompactButton,
+            )
         }
         if (hasMiniPlayer) {
-            val inset = (CollapsedButton + ChromeGap) * t
-            val top = (rowCenter - MiniPlayerHeight / 2) * t
             miniPlayer(
                 Modifier
-                    .offset { IntOffset(px(barLeft + inset), px(top)) }
-                    .width(barW - inset * 2),
+                    .offset {
+                        val t = minimize.value.coerceIn(0f, 1f)
+                        IntOffset(px((CompactButton + ChromeGap) * t), px((rowCenter - MiniPlayerHeight / 2) * t))
+                    }
+                    .layout { measurable, constraints ->
+                        val t = minimize.value.coerceIn(0f, 1f)
+                        val width = (w - (CompactButton + ChromeGap) * 2 * t).roundToPx().coerceAtLeast(0)
+                        val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                    },
             )
         }
     }
