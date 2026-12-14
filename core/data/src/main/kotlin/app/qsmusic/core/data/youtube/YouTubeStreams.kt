@@ -54,7 +54,16 @@ class YouTubeStreams @Inject constructor() {
 
     suspend fun audioUrl(videoId: String): String? {
         cache[videoId]?.takeIf { it.expiresAt > SystemClock.elapsedRealtime() }?.let { return it.url }
-        val url = runCatching { lock.withLock { resolve(videoId) } }
+        val url = runCatching {
+            lock.withLock {
+                try {
+                    resolve(videoId)
+                } catch (e: IOException) {
+                    visitor = null
+                    resolve(videoId)
+                }
+            }
+        }
             .onFailure { Log.w(TAG, "native resolve failed for $videoId: ${it.message}") }
             .getOrNull()
         _modes.update { it + (videoId to (url != null)) }

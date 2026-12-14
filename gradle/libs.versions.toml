@@ -28,6 +28,7 @@ minSdk = "33"
 targetSdk = "37"
 
 [libraries]
+jump3r = { module = "de.sciss:jump3r", version = "1.0.5" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }

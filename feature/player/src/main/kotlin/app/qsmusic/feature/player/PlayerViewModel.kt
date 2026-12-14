@@ -21,6 +21,7 @@ import app.qsmusic.core.model.PlaybackState
 import app.qsmusic.core.model.Playlist
 import app.qsmusic.core.model.Source
 import app.qsmusic.core.model.Track
+import app.qsmusic.core.model.supportsCache
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,6 +47,7 @@ class PlayerViewModel @Inject constructor(
     private val motionArtwork: MotionArtworkRepository,
     private val appleMusic: app.qsmusic.core.data.applemusic.AppleMusicApi,
     private val youtubeMusic: app.qsmusic.core.data.youtube.YouTubeMusicApi,
+    private val offlineCache: app.qsmusic.core.data.offline.OfflineCache,
 ) : ViewModel() {
     val state: StateFlow<PlaybackState> = player.state
     val settings: StateFlow<AppSettings> = settingsRepository.settings
@@ -95,6 +97,17 @@ class PlayerViewModel @Inject constructor(
         if (t.source == Source.Spotify) return spotifyApi.trackDetails(t)
         if (t.source != Source.AppleMusic || (t.albumId != null && t.artists.any { it.id.isNotBlank() })) return t
         return runCatching { appleMusic.details(t.id) }.getOrNull() ?: t
+    }
+    val cacheProgress: StateFlow<Map<String, Float>> = offlineCache.caching
+    val cacheVersion: StateFlow<Int> = offlineCache.version
+    fun canCache(t: Track) = t.source.supportsCache
+    fun cachedQuality(t: Track): AudioQuality? = offlineCache.cachedQuality(t.source, t.id)
+    fun cacheNow(t: Track) {
+        if (offlineCache.cacheNow(t)) _message.value = UiText.CachingSong()
+    }
+    fun removeFromCache(t: Track) {
+        offlineCache.removeFromCache(t)
+        _message.value = UiText.RemovedFromCache()
     }
     fun saveCover(t: Track) {
         viewModelScope.launch {

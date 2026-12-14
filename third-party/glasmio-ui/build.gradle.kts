@@ -3,6 +3,7 @@
 //  1. GlasmioCascadingMenuItem gains keepOpen (row tap keeps the menu open) and trailing (custom trailing content).
 //  2. Apple Tapback artwork removed; TapbackArtwork draws an empty placeholder.
 //  3. menuItemColumns reserves no icon column when no item has an icon.
+//  4. Menu rows use smaller text and allow a minimum menu width and trailing content beside the chevron.
 //  4. The submenu title keeps a fixed font weight instead of animating it.
 // Everything else matches upstream v0.1.6; glasmio-glass / core / icons come from Maven 0.1.6.
 plugins {

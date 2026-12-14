@@ -1,0 +1,245 @@
+package app.qsmusic.core.data.offline
+
+import android.content.Context
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.FileDataSource
+import androidx.media3.datasource.TransferListener
+import androidx.media3.datasource.cache.Cache
+import androidx.media3.datasource.cache.CacheDataSink
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.CacheEvictor
+import androidx.media3.datasource.cache.CacheSpan
+import androidx.media3.datasource.cache.CacheWriter
+import androidx.media3.datasource.cache.ContentMetadata
+import androidx.media3.datasource.cache.SimpleCache
+import app.qsmusic.core.data.di.AppScope
+import app.qsmusic.core.data.player.StreamResolver
+import app.qsmusic.core.data.settings.SettingsRepository
+import app.qsmusic.core.model.AppSettings
+import app.qsmusic.core.model.AudioQuality
+import app.qsmusic.core.model.Source
+import app.qsmusic.core.model.Track
+import app.qsmusic.core.model.supportsCache
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.TreeSet
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@OptIn(UnstableApi::class)
+@Singleton
+class OfflineCache @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val settings: SettingsRepository,
+    @AppScope private val scope: CoroutineScope,
+) {
+    @Volatile private var current = AppSettings()
+    private val evictor = AdjustableLruEvictor(current.cacheLimit.bytes)
+
+    val cache: SimpleCache by lazy {
+        SimpleCache(File(context.cacheDir, "media"), evictor, StandaloneDatabaseProvider(context))
+    }
+
+    private val _usage = MutableStateFlow(0L)
+    val usage: StateFlow<Long> = _usage.asStateFlow()
+
+    private val _caching = MutableStateFlow<Map<String, Float>>(emptyMap())
+    val caching: StateFlow<Map<String, Float>> = _caching.asStateFlow()
+
+    private val _version = MutableStateFlow(0)
+    val version: StateFlow<Int> = _version.asStateFlow()
+
+    private val jobs = mutableMapOf<String, Job>()
+
+    init {
+        scope.launch {
+            settings.settings.collect { s ->
+                val limitChanged = s.cacheLimit != current.cacheLimit
+                current = s
+                evictor.maxBytes = s.cacheLimit.bytes
+                if (limitChanged) withContext(Dispatchers.IO) { trim() }
+            }
+        }
+    }
+
+    private fun trim() {
+        synchronized(cache) { evictor.evict(cache, 0) }
+        refresh()
+    }
+
+    fun refresh() {
+        scope.launch(Dispatchers.IO) {
+            _usage.value = cache.cacheSpace
+            _version.update { it + 1 }
+        }
+    }
+
+    private fun key(source: Source, id: String, q: AudioQuality) = "${source.name.lowercase()}/$id@${q.name}"
+
+    fun cachedQuality(source: Source, id: String): AudioQuality? {
+        if (!source.supportsCache) return null
+        for (q in AudioQuality.entries.reversed()) {
+            val k = key(source, id, q)
+            val length = ContentMetadata.getContentLength(cache.getContentMetadata(k))
+            if (length > 0 && cache.isCached(k, 0, length)) return q
+        }
+        return null
+    }
+
+    fun isCached(track: Track): Boolean = cachedQuality(track.source, track.id) != null
+
+    private fun wanted(s: AppSettings): AudioQuality =
+        (if (s.cacheEnabled) s.cacheQuality else null) ?: settings.effectiveQuality(s)
+
+    private fun sourceOf(uri: Uri): Source? =
+        if (uri.scheme != StreamResolver.SCHEME) null else Source.entries.firstOrNull { it.name.lowercase() == uri.host }
+
+    private fun newCacheSource(upstream: DataSource): CacheDataSource =
+        CacheDataSource(
+            cache, upstream, FileDataSource(),
+            CacheDataSink(cache, CacheDataSink.DEFAULT_FRAGMENT_SIZE),
+            CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR, null,
+        )
+
+    inner class Factory(private val upstream: DataSource.Factory) : DataSource.Factory {
+        override fun createDataSource(): DataSource = TaggingDataSource(upstream)
+    }
+
+    private inner class TaggingDataSource(private val upstream: DataSource.Factory) : DataSource {
+        private val listeners = mutableListOf<TransferListener>()
+        private var active: DataSource? = null
+
+        override fun addTransferListener(transferListener: TransferListener) { listeners += transferListener }
+
+        override fun open(dataSpec: DataSpec): Long {
+            val uri = dataSpec.uri
+            val source = sourceOf(uri)
+            val id = uri.lastPathSegment
+            val s = current
+            val plain = upstream.createDataSource().also { d -> listeners.forEach(d::addTransferListener) }
+            if (source == null || id == null || !source.supportsCache) {
+                active = plain
+                return plain.open(dataSpec)
+            }
+            val want = wanted(s)
+            val have = cachedQuality(source, id)
+            val q = if (have != null && (have.ordinal >= want.ordinal || !s.cacheEnabled)) have else want
+            val tagged = dataSpec.buildUpon()
+                .setUri(uri.buildUpon().clearQuery().appendQueryParameter("q", q.name).build())
+                .setKey(key(source, id, q))
+                .build()
+            if (!s.cacheEnabled && q != have) {
+                active = plain
+                return plain.open(tagged)
+            }
+            val cached = newCacheSource(upstream.createDataSource())
+            listeners.forEach(cached::addTransferListener)
+            active = cached
+            return cached.open(tagged)
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int = active!!.read(buffer, offset, length)
+        override fun getUri(): Uri? = active?.uri
+        override fun getResponseHeaders(): Map<String, List<String>> = active?.responseHeaders.orEmpty()
+        override fun close() {
+            try { active?.close() } finally {
+                active = null
+                if (current.cacheEnabled) refresh()
+            }
+        }
+    }
+
+    private var resolverFactory: DataSource.Factory? = null
+
+    fun attach(upstream: DataSource.Factory) { resolverFactory = upstream }
+
+    fun cacheNow(track: Track): Boolean {
+        val upstream = resolverFactory ?: return false
+        if (!track.source.supportsCache || track.key in jobs) return false
+        val q = wanted(current)
+        val uri = StreamResolver.uriFor(track).buildUpon().appendQueryParameter("q", q.name).build()
+        val spec = DataSpec.Builder().setUri(uri).setKey(key(track.source, track.id, q)).build()
+        _caching.update { it + (track.key to 0f) }
+        jobs[track.key] = scope.launch(Dispatchers.IO) {
+            runCatching {
+                CacheWriter(newCacheSource(upstream.createDataSource()), spec, null) { length, cached, _ ->
+                    if (length > 0) _caching.update { it + (track.key to cached.toFloat() / length) }
+                }.cache()
+            }
+            jobs.remove(track.key)
+            _caching.update { it - track.key }
+            refresh()
+        }
+        return true
+    }
+
+    fun removeFromCache(track: Track) {
+        jobs.remove(track.key)?.cancel()
+        _caching.update { it - track.key }
+        scope.launch(Dispatchers.IO) {
+            AudioQuality.entries.forEach { q -> cache.removeResource(key(track.source, track.id, q)) }
+            refresh()
+        }
+    }
+
+    fun clear() {
+        jobs.values.forEach { it.cancel() }
+        jobs.clear()
+        _caching.value = emptyMap()
+        scope.launch(Dispatchers.IO) {
+            cache.keys.toList().forEach(cache::removeResource)
+            refresh()
+        }
+    }
+}
+
+@OptIn(UnstableApi::class)
+private class AdjustableLruEvictor(@Volatile var maxBytes: Long) : CacheEvictor {
+    private val spans = TreeSet<CacheSpan> { a, b ->
+        when {
+            a.lastTouchTimestamp != b.lastTouchTimestamp -> a.lastTouchTimestamp.compareTo(b.lastTouchTimestamp)
+            else -> a.compareTo(b)
+        }
+    }
+    private var size = 0L
+
+    override fun requiresCacheSpanTouches() = true
+    override fun onCacheInitialized() {}
+    override fun onStartFile(cache: Cache, key: String, position: Long, length: Long) {
+        if (length != C.LENGTH_UNSET.toLong()) evict(cache, length)
+    }
+    override fun onSpanAdded(cache: Cache, span: CacheSpan) {
+        spans.add(span); size += span.length
+        evict(cache, 0)
+    }
+    override fun onSpanRemoved(cache: Cache, span: CacheSpan) {
+        if (spans.remove(span)) size -= span.length
+    }
+    override fun onSpanTouched(cache: Cache, oldSpan: CacheSpan, newSpan: CacheSpan) {
+        onSpanRemoved(cache, oldSpan)
+        onSpanAdded(cache, newSpan)
+    }
+
+    fun evict(cache: Cache, required: Long) {
+        while (size + required > maxBytes && spans.isNotEmpty()) {
+            val span = spans.first()
+            cache.removeSpan(span)
+            if (spans.remove(span)) size -= span.length
+        }
+    }
+}

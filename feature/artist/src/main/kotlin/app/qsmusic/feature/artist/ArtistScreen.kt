@@ -64,6 +64,12 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.qsmusic.core.designsystem.R
 import app.qsmusic.core.designsystem.component.MorphMenuItem
+import app.qsmusic.core.designsystem.component.LocalSheet
+import app.qsmusic.core.designsystem.component.LocalTrackActions
+import app.qsmusic.core.designsystem.component.PlainMenuButton
+import app.qsmusic.core.designsystem.component.batchMenuItems
+import app.qsmusic.core.designsystem.component.downloadMenuItem
+import app.qsmusic.core.designsystem.component.pickToDownload
 import app.qsmusic.core.designsystem.component.rememberMorphAnchor
 import app.qsmusic.core.designsystem.component.toMorphItems
 import app.qsmusic.core.designsystem.component.sharedCover
@@ -155,6 +161,8 @@ fun ArtistScreen(
     LightStatusBarIcons()
     ShowMessage(state.message, viewModel::messageShown)
 
+    val trackActions = LocalTrackActions.current
+    val sheet = LocalSheet.current
     val share = { profile?.let { shareLink(context, it.name + " - " + UiText.NetEaseMusic() + " https://music.163.com/artist?id=${it.id}") }; Unit }
 
     val aboutIndex = 3 + listOf(state.latest != null, state.fullAlbums.isNotEmpty(), state.singles.isNotEmpty()).count { it }
@@ -191,7 +199,15 @@ fun ArtistScreen(
                     onFollow = viewModel::toggleFollow,
                 )
             }
-            item(key = "topTitle") { TintedSectionTitle(palette, UiText.TopSongs(), onClick = onOpenSongs) }
+            item(key = "topTitle") {
+                TintedSectionTitle(palette, UiText.TopSongs(), onClick = onOpenSongs, trailing = state.topSongs?.takeIf { it.isNotEmpty() && trackActions != null }?.let { top ->
+                    {
+                        PlainMenuButton(palette.label, items = {
+                            batchMenuItems(trackActions!!, sheet, listOfNotNull(profile?.name, UiText.TopSongs()).joinToString(" · "), top)
+                        })
+                    }
+                })
+            }
             val top = state.topSongs
             when {
                 top == null -> item(key = "topLoading") { TintedTrackSkeleton(palette, 4) }
@@ -205,7 +221,7 @@ fun ArtistScreen(
                 top.isEmpty() -> item(key = "topEmpty") { Text(UiText.NoSongs(), color = palette.secondary, modifier = Modifier.padding(20.dp)) }
                 else -> item(key = "top") {
                     TopSongs(top, palette, state.currentKey, state::caption, viewModel::playTop) { track ->
-                        trackMenu(track, viewModel::playNext, viewModel::enqueue, onOpenAlbum = onOpenAlbumId).toMorphItems()
+                        trackMenu(track, viewModel::playNext, viewModel::enqueue, onOpenAlbum = onOpenAlbumId).toMorphItems() + listOfNotNull(trackActions?.downloadMenuItem(track))
                     }
                 }
             }
@@ -528,6 +544,8 @@ fun AlbumScreen(
     LightStatusBarIcons()
     ShowMessage(state.message, viewModel::messageShown)
 
+    val trackActions = LocalTrackActions.current
+    val sheet = LocalSheet.current
     val mainArtist = album?.artists?.firstOrNull { it.id.isNotBlank() }
     val share = { album?.let { shareLink(context, it.name + " - " + it.artistText + " - " + UiText.NetEaseMusic() + " https://music.163.com/album?id=${it.id}") }; Unit }
 
@@ -555,6 +573,10 @@ fun AlbumScreen(
                                         children = validArtists.map { a -> MorphMenuItem(a.name) { onOpenArtist(a) } },
                                     ),
                                 )
+                            }
+                            val albumTracks = state.tracks.orEmpty()
+                            if (trackActions != null && albumTracks.any(trackActions::canDownload)) {
+                                add(MorphMenuItem(UiText.Download(), R.drawable.ic_download) { sheet.pickToDownload(trackActions, album?.name.orEmpty(), albumTracks) })
                             }
                             if (album?.coverUrl != null) add(MorphMenuItem(UiText.DownloadAlbumCover(), R.drawable.ic_download_cover) { viewModel.saveCover() })
                             add(MorphMenuItem(UiText.ShareAlbum(), R.drawable.ic_share) { share() })
@@ -609,7 +631,7 @@ fun AlbumScreen(
                             number = index + 1,
                             track = track,
                             onClick = { viewModel.play(index) },
-                            menu = { trackMenu(track, viewModel::playNext, viewModel::enqueue, onOpenArtist = onOpenArtist).toMorphItems() },
+                            menu = { trackMenu(track, viewModel::playNext, viewModel::enqueue, onOpenArtist = onOpenArtist).toMorphItems() + listOfNotNull(trackActions?.downloadMenuItem(track)) },
                             isCurrent = track.key == state.currentKey,
                             showArtist = album != null && track.artistText != album.artistText,
                         )

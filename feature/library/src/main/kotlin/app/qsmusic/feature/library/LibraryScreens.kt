@@ -100,6 +100,7 @@ import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.qsmusic.core.designsystem.R
+import app.qsmusic.core.designsystem.component.downloadMenuItem
 import app.qsmusic.core.designsystem.component.CollectionFooter
 import app.qsmusic.core.designsystem.component.CollectionHeader
 import app.qsmusic.core.designsystem.component.EmptyState
@@ -871,6 +872,12 @@ fun PlaylistScreen(
 
     OnScrollToTop { listState.animateScrollToItem(0) }
 
+    val trackActions = app.qsmusic.core.designsystem.component.LocalTrackActions.current
+    val sheet = app.qsmusic.core.designsystem.component.LocalSheet.current
+    val toastContext = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(state.message) {
+        state.message?.let { android.widget.Toast.makeText(toastContext, it, android.widget.Toast.LENGTH_SHORT).show(); viewModel.messageShown() }
+    }
     val palette = rememberTintPalette(if (playlist?.isLiked == true) null else playlist?.coverUrl)
     val baseTint = when {
         playlist?.isLiked == true && playlist.source == Source.Netease -> Color(0xFF5A1120)
@@ -918,6 +925,25 @@ fun PlaylistScreen(
                     placeholder = UiText.SearchInPlaylist(),
                     tint = Color.White,
                 )
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !searchExpanded,
+                    enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.expandHorizontally(androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 500f), expandFrom = Alignment.Start),
+                    exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)) + androidx.compose.animation.shrinkHorizontally(androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 600f), shrinkTowards = Alignment.Start),
+                ) {
+                    Row {
+                        Spacer(Modifier.width(6.dp))
+                        app.qsmusic.core.designsystem.component.GlassMenuButton(
+                            backdrop, R.drawable.ic_select, UiText.SelectSongs(), tint = Color.White,
+                            items = {
+                                buildList {
+                                    if (viewModel.canAddToLibrary()) add(app.qsmusic.core.designsystem.component.MorphMenuItem(UiText.AddToLibrary(), R.drawable.ic_plus) { viewModel.addToLibrary() })
+                                    if (trackActions != null) addAll(app.qsmusic.core.designsystem.component.batchMenuItems(trackActions, sheet, playlist?.name.orEmpty(), allTracks.orEmpty()))
+                                    if (viewModel.canRemovePlaylist()) add(app.qsmusic.core.designsystem.component.MorphMenuItem(UiText.Remove(), R.drawable.ic_trash, destructive = true) { viewModel.removePlaylist(onBack) })
+                                }
+            },
+                        )
+                    }
+                }
             },
         ) { padding ->
             Box(
@@ -950,29 +976,31 @@ fun PlaylistScreen(
                         else -> {
                             itemsIndexed(filteredTracks, key = { index, t -> "${t.key}:$index" }) { index, track ->
                                 LaunchedEffect(track) { viewModel.resolve(track) }
-                                Row(Modifier.animateItem(), verticalAlignment = Alignment.CenterVertically) {
                                     TrackRow(
                                         track = track,
                                         isCurrent = track.key == state.currentKey,
                                         onDark = true,
-                                        modifier = Modifier.weight(1f),
+                                    modifier = Modifier.animateItem(),
                                         onClick = { viewModel.play(filteredTracks, index) },
-                                    )
-                                    if (track.source == Source.Spotify && (track.albumId != null || track.artists.any { it.id.isNotBlank() })) {
-                                        val anchor = app.qsmusic.core.designsystem.component.rememberMorphAnchor()
-                                        Icon(painterResource(R.drawable.ic_more), UiText.ArtistsAndAlbums(),
-                                            Modifier.size(44.dp).then(anchor.modifier).clickable {
-                                                anchor.open(buildList {
+                                    menu = {
+                                        buildList {
+                                            add(app.qsmusic.core.designsystem.component.MorphMenuItem(UiText.PlayNext(), R.drawable.ic_play_next) { viewModel.playNext(track) })
+                                            add(app.qsmusic.core.designsystem.component.MorphMenuItem(UiText.AddToQueue(), R.drawable.ic_queue) { viewModel.enqueue(track) })
                                                     track.albumId?.let { id ->
                                                         add(app.qsmusic.core.designsystem.component.MorphMenuItem(UiText.GoToAlbum(), R.drawable.ic_album) { onOpenAlbum(id) })
                                                     }
-                                                    track.artists.filter { it.id.isNotBlank() }.forEach { a ->
-                                                        add(app.qsmusic.core.designsystem.component.MorphMenuItem(a.name, R.drawable.ic_mic) { onOpenArtist(a.id) })
+                                            val artists = track.artists.filter { it.id.isNotBlank() }
+                                            when {
+                                                artists.size == 1 -> add(app.qsmusic.core.designsystem.component.MorphMenuItem(UiText.GoToArtist(), R.drawable.ic_mic) { onOpenArtist(artists[0].id) })
+                                                artists.size > 1 -> add(app.qsmusic.core.designsystem.component.MorphMenuItem(UiText.GoToArtist(), R.drawable.ic_mic, children = artists.map { a -> app.qsmusic.core.designsystem.component.MorphMenuItem(a.name) { onOpenArtist(a.id) } }))
                                                     }
-                                                }, bare = true) { Icon(painterResource(R.drawable.ic_more), null, tint = Color.White) }
-                                            }.padding(11.dp), tint = Color.White)
+                                            trackActions?.downloadMenuItem(track)?.let(::add)
+                                            if (viewModel.canRemoveTrack()) {
+                                                add(app.qsmusic.core.designsystem.component.MorphMenuItem(UiText.Remove(), R.drawable.ic_trash, destructive = true) { viewModel.removeTrack(track) })
                                     }
                                 }
+                                    },
+                                )
                             }
                             item(key = "footer") { CollectionFooter(listOf(songsSummary(filteredTracks)), onDark = true) }
                         }

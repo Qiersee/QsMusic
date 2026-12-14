@@ -1,15 +1,23 @@
 package app.qsmusic.core.designsystem.component
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -119,6 +127,9 @@ internal fun GlasmioMorphMenu(
                 backdrop = shared,
                 menuAnchorState = request.glasmioAnchor,
                 morphFromAnchor = request.glasmioAnchor != null,
+                itemHeight = 40.dp,
+                separatorHeight = 11.dp,
+                minWidth = request.width,
             )
         }
     }
@@ -149,12 +160,12 @@ private fun rememberRasterizedMenuBackdrop(source: GlasmioLayerBackdrop): io.git
 private fun List<MorphMenuItem>.toGlasmio(tint: androidx.compose.ui.graphics.Color): List<io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem> {
     val radio = any { it.checked }
     return map { item ->
-        val icon: (@Composable () -> Unit)? = item.icon?.takeIf { item.trailing == null }?.let { res ->
+        val icon: (@Composable () -> Unit)? = item.icon?.takeIf { item.trailing == null || item.children.isNotEmpty() }?.let { res ->
             {
                 androidx.compose.material3.Icon(
                     androidx.compose.ui.res.painterResource(res), null,
                     tint = if (item.destructive) androidx.compose.ui.graphics.Color(0xFFFF3B30) else tint,
-                    modifier = androidx.compose.ui.Modifier.size(20.dp),
+                    modifier = androidx.compose.ui.Modifier.size(19.dp),
                 )
             }
         }
@@ -180,5 +191,67 @@ fun ProvideGlasmio(backdrop: Backdrop, content: @Composable () -> Unit) {
     val glasmio = glasmioBackdropOf(backdrop)
     QsGlasmioTheme {
         if (glasmio != null) GlasmioBackdropProvider(glasmio, content) else content()
+    }
+}
+@Composable
+fun QsGlasmioSheet(
+    title: String,
+    onDismissRequest: () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    val sheetBackdrop = rememberGlasmioLayerBackdrop()
+    QsGlasmioTheme {
+        GlasmioBackdropProvider(sheetBackdrop) {
+            io.github.neoruaa.glasmio.ui.GlasmioBottomSheet(
+                onDismissRequest = onDismissRequest,
+                backdrop = sheetBackdrop,
+                skipPartiallyExpanded = true,
+                fitContent = true,
+                title = title,
+                contentBackground = {
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .background(if (Qs.colors.isDark) androidx.compose.ui.graphics.Color(0xFF1C1C1E) else androidx.compose.ui.graphics.Color.White),
+                    )
+                },
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
+                ) {
+                    androidx.compose.material3.Text(
+                        text = title,
+                        style = androidx.compose.material3.MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        ),
+                        color = Qs.colors.label,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 44.dp),
+                    )
+                    Box(
+                        Modifier
+                            .align(Alignment.CenterEnd)
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(Qs.colors.fill)
+                            .clickable(onClick = onDismissRequest),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        androidx.compose.material3.Icon(
+                            androidx.compose.ui.res.painterResource(app.qsmusic.core.designsystem.R.drawable.ic_close),
+                            contentDescription = app.qsmusic.core.model.UiText.Cancel(),
+                            tint = Qs.colors.label,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                }
+                content()
+            }
+        }
     }
 }

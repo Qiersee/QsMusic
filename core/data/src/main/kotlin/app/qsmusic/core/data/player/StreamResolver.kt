@@ -24,15 +24,17 @@ class StreamResolver(
         val uri = dataSpec.uri
         if (uri.scheme != SCHEME) return dataSpec
         val id = uri.lastPathSegment ?: throw IOException(UiText.InvalidSongUrl())
+        val quality = uri.getQueryParameter("q")?.let { runCatching { app.qsmusic.core.model.AudioQuality.valueOf(it) }.getOrNull() }
+            ?: runBlocking { settings.currentQuality() }
         val url = when (uri.host) {
             Source.Netease.name.lowercase() -> runBlocking {
-                netease.songUrl(id, settings.currentQuality().neteaseLevel)
+                netease.songUrl(id, quality.neteaseLevel)
             } ?: throw IOException("NetEase: " + UiText.NoStreamAvailableCheckYourSignIn())
             Source.Kugou.name.lowercase() -> runBlocking {
-                kugou.songUrl(id, settings.currentQuality())
+                kugou.songUrl(id, quality)
             } ?: throw IOException("KuGou: " + UiText.NoStreamAvailableCheckYourSignIn())
             Source.QQ.name.lowercase() -> runBlocking {
-                qq.songUrl(id, settings.currentQuality())
+                qq.songUrl(id, quality)
             } ?: throw IOException("QQ Music: " + UiText.NoStreamAvailableCheckYourSignIn())
             else -> throw IOException(UiText.PlaybackUnavailableFromThisSource())
         }

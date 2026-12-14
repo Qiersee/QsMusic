@@ -1,3 +1,4 @@
+// Modified by QsMusic to adjust menu title and subtitle sizes.
 package io.github.neoruaa.glasmio.ui
 
 import kotlin.math.roundToInt
@@ -1368,13 +1369,13 @@ fun GlasmioMenuItem(
         }
         Column(Modifier.weight(1f)) {
             Text(
-                title, style = IosTypography.body,
+                title, style = IosTypography.body.copy(fontSize = 15.sp),
                 fontWeight = fontWeight, maxLines = if ('\n' in title) 2 else 1, overflow = TextOverflow.Ellipsis,
                 color = if (destructive) LocalGlassColors.current.destructive else LocalGlassColors.current.content,
             )
             subtitle?.let {
                 Text(
-                    it, style = MaterialTheme.typography.bodySmall,
+                    it, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     color = LocalGlassColors.current.secondaryContent,
                 )
@@ -1398,4 +1399,3 @@ internal fun menuContentHeight(
     separatorHeight: androidx.compose.ui.unit.Dp = 12.dp,
 ): androidx.compose.ui.unit.Dp =
     20.dp + rowHeights.fold(0.dp) { total, height -> total + height } + separatorHeight * separatorCount
-

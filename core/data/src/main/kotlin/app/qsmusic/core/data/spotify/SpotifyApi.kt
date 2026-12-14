@@ -379,6 +379,10 @@ class SpotifyApi @Inject constructor(private val auth: SpotifyAuth) {
         request(Request.Builder().url("$BASE/playlists/$id").put(body))
     }
 
+    suspend fun followPlaylist(rawId: String) {
+        val id = stripPrefix(rawId)
+        request(Request.Builder().url("$BASE/playlists/$id/followers").put("".toRequestBody(JSON)))
+    }
     suspend fun removePlaylist(rawId: String) {
         val id = stripPrefix(rawId)
         request(Request.Builder().url("$BASE/playlists/$id/followers").delete())

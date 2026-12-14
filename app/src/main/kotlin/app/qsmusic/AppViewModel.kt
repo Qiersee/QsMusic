@@ -2,16 +2,145 @@ package app.qsmusic
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.qsmusic.core.data.applemusic.AppleMusicApi
+import app.qsmusic.core.data.library.LibraryRepository
+import app.qsmusic.core.data.likes.LikeRepository
+import app.qsmusic.core.data.netease.NeteaseAccount
+import app.qsmusic.core.data.offline.OfflineDownloads
+import app.qsmusic.core.data.search.TrackMatcher
 import app.qsmusic.core.data.settings.SettingsRepository
+import app.qsmusic.core.data.spotify.SpotifyAuth
+import app.qsmusic.core.data.youtube.YouTubeMusicApi
+import app.qsmusic.core.designsystem.component.TrackActions
 import app.qsmusic.core.model.AppSettings
+import app.qsmusic.core.model.DownloadFormat
+import app.qsmusic.core.model.PlatformFeature
+import app.qsmusic.core.model.Playlist
+import app.qsmusic.core.model.Source
+import app.qsmusic.core.model.Track
+import app.qsmusic.core.model.UiText
+import app.qsmusic.core.model.supportsOffline
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
-class AppViewModel @Inject constructor(settings: SettingsRepository) : ViewModel() {
+class AppViewModel @Inject constructor(
+    settings: SettingsRepository,
+    private val downloads: OfflineDownloads,
+    private val likes: LikeRepository,
+    private val library: LibraryRepository,
+    private val matcher: TrackMatcher,
+    private val account: NeteaseAccount,
+    private val spotifyAuth: SpotifyAuth,
+    private val appleMusic: AppleMusicApi,
+    private val youtubeMusic: YouTubeMusicApi,
+) : ViewModel(), TrackActions {
     val settings: StateFlow<AppSettings> = settings.settings
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
+    private val _message = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = _message.asStateFlow()
+    fun consumeMessage() { _message.value = null }
+    override fun canDownload(track: Track) = downloads.canDownload(track)
+    override fun downloadSources(track: Track?): List<Source> {
+        val cfg = settings.value
+        val enabled = cfg.playbackPriority.filter { it.supportsOffline && cfg.isFeatureEnabled(it, PlatformFeature.Playback) }
+        val cur = track?.source
+        return if (cur != null && cur.supportsOffline && cur in enabled) {
+            listOf(cur) + enabled.filter { it != cur }
+        } else {
+            enabled
+}
+    }
+    override fun download(tracks: List<Track>, format: DownloadFormat?) {
+        val ok = tracks.filter(downloads::canDownload)
+        if (ok.isEmpty()) { _message.value = UiText.CanTDownloadFromThisPlatform(); return }
+        val added = downloads.enqueue(ok, format)
+        _message.value = if (added > 0) UiText.AddedToDownloads(added) else UiText.AlreadyDownloading()
+    }
+    override fun downloadFrom(tracks: List<Track>, target: Source?) {
+        if (tracks.isEmpty()) return
+        val fallbackTargets = downloadSources(null)
+        if (target == null && fallbackTargets.isEmpty()) {
+            _message.value = UiText.CanTDownloadFromThisPlatform()
+            return
+        }
+        val direct = tracks.all { t -> if (target != null) t.source == target && downloads.canDownload(t) else downloads.canDownload(t) }
+        if (direct) {
+            download(tracks, format = null)
+            return
+        }
+        viewModelScope.launch {
+            val resolved = mutableListOf<Track>()
+            var missing = 0
+            for (t in tracks) {
+                val pick = when {
+                    target != null && t.source == target && downloads.canDownload(t) -> t
+                    target != null -> runCatching { matcher.find(t, listOf(target)) }.getOrNull()?.takeIf(downloads::canDownload)
+                    downloads.canDownload(t) -> t
+                    else -> runCatching { matcher.find(t, fallbackTargets) }.getOrNull()?.takeIf(downloads::canDownload)
+                }
+                if (pick != null) resolved += pick else missing++
+            }
+            if (resolved.isEmpty()) {
+                _message.value = if (target != null) UiText.NoMatchOn(target.label) else UiText.CanTDownloadFromThisPlatform()
+            } else {
+                val added = downloads.enqueue(resolved, format = null)
+                _message.value = when {
+                    added > 0 && missing > 0 -> "${UiText.AddedToDownloads(added)} · ${UiText.UnmatchedCount(missing)}"
+                    added > 0 -> UiText.AddedToDownloads(added)
+                    else -> UiText.AlreadyDownloading()
+                }
+            }
+        }
+    }
+    private fun loggedIn(source: Source) = when (source) {
+        Source.Netease -> account.profile.value != null
+        Source.Spotify -> spotifyAuth.loggedIn.value
+        Source.AppleMusic -> appleMusic.loggedIn.value
+        Source.YouTube -> youtubeMusic.loggedIn.value
+        Source.Kugou, Source.QQ -> false
+    }
+    override fun likeTargets(): List<Source> {
+        val s = settings.value
+        return likes.likeSources.filter { loggedIn(it) && s.isPlatformEnabled(it) }
+    }
+    override fun ownPlaylists(source: Source): List<Playlist> =
+        library.cachedPlaylists().orEmpty().filter { it.source == source && !it.subscribed && !it.isLiked }
+    override fun likeAll(tracks: List<Track>, target: Source) {
+        if (tracks.isEmpty()) return
+        _message.value = UiText.AddingToFavorites(target.label)
+        viewModelScope.launch {
+            var done = 0
+            var missing = 0
+            for (track in tracks) {
+                val found = if (track.source == target) track else runCatching { matcher.find(track, listOf(target)) }.getOrNull()
+                if (found == null) { missing++; continue }
+                if (!likes.isLiked(found)) likes.toggle(found)
+                done++
+            }
+            _message.value = if (missing == 0) UiText.FavoritedCount(done, target.label)
+            else UiText.FavoritedCountMissing(done, target.label, missing)
+        }
+    }
+    override fun addAllToPlaylist(tracks: List<Track>, playlist: Playlist) {
+        if (tracks.isEmpty()) return
+        viewModelScope.launch {
+            var done = 0
+            var missing = 0
+            for (track in tracks) {
+                val found = if (track.source == playlist.source) track
+                else runCatching { matcher.find(track, listOf(playlist.source)) }.getOrNull()
+                if (found == null) { missing++; continue }
+                if (runCatching { library.addToPlaylist(playlist.id, found) }.isSuccess) done++ else missing++
+            }
+            _message.value = UiText.TracksAdded(done, playlist.name) +
+                if (missing == 0) "" else " · ${UiText.UnmatchedCount(missing)}"
+        }
+    }
 }

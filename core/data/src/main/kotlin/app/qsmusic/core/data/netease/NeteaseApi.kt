@@ -372,6 +372,9 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
         weapi(if (subscribe) "album/sub" else "album/unsub", buildJsonObject { put("id", id) })
     }
 
+    suspend fun subscribePlaylist(id: String) {
+        eapi("/api/playlist/subscribe", buildJsonObject { put("id", id) })
+    }
     suspend fun unsubscribePlaylist(id: String) {
         eapi("/api/playlist/unsubscribe", buildJsonObject { put("id", id) })
     }

@@ -293,7 +293,7 @@ fun SearchScreen(contentPadding: PaddingValues, onOpenArtist: (ArtistProfile) ->
             item {
                 Row(
                     Modifier
-                        .padding(horizontal = 16.dp)
+                        .padding(start = 16.dp, end = 16.dp, top = 10.dp)
                         .fillMaxWidth()
                         .height(40.dp)
                         .clip(RoundedCornerShape(12.dp))
@@ -460,7 +460,7 @@ fun SearchScreen(contentPadding: PaddingValues, onOpenArtist: (ArtistProfile) ->
 
         app.qsmusic.core.designsystem.component.GlassIconButton(
             pageBackdrop, R.drawable.ic_recognize, UiText.IdentifyMusic(), onClick = onOpenRecognize,
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = contentPadding.calculateTopPadding() + 12.dp, end = 16.dp + 44.dp + 10.dp),
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = contentPadding.calculateTopPadding() + 12.dp, end = 16.dp + 44.dp + 6.dp),
         )
         GlassMenuButton(
             pageBackdrop, R.drawable.ic_more, UiText.FilterResults(),

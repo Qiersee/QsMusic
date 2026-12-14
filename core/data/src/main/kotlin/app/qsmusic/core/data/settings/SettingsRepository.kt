@@ -52,6 +52,12 @@ class SettingsRepository @Inject constructor(
     private val hiddenRecommendationsKey = stringPreferencesKey("hidden_recommendations")
     private val hiddenPlaylistsKey = stringPreferencesKey("hidden_playlists")
     private val pinnedSourcesKey = stringPreferencesKey("pinned_sources")
+    private val cacheEnabledKey = booleanPreferencesKey("cache_enabled")
+    private val cacheLimitKey = stringPreferencesKey("cache_limit")
+    private val cacheQualityKey = stringPreferencesKey("cache_quality")
+    private val downloadFormatKey = stringPreferencesKey("download_format")
+    private val downloadQualityKey = stringPreferencesKey("download_quality")
+    private val downloadDirKey = stringPreferencesKey("download_dir")
     private fun parseHidden(raw: String?): List<app.qsmusic.core.model.HiddenPlaylist> =
         raw.orEmpty().split('\u0002').mapNotNull { row ->
             val p = row.split('\u0001')
@@ -104,11 +110,18 @@ class SettingsRepository @Inject constructor(
             hiddenRecommendations = Source.entries.filter { it.name in prefs[hiddenRecommendationsKey].orEmpty().split(",") }.toSet(),
             hiddenPlaylists = parseHidden(prefs[hiddenPlaylistsKey]),
             pinnedSources = prefs[pinnedSourcesKey].orEmpty().split(",").mapNotNull { runCatching { Source.valueOf(it) }.getOrNull() }.toSet(),
+            cacheEnabled = prefs[cacheEnabledKey] ?: false,
+            cacheLimit = prefs[cacheLimitKey]?.let { runCatching { app.qsmusic.core.model.CacheLimit.valueOf(it) }.getOrNull() } ?: app.qsmusic.core.model.CacheLimit.Gb2,
+            cacheQuality = prefs[cacheQualityKey]?.let { runCatching { AudioQuality.valueOf(it) }.getOrNull() },
+            downloadFormat = prefs[downloadFormatKey]?.let { runCatching { app.qsmusic.core.model.DownloadFormat.valueOf(it) }.getOrNull() } ?: app.qsmusic.core.model.DownloadFormat.Mp3,
+            downloadQuality = prefs[downloadQualityKey]?.let { runCatching { AudioQuality.valueOf(it) }.getOrNull() } ?: AudioQuality.Lossless,
+            downloadDir = prefs[downloadDirKey]?.takeIf { it.isNotBlank() },
         )
     }
 
-    private val backupBooleans = listOf(lyricsKey, translationKey, inlineLyricKey, animatedArtworkKey)
+    private val backupBooleans = listOf(cacheEnabledKey, lyricsKey, translationKey, inlineLyricKey, animatedArtworkKey)
     private val backupStrings = listOf(
+        cacheLimitKey, cacheQualityKey, downloadFormatKey, downloadQualityKey,
         themeKey, libraryLayoutKey, tabReselectKey, navStyleKey, lyricAlignmentKey,
         wifiQualityKey, cellularQualityKey, searchPriorityKey, playbackPriorityKey,
         recommendationOrderKey, hiddenRecommendationsKey, hiddenPlaylistsKey, pinnedSourcesKey,
@@ -230,6 +243,12 @@ class SettingsRepository @Inject constructor(
         }
     }
 
+    suspend fun setCacheEnabled(value: Boolean) { context.dataStore.edit { it[cacheEnabledKey] = value } }
+    suspend fun setCacheLimit(value: app.qsmusic.core.model.CacheLimit) { context.dataStore.edit { it[cacheLimitKey] = value.name } }
+    suspend fun setCacheQuality(value: AudioQuality?) { context.dataStore.edit { if (value == null) it.remove(cacheQualityKey) else it[cacheQualityKey] = value.name } }
+    suspend fun setDownloadFormat(value: app.qsmusic.core.model.DownloadFormat) { context.dataStore.edit { it[downloadFormatKey] = value.name } }
+    suspend fun setDownloadQuality(value: AudioQuality) { context.dataStore.edit { it[downloadQualityKey] = value.name } }
+    suspend fun setDownloadDir(value: String?) { context.dataStore.edit { if (value == null) it.remove(downloadDirKey) else it[downloadDirKey] = value } }
     suspend fun setPinnedSources(sources: Set<Source>) {
         context.dataStore.edit { it[pinnedSourcesKey] = sources.joinToString(",") { s -> s.name } }
     }

@@ -281,6 +281,7 @@ fun <T> SettingsMenuRow(
     label: (T) -> String,
     onSelect: (T) -> Unit,
     icon: Int? = null,
+    showCheck: Boolean = true,
 ) {
     val menu = LocalMorphMenu.current
     val key = androidx.compose.runtime.remember { Any() }
@@ -301,7 +302,7 @@ fun <T> SettingsMenuRow(
             .fillMaxWidth()
             .clickable(interaction, indication = null) {
                 anchor?.let { a ->
-                    menu.open(key, a, options.map { o -> MorphMenuItem(label(o), checked = o == value) { onSelect(o) } }, width = 220.dp, bare = true, glasmioAnchor = glasmioAnchor, keyContent = content)
+                    menu.open(key, a, options.map { o -> MorphMenuItem(label(o), checked = showCheck && o == value) { onSelect(o) } }, width = 220.dp, bare = true, glasmioAnchor = glasmioAnchor, keyContent = content)
                 }
             }
             .background(if (scale < 1f) Qs.colors.fill.copy(alpha = 0.5f) else Color.Transparent)

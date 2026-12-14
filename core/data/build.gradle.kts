@@ -19,6 +19,7 @@ android {
 }
 
 dependencies {
+    implementation(libs.jump3r)
     api(project(":core:model"))
     api(project(":core:recommend"))
     implementation(libs.androidx.core.ktx)

@@ -1,5 +1,6 @@
 package app.qsmusic.feature.settings
 
+import app.qsmusic.core.data.AppUpdates
 import app.qsmusic.core.model.UiText
 
 import androidx.compose.ui.unit.sp
@@ -105,6 +106,7 @@ import app.qsmusic.core.model.supportedFeatures
 import coil3.compose.AsyncImage
 import com.kyant.backdrop.Backdrop
 
+import kotlinx.coroutines.launch
 private val NeteaseRed = Color(0xFFE60026)
 private val KugouBlue = Color(0xFF0091FF)
 private val QqGreen = Color(0xFF31C27C)
@@ -279,6 +281,7 @@ fun MeScreen(
     onOpenDaily: () -> Unit,
     onOpenRecent: () -> Unit,
     onOpenStats: () -> Unit = {},
+    onOpenDownloads: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onOpenAbout: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
@@ -306,6 +309,8 @@ fun MeScreen(
                     SettingsDivider()
                 }
                 SettingsRow(UiText.RecentlyPlayed(), icon = R.drawable.ic_history, iconColor = SystemOrange, onClick = onOpenRecent)
+                SettingsDivider()
+                SettingsRow(UiText.Downloads(), icon = R.drawable.ic_download, iconColor = SystemGreen, onClick = onOpenDownloads)
                 SettingsDivider()
                 SettingsRow(
                     UiText.ListeningStats(),
@@ -353,7 +358,7 @@ private fun ProfileCard(profile: NeteaseProfile?, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SettingsPage(
+internal fun SettingsPage(
     title: String,
     contentPadding: PaddingValues,
     onBack: () -> Unit,
@@ -383,6 +388,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenAppearance: () -> Unit,
     onOpenPlayback: () -> Unit,
+    onOpenOffline: () -> Unit = {},
     onOpenPriority: () -> Unit = {},
     onOpenHidden: () -> Unit = {},
     onOpenAccount: () -> Unit,
@@ -436,11 +442,12 @@ fun SettingsScreen(
                 UiText.Appearance(),
                 icon = R.drawable.ic_palette,
                 iconColor = SystemPurple,
-                value = "${settings.themeMode.label} · ${settings.libraryLayout.label}",
                 onClick = onOpenAppearance,
             )
             SettingsDivider()
             SettingsRow(UiText.PlaybackAndLyrics(), icon = R.drawable.ic_lyrics, iconColor = SystemPink, onClick = onOpenPlayback)
+            SettingsDivider()
+            SettingsRow(UiText.CacheAndDownloads(), icon = R.drawable.ic_download, iconColor = SystemGreen, value = if (settings.cacheEnabled) UiText.On() else null, onClick = onOpenOffline)
             SettingsDivider()
             SettingsRow(UiText.ServicePriority(), icon = R.drawable.ic_reorder, iconColor = SystemGray, value = settings.playbackPriority.firstOrNull { settings.isPlatformEnabled(it) }?.label, onClick = onOpenPriority)
             SettingsDivider()
@@ -633,6 +640,7 @@ private data class OpenSourceCredit(val name: String, val license: String, val u
 
 private val OpenSourceCredits = listOf(
     OpenSourceCredit("AndroidLiquidGlass (Backdrop)", "Apache-2.0", "https://github.com/Kyant0/AndroidLiquidGlass"),
+    OpenSourceCredit("jump3r", "LGPL-2.1+", "https://git.iem.at/sciss/jump3r"),
     OpenSourceCredit("Glasmio", "Apache-2.0", "https://github.com/NEORUAA/Glasmio"),
     OpenSourceCredit("Jetpack Compose & AndroidX", "Apache-2.0", "https://developer.android.com/jetpack/compose"),
     OpenSourceCredit("AndroidX Media3 (ExoPlayer)", "Apache-2.0", "https://github.com/androidx/media"),
@@ -654,7 +662,39 @@ fun AboutScreen(
     onOpenDisclaimer: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val version = versionName()
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var availableRelease by remember { mutableStateOf<AppUpdates.Release?>(null) }
+    fun notifyUser(message: String) {
+        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+    }
+    fun openLink(url: String) {
+        try {
+            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+        } catch (_: android.content.ActivityNotFoundException) {
+            notifyUser(UiText.LinkFailed())
+        }
+    }
+    availableRelease?.let { release ->
+        AlertDialog(
+            onDismissRequest = { availableRelease = null },
+            title = { Text(UiText.NewVersion(release.tag)) },
+            text = {
+                Text(release.notes.take(2000).ifBlank { release.tag },
+                    modifier = Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()))
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    availableRelease = null
+                    openLink(release.link)
+                }) { Text(UiText.ViewDownload()) }
+            },
+            dismissButton = {
+                TextButton(onClick = { availableRelease = null }) { Text(UiText.Cancel()) }
+            },
+        )
+    }
     val appIcon = remember {
         runCatching { context.packageManager.getApplicationIcon(context.packageName).toBitmap(256, 256).asImageBitmap() }.getOrNull()
     }
@@ -673,6 +713,31 @@ fun AboutScreen(
             }
         }
         SettingsGroup {
+            SettingsRow("GitHub", value = "Qiersee/QsMusic", icon = R.drawable.ic_share, iconColor = SystemGray,
+                onClick = { openLink(AppUpdates.PROJECT) })
+            SettingsDivider()
+            SettingsRow(
+                if (checkingUpdate) UiText.CheckingUpdates() else UiText.CheckUpdates(),
+                icon = R.drawable.ic_download,
+                iconColor = SystemGray,
+                onClick = {
+                    if (checkingUpdate) return@SettingsRow
+                    checkingUpdate = true
+                    scope.launch {
+                        try {
+                            availableRelease = AppUpdates.check(version)
+                            if (availableRelease == null) notifyUser(UiText.UpToDate())
+                        } catch (cancel: kotlinx.coroutines.CancellationException) {
+                            throw cancel
+                        } catch (_: Exception) {
+                            notifyUser(UiText.UpdateFailed())
+                        } finally {
+                            checkingUpdate = false
+                        }
+                    }
+                },
+            )
+            SettingsDivider()
             SettingsRow(UiText.Disclaimer(), icon = R.drawable.ic_info, iconColor = SystemGray, onClick = onOpenDisclaimer)
         }
         var document by rememberSaveable { mutableStateOf<String?>(null) }

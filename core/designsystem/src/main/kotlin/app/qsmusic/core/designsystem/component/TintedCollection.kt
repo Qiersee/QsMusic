@@ -271,7 +271,13 @@ fun TintedFooter(palette: TintPalette, lines: List<String>, modifier: Modifier =
 }
 
 @Composable
-fun TintedSectionTitle(palette: TintPalette, text: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+fun TintedSectionTitle(
+    palette: TintPalette,
+    text: String,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
     Row(
         modifier
             .fillMaxWidth()
@@ -281,9 +287,13 @@ fun TintedSectionTitle(palette: TintPalette, text: String, modifier: Modifier = 
     ) {
         Text(text, color = palette.label, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, fontSize = 21.sp))
         if (onClick != null) Icon(painterResource(R.drawable.ic_chevron_right), null, tint = palette.secondary, modifier = Modifier.size(22.dp))
+        if (trailing != null) {
+            Spacer(Modifier.weight(1f))
+            trailing()
     }
 }
 
+}
 @Composable
 fun TintedAlbumCard(palette: TintPalette, coverUrl: String?, title: String, caption: String, onClick: () -> Unit, width: Dp = 160.dp) {
     Column(Modifier.width(width).clickable(interactionSource = null, indication = null, onClick = onClick)) {

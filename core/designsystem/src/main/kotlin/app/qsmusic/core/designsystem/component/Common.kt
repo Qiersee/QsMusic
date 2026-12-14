@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -135,6 +136,7 @@ fun TrackRow(
     sources: List<Source> = listOf(track.source),
     isCurrent: Boolean = false,
     onDark: Boolean = false,
+    menu: (() -> List<MorphMenuItem>)? = null,
 ) {
     val shadow = if (onDark) Shadow(Color.Black.copy(alpha = 0.35f), Offset(0f, 1.5f), 4f) else null
     val titleColor = when {
@@ -172,6 +174,7 @@ fun TrackRow(
                     )
                 }
             }
+            if (menu != null) PlainMenuButton(subColor, menu, Modifier.padding(start = 4.dp).offset(x = 8.dp))
         }
         HorizontalDivider(
             modifier = Modifier.padding(start = 80.dp),

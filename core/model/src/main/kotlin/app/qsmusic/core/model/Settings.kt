@@ -102,6 +102,12 @@ data class AppSettings(
     val hiddenPlaylists: List<HiddenPlaylist> = emptyList(),
 
     val pinnedSources: Set<Source> = emptySet(),
+    val cacheEnabled: Boolean = false,
+    val cacheLimit: CacheLimit = CacheLimit.Gb2,
+    val cacheQuality: AudioQuality? = null,
+    val downloadFormat: DownloadFormat = DownloadFormat.Mp3,
+    val downloadQuality: AudioQuality = AudioQuality.Lossless,
+    val downloadDir: String? = null,
 ) {
     fun enabledFeatures(source: Source): Set<PlatformFeature> =
         platformFeatures[source] ?: source.supportedFeatures().toSet()

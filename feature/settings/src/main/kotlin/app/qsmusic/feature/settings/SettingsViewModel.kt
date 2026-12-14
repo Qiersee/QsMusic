@@ -47,6 +47,8 @@ class SettingsViewModel @Inject constructor(
     private val youtube: app.qsmusic.core.data.youtube.YouTubeMusicApi,
     private val youtubeEngine: app.qsmusic.core.data.youtube.YouTubeEngine,
     private val statsRepo: ListeningStatsRepository,
+    private val offlineCache: app.qsmusic.core.data.offline.OfflineCache,
+    private val offlineDownloads: app.qsmusic.core.data.offline.OfflineDownloads,
 ) : ViewModel() {
     val spotifyProfile: StateFlow<SpotifyProfile?> = spotify.profile
     val spotifyLoggedIn: StateFlow<Boolean> = spotify.loggedIn
@@ -120,6 +122,21 @@ class SettingsViewModel @Inject constructor(
     fun setLyricAlignment(value: LyricAlignment) = viewModelScope.launch { settingsRepository.setLyricAlignment(value) }
     fun setInlineLyric(value: Boolean) = viewModelScope.launch { settingsRepository.setInlineLyric(value) }
     fun setAnimatedArtwork(value: Boolean) = viewModelScope.launch { settingsRepository.setAnimatedArtwork(value) }
+    val cacheUsage: StateFlow<Long> = offlineCache.usage
+    val downloads: StateFlow<List<app.qsmusic.core.model.DownloadItem>> = offlineDownloads.items
+    fun refreshCacheUsage() = offlineCache.refresh()
+    fun clearCache() = offlineCache.clear()
+    fun setCacheEnabled(value: Boolean) = viewModelScope.launch { settingsRepository.setCacheEnabled(value) }
+    fun setCacheLimit(value: app.qsmusic.core.model.CacheLimit) = viewModelScope.launch { settingsRepository.setCacheLimit(value) }
+    fun setCacheQuality(value: AudioQuality?) = viewModelScope.launch { settingsRepository.setCacheQuality(value) }
+    fun setDownloadFormat(value: app.qsmusic.core.model.DownloadFormat) = viewModelScope.launch { settingsRepository.setDownloadFormat(value) }
+    fun setDownloadQuality(value: AudioQuality) = viewModelScope.launch { settingsRepository.setDownloadQuality(value) }
+    fun setDownloadDir(value: String?) = viewModelScope.launch { settingsRepository.setDownloadDir(value) }
+    fun retryDownload(id: String) = offlineDownloads.retry(id)
+    fun cancelDownload(id: String) = offlineDownloads.cancel(id)
+    fun removeDownload(id: String, deleteFile: Boolean) = offlineDownloads.remove(id, deleteFile)
+    fun clearFinishedDownloads() = offlineDownloads.clearFinished()
+    fun openDownload(item: app.qsmusic.core.model.DownloadItem) = offlineDownloads.openIntent(item)
     fun setRecommendationOrder(list: List<Source>) = viewModelScope.launch { settingsRepository.setRecommendationOrder(list) }
     fun toggleRecommendation(src: Source) = viewModelScope.launch { settingsRepository.toggleRecommendation(src) }
     fun setSearchPriority(list: List<Source>) = viewModelScope.launch { settingsRepository.setSearchPriority(list) }

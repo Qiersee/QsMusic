@@ -55,18 +55,19 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable as navComposable
-import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.qsmusic.core.designsystem.R
 import app.qsmusic.core.designsystem.component.ContextMenuHost
 import app.qsmusic.core.designsystem.component.MorphMenuHost
+import app.qsmusic.core.designsystem.component.SheetHost
 import app.qsmusic.core.designsystem.component.qsBackdropSource
 import app.qsmusic.core.designsystem.component.LocalSharedTransition
 import app.qsmusic.core.designsystem.component.LocalNavAnimatedScope
@@ -144,6 +145,8 @@ private object Routes {
     const val SETTINGS = "settings"
     const val SETTINGS_APPEARANCE = "settings/appearance"
     const val SETTINGS_PLAYBACK = "settings/playback"
+    const val SETTINGS_OFFLINE = "settings/offline"
+    const val DOWNLOADS = "downloads"
     const val SETTINGS_PRIORITY = "settings/priority"
     const val SETTINGS_HIDDEN = "settings/hidden"
     const val SETTINGS_ACCOUNT = "settings/netease"
@@ -238,7 +241,14 @@ fun QsMusicApp() {
             } ?: TopLevel.Home
     }
 
-    val appSettings by hiltViewModel<AppViewModel>().settings.collectAsState()
+    val appVm = hiltViewModel<AppViewModel>()
+    val appSettings by appVm.settings.collectAsState()
+    val appMessage by appVm.message.collectAsState()
+    val appContext = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(appMessage) {
+        appMessage?.let { android.widget.Toast.makeText(appContext, it, android.widget.Toast.LENGTH_SHORT).show(); appVm.consumeMessage() }
+    }
+
     val scrollToTopEvents = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     val selectTab: (TopLevel) -> Unit = { tab ->
         val onRoot = entry?.destination?.route == tab.route
@@ -284,7 +294,8 @@ fun QsMusicApp() {
     val back: () -> Unit = { nav.popBackStack() }
 
     run {
-    MorphMenuHost { ContextMenuHost {
+    CompositionLocalProvider(app.qsmusic.core.designsystem.component.LocalTrackActions provides appVm) {
+    MorphMenuHost { SheetHost { ContextMenuHost {
         NowPlayingHost(
             nowPlaying,
             onOpenArtist = { nav.navigate(Routes.artist(it.id)) },
@@ -361,6 +372,7 @@ fun QsMusicApp() {
                                 onOpenDaily = { nav.navigate(Routes.tracks(HomeList.SmartDaily)) },
                                 onOpenRecent = { nav.navigate(Routes.tracks(HomeList.Recent)) },
                                 onOpenStats = { nav.navigate(Routes.STATS) },
+                                onOpenDownloads = { nav.navigate(Routes.DOWNLOADS) },
                                 onOpenSettings = { nav.navigate(Routes.SETTINGS) },
                                 onOpenAbout = { nav.navigate(Routes.ABOUT) },
                             )
@@ -429,6 +441,7 @@ fun QsMusicApp() {
                                 onBack = back,
                                 onOpenAppearance = { nav.navigate(Routes.SETTINGS_APPEARANCE) },
                                 onOpenPlayback = { nav.navigate(Routes.SETTINGS_PLAYBACK) },
+                                onOpenOffline = { nav.navigate(Routes.SETTINGS_OFFLINE) },
                                 onOpenPriority = { nav.navigate(Routes.SETTINGS_PRIORITY) },
                                 onOpenHidden = { nav.navigate(Routes.SETTINGS_HIDDEN) },
                                 onOpenAccount = { nav.navigate(Routes.SETTINGS_ACCOUNT) },
@@ -448,6 +461,8 @@ fun QsMusicApp() {
                         }
                         composable(Routes.SETTINGS_APPEARANCE) { AppearanceSettingsScreen(contentPadding, onBack = back) }
                         composable(Routes.SETTINGS_PLAYBACK) { PlaybackSettingsScreen(contentPadding, onBack = back) }
+                        composable(Routes.SETTINGS_OFFLINE) { app.qsmusic.feature.settings.OfflineSettingsScreen(contentPadding, onBack = back, onOpenDownloads = { nav.navigate(Routes.DOWNLOADS) }) }
+                        composable(Routes.DOWNLOADS) { app.qsmusic.feature.settings.DownloadsScreen(contentPadding, onBack = back) }
                         composable(Routes.SETTINGS_PRIORITY) { app.qsmusic.feature.settings.PrioritySettingsScreen(contentPadding, onBack = back) }
                         composable(Routes.SETTINGS_HIDDEN) { app.qsmusic.feature.settings.HiddenPlaylistsScreen(contentPadding, onBack = back) }
                         composable(Routes.SETTINGS_ACCOUNT) {
@@ -584,10 +599,11 @@ fun QsMusicApp() {
                 }
             }
         }
-    } }
+    } } }
     }
 }
 
+}
 private val CompactButton = 52.dp
 private val TabsHeight = NavigationBarSurfaceHeight
 private val ChromeGap = 8.dp
@@ -633,6 +649,10 @@ private fun GlasmioChrome(
         val w = maxWidth
         val rowCenter = h - TabsHeight / 2
         fun px(d: androidx.compose.ui.unit.Dp) = with(density) { d.roundToPx() }
+        val t = minimize.value.coerceIn(0f, 1f)
+        val glassLeftAlpha = ((t - 0.55f) / 0.45f).coerceIn(0f, 1f)
+        val navBarAlpha = (1f - glassLeftAlpha).coerceIn(0f, 1f)
+        if (navBarAlpha > 0.01f) {
         ProvideGlasmio(backdrop) {
             GlasmioIconProvider(resolver = resolver) {
                 GlasmioNavigationBar(
@@ -643,11 +663,24 @@ private fun GlasmioChrome(
                     onExpand = onExpand,
                     compactProgress = minimize,
                     compactSize = CompactButton,
-                    modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth(),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .graphicsLayer { alpha = navBarAlpha },
                 )
             }
         }
-        val t = minimize.value.coerceIn(0f, 1f)
+        }
+        if (glassLeftAlpha > 0.01f) {
+            GlassIconButton(
+                backdrop, selected.tab.icon, selected.tab.label, onExpand,
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .offset { IntOffset(0, -px((TabsHeight - CompactButton) / 2)) }
+                    .graphicsLayer { alpha = glassLeftAlpha },
+                size = CompactButton,
+            )
+        }
         if (t > 0.02f) {
             val s = 0.6f + 0.4f * t
             GlassIconButton(

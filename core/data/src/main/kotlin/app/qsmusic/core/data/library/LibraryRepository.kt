@@ -492,6 +492,20 @@ class LibraryRepository @Inject constructor(
         _libraryVersion.value++
     }
 
+    fun inLibrary(id: String): Boolean = mergedPlaylists()?.any { it.id == id } == true
+    fun canAddToLibrary(playlist: Playlist): Boolean = when (playlist.source) {
+        Source.Netease -> account.profile.value != null && playlist.creatorId != account.profile.value?.userId
+        Source.Spotify -> spotifyAuth.loggedIn.value
+        else -> false
+    } && !inLibrary(playlist.id) && !playlist.id.startsWith("local:")
+    suspend fun addPlaylistToLibrary(playlist: Playlist) {
+        when (playlist.source) {
+            Source.Netease -> netease.subscribePlaylist(playlist.id)
+            Source.Spotify -> spotify.followPlaylist(playlist.id)
+            else -> return
+        }
+        allPlaylists(account.profile.value?.userId, refresh = true)
+    }
     suspend fun removePlaylist(playlist: Playlist) {
         when (playlist.source) {
             Source.Spotify -> {

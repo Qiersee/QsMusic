@@ -1,4 +1,4 @@
-// Modified by QsMusic: keepOpen / trailing items, no empty icon column, fixed submenu title weight. See build.gradle.kts.
+// Modified by QsMusic: keepOpen / trailing items, no empty icon column, fixed submenu title weight. Adjusted menu width, text size and trailing content. See build.gradle.kts.
 package io.github.neoruaa.glasmio.ui
 
 import io.github.neoruaa.glasmio.core.*
@@ -64,6 +64,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 import kotlinx.coroutines.flow.first
 import kotlin.math.PI
@@ -171,6 +172,7 @@ fun GlasmioCascadingMenu(
     viewportBounds: Rect? = null,
     itemHeight: Dp = 44.dp,
     separatorHeight: Dp = 12.dp,
+    minWidth: Dp = 0.dp,
 ) {
     var open by remember { mutableStateOf(true) }
     var submenu by remember { mutableStateOf<OpenSubmenu?>(null) }
@@ -245,9 +247,9 @@ fun GlasmioCascadingMenu(
     val extraCheckWidth = if (columns.checks && columns.icons) 26.dp else 0.dp
     val menuWidth = if (headerActions.isEmpty()) {
         val longestRowWidth = items.maxOfOrNull {
-            textMeasurer.measure(it.title, style = IosTypography.body, maxLines = if ('\n' in it.title) 2 else 1).size.width
+            textMeasurer.measure(it.title, style = IosTypography.body.copy(fontSize = 15.sp), maxLines = if ('\n' in it.title) 2 else 1).size.width
         } ?: 0
-        maxOf(if (headerContent != null) 250.dp else 238.dp, with(density) { longestRowWidth.toDp() } + 104.dp + extraCheckWidth)
+        maxOf(maxOf(if (headerContent != null) 224.dp else 216.dp, minWidth), with(density) { longestRowWidth.toDp() } + 96.dp + extraCheckWidth)
             .coerceAtMost((windowWidth - 24.dp).coerceAtLeast(1.dp))
     } else {
         val longestActionWidth = headerActions.maxOf { action ->
@@ -428,7 +430,7 @@ fun GlasmioCascadingMenu(
                                 checked = selected.checked,
                                 iconTint = if (selected.destructive) colors.destructive else if (useAccentIcons) colors.accent else colors.content,
                                 destructive = selected.destructive,
-                                // QsMusic: fixed weight; animating 400→600 snaps between font weights and relayouts text every frame.
+
                                 backdrop = childBackdrop,
                                 enabled = selected.enabled,
                                 trailing = {
@@ -526,7 +528,15 @@ fun GlasmioCascadingMenu(
                             alpha = if (selectedIndex == index) 1f - appearance.coerceIn(0f, 1f) else parentContentAlpha()
                         }.then(if (selectedIndex != null) Modifier.semantics { hideFromAccessibility() } else Modifier),
                         trailing = if (item.children.isEmpty()) item.trailing else {
-                            { MenuChevron(0f, collapsedDescription) }
+                            {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    item.trailing?.let {
+                                        it()
+                                        Spacer(Modifier.size(6.dp))
+                                    }
+                                    MenuChevron(0f, collapsedDescription)
+                                }
+                            }
                         },
                         onClick = {
                             if (item.children.isEmpty()) { if (item.keepOpen) item.onClick() else close(item.onClick) }

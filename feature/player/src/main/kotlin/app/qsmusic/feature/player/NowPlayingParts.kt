@@ -25,8 +25,10 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -199,15 +201,35 @@ internal fun TransportButton(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun ToggleGlyph(icon: Int, label: String, selected: Boolean, inner: Modifier = Modifier, dimmed: Boolean = false, onClick: () -> Unit) {
+internal fun ToggleGlyph(
+    icon: Int,
+    label: String,
+    selected: Boolean,
+    inner: Modifier = Modifier,
+    dimmed: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     val bg by animateFloatAsState(if (selected) 1f else 0f, spring(stiffness = 500f), label = "glyph")
 
     val dim by animateFloatAsState(if (dimmed) 0.34f else 1f, tween(280), label = "glyphDim")
+    val haptic = LocalHapticFeedback.current
     Box(
         Modifier
             .size(44.dp)
-            .clickable(interactionSource = null, indication = null, onClick = onClick)
+            .combinedClickable(
+                interactionSource = null,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick?.let { action ->
+                    {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        action()
+                    }
+                },
+            )
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {

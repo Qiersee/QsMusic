@@ -276,6 +276,7 @@ data class PlaylistUiState(
     val tracks: List<Track>? = null,
     val error: String? = null,
     val currentKey: String? = null,
+    val message: String? = null,
 )
 
 @HiltViewModel
@@ -345,6 +346,43 @@ class PlaylistViewModel @Inject constructor(
         player.playTracks(tracks.shuffled(), 0, ctx())
     }
 
+    fun playNext(track: Track) { player.playNext(track); content.update { it.copy(message = UiText.PlayingNext()) } }
+    fun enqueue(track: Track) { player.enqueue(listOf(track)); content.update { it.copy(message = UiText.AddedToQueue()) } }
+    fun messageShown() = content.update { it.copy(message = null) }
+    fun canAddToLibrary(): Boolean = content.value.playlist?.let(library::canAddToLibrary) == true
+    fun canRemoveTrack(): Boolean = content.value.playlist?.let {
+        !it.subscribed && !it.isLiked && it.source in setOf(Source.Netease, Source.Spotify)
+    } == true
+    fun removeTrack(track: Track) {
+        val p = content.value.playlist ?: return
+        viewModelScope.launch {
+            runCatching { library.removeFromPlaylist(p.id, track) }
+                .onSuccess {
+                    content.update { c -> c.copy(tracks = c.tracks?.filterNot { it.key == track.key }, message = UiText.RemovedFromList()) }
+                }
+                .onFailure { e -> content.update { it.copy(message = e.message ?: UiText.ActionFailed()) } }
+        }
+    }
+    fun canRemovePlaylist(): Boolean {
+        val p = content.value.playlist ?: return false
+        return !p.isLiked && !p.id.startsWith("local:") && !canAddToLibrary()
+    }
+    fun removePlaylist(onRemoved: () -> Unit) {
+        val p = content.value.playlist ?: return
+        viewModelScope.launch {
+            runCatching { library.removePlaylist(p) }
+                .onSuccess { onRemoved() }
+                .onFailure { e -> content.update { it.copy(message = e.message ?: UiText.ActionFailed()) } }
+        }
+    }
+    fun addToLibrary() {
+        val p = content.value.playlist ?: return
+        viewModelScope.launch {
+            runCatching { library.addPlaylistToLibrary(p) }
+                .onSuccess { content.update { it.copy(message = UiText.AddedToLibrary()) } }
+                .onFailure { e -> content.update { it.copy(message = e.message ?: UiText.ActionFailed()) } }
+        }
+    }
     private fun ctx() = content.value.playlist.let { p ->
         PlayContext(p?.name ?: UiText.Playlist(), if (p?.isLiked == true) PlayContextKind.Liked else PlayContextKind.Playlist, playlistId)
     }

@@ -45,6 +45,7 @@ class PlaybackService : MediaSessionService() {
     @Inject lateinit var youtubeStreams: app.qsmusic.core.data.youtube.YouTubeStreams
     @Inject lateinit var settings: app.qsmusic.core.data.settings.SettingsRepository
 
+    @Inject lateinit var offline: app.qsmusic.core.data.offline.OfflineCache
     private var externalSync: ExternalSync? = null
 
     private var session: MediaSession? = null
@@ -63,11 +64,13 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         val http = OkHttpDataSource.Factory(OkHttpClient())
             .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36")
-        val dataSource = ResolvingDataSource.Factory(
+        val resolving = ResolvingDataSource.Factory(
             DefaultDataSource.Factory(this, http),
             StreamResolver(netease, kugou, qq, settings),
         )
 
+        offline.attach(resolving)
+        val dataSource = offline.Factory(resolving)
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
