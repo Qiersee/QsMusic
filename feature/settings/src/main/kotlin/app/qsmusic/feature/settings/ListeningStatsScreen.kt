@@ -34,7 +34,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,9 +53,14 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.qsmusic.core.data.lastfm.LastFmClient
+import app.qsmusic.core.data.lastfm.LastFmSession
+import app.qsmusic.core.designsystem.R
 import app.qsmusic.core.designsystem.component.Artwork
 import app.qsmusic.core.designsystem.component.EmptyState
+import app.qsmusic.core.designsystem.component.GlassMenuButton
 import app.qsmusic.core.designsystem.component.GlassPage
+import app.qsmusic.core.designsystem.component.MorphMenuItem
 import app.qsmusic.core.designsystem.component.OnScrollToTop
 import app.qsmusic.core.designsystem.component.PlatformLogo
 import app.qsmusic.core.designsystem.theme.Qs
@@ -76,12 +85,24 @@ import kotlin.math.roundToInt
 @HiltViewModel
 class ListeningStatsViewModel @Inject constructor(
     private val repo: ListeningStatsRepository,
+    private val lastFm: LastFmClient,
 ) : ViewModel() {
     private val _range = MutableStateFlow(StatsRange.All)
     val range: StateFlow<StatsRange> = _range.asStateFlow()
 
     private val _stats = MutableStateFlow<ListeningStats?>(null)
     val stats: StateFlow<ListeningStats?> = _stats.asStateFlow()
+
+    val lastFmSession: StateFlow<LastFmSession> = lastFm.session
+
+    private val _lastFmPending = MutableStateFlow(0)
+    val lastFmPending: StateFlow<Int> = _lastFmPending.asStateFlow()
+
+    private val _lastFmBusy = MutableStateFlow(false)
+    val lastFmBusy: StateFlow<Boolean> = _lastFmBusy.asStateFlow()
+
+    private val _lastFmStatus = MutableStateFlow<Pair<String, Boolean>?>(null)
+    val lastFmStatus: StateFlow<Pair<String, Boolean>?> = _lastFmStatus.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -92,6 +113,68 @@ class ListeningStatsViewModel @Inject constructor(
     }
 
     fun setRange(r: StatsRange) { _range.value = r }
+
+    fun refreshLastFmPending() {
+        viewModelScope.launch {
+            _lastFmPending.value = runCatching { lastFm.pendingCount() }.getOrDefault(0)
+        }
+    }
+
+    fun clearLastFmStatus() { _lastFmStatus.value = null }
+
+    fun loginAndUploadLastFm(apiKey: String, apiSecret: String, username: String, password: String) {
+        if (_lastFmBusy.value) return
+        viewModelScope.launch {
+            _lastFmBusy.value = true
+            _lastFmStatus.value = null
+            val auth = lastFm.authenticate(apiKey, apiSecret, username, password)
+            if (auth.isFailure) {
+                _lastFmStatus.value = (auth.exceptionOrNull()?.message ?: "登录失败") to true
+                _lastFmBusy.value = false
+                return@launch
+            }
+            val upload = lastFm.uploadPendingScrobbles(reuploadAllRecent = false)
+            _lastFmStatus.value = upload.fold(
+                onSuccess = { res ->
+                    when {
+                        res.total == 0 -> "已登录 ${auth.getOrNull()}，近 14 天暂无待上传记录" to false
+                        res.ignored > 0 -> "已上传 ${res.uploaded} 条记录（忽略 ${res.ignored} 条）" to false
+                        else -> "已成功上传 ${res.uploaded} 条记录到 Last.fm" to false
+                    }
+                },
+                onFailure = { e -> (e.message ?: "上传失败") to true },
+            )
+            _lastFmPending.value = runCatching { lastFm.pendingCount() }.getOrDefault(0)
+            _lastFmBusy.value = false
+        }
+    }
+
+    fun uploadToLastFm(reuploadAllRecent: Boolean) {
+        if (_lastFmBusy.value) return
+        viewModelScope.launch {
+            _lastFmBusy.value = true
+            _lastFmStatus.value = null
+            val upload = lastFm.uploadPendingScrobbles(reuploadAllRecent = reuploadAllRecent)
+            _lastFmStatus.value = upload.fold(
+                onSuccess = { res ->
+                    when {
+                        res.total == 0 -> "近 14 天没有待上传的新记录" to false
+                        res.ignored > 0 -> "已上传 ${res.uploaded} 条记录（忽略 ${res.ignored} 条）" to false
+                        else -> "已成功上传 ${res.uploaded} 条记录到 Last.fm" to false
+                    }
+                },
+                onFailure = { e -> (e.message ?: "上传失败") to true },
+            )
+            _lastFmPending.value = runCatching { lastFm.pendingCount() }.getOrDefault(0)
+            _lastFmBusy.value = false
+        }
+    }
+
+    fun disconnectLastFm() {
+        lastFm.disconnect()
+        _lastFmStatus.value = null
+        refreshLastFmPending()
+    }
 }
 
 @Composable
@@ -102,10 +185,42 @@ fun ListeningStatsScreen(
 ) {
     val range by viewModel.range.collectAsStateWithLifecycle()
     val stats by viewModel.stats.collectAsStateWithLifecycle()
+    val lastFmSession by viewModel.lastFmSession.collectAsStateWithLifecycle()
+    val lastFmPending by viewModel.lastFmPending.collectAsStateWithLifecycle()
+    val lastFmBusy by viewModel.lastFmBusy.collectAsStateWithLifecycle()
+    val lastFmStatus by viewModel.lastFmStatus.collectAsStateWithLifecycle()
+    var showLastFmSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showLastFmSheet) {
+        if (showLastFmSheet) {
+            viewModel.clearLastFmStatus()
+            viewModel.refreshLastFmPending()
+        }
+    }
+
     val scrollState = rememberScrollState()
     OnScrollToTop { scrollState.animateScrollTo(0) }
 
-    GlassPage(onBack, contentPadding, title = UiText.ListeningStats(), background = Qs.colors.groupedBackground) { padding ->
+    GlassPage(
+        onBack,
+        contentPadding,
+        title = UiText.ListeningStats(),
+        background = Qs.colors.groupedBackground,
+        actions = { backdrop ->
+            GlassMenuButton(
+                backdrop,
+                R.drawable.ic_more,
+                UiText.More(),
+                items = {
+                    listOf(
+                        MorphMenuItem("上传到 Last.fm", R.drawable.ic_arrow_up) {
+                            showLastFmSheet = true
+                        },
+                    )
+                },
+            )
+        },
+    ) { padding ->
         Column(
             Modifier
                 .fillMaxSize()
@@ -140,6 +255,20 @@ fun ListeningStatsScreen(
             }
             Spacer(Modifier.height(12.dp))
         }
+    }
+
+    if (showLastFmSheet) {
+        LastFmUploadSheet(
+            session = lastFmSession,
+            pendingCount = lastFmPending,
+            busy = lastFmBusy,
+            statusText = lastFmStatus?.first,
+            isError = lastFmStatus?.second == true,
+            onDismiss = { showLastFmSheet = false },
+            onLoginAndUpload = viewModel::loginAndUploadLastFm,
+            onUpload = viewModel::uploadToLastFm,
+            onDisconnect = viewModel::disconnectLastFm,
+        )
     }
 }
 
@@ -255,7 +384,6 @@ private fun KpiCell(label: String, value: String, modifier: Modifier) {
 private fun PlatformBreakdownCard(platforms: List<PlatformStat>) {
     StatsSectionCard(title = UiText.TimeByService()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-
             Row(
                 Modifier
                     .fillMaxWidth()

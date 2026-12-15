@@ -238,6 +238,9 @@ fun QsGlasmioSheet(
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     val sheetBackdrop = rememberGlasmioLayerBackdrop()
+    val sheetBg = if (Qs.colors.isDark) androidx.compose.ui.graphics.Color(0xFF1C1C1E) else androidx.compose.ui.graphics.Color.White
+    val closeBtnBg = if (Qs.colors.isDark) androidx.compose.ui.graphics.Color(0xFF2C2C2E) else androidx.compose.ui.graphics.Color(0xFFF2F2F7)
+
     QsGlasmioTheme {
         GlasmioBackdropProvider(sheetBackdrop) {
             io.github.neoruaa.glasmio.ui.GlasmioBottomSheet(
@@ -246,49 +249,60 @@ fun QsGlasmioSheet(
                 skipPartiallyExpanded = true,
                 fitContent = true,
                 title = title,
+                topBar = {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 16.dp, top = 6.dp, bottom = 10.dp),
+                    ) {
+                        androidx.compose.material3.Text(
+                            text = title,
+                            style = androidx.compose.material3.MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                            ),
+                            color = Qs.colors.label,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(horizontal = 44.dp),
+                        )
+                        Box(
+                            Modifier
+                                .align(Alignment.CenterEnd)
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(closeBtnBg)
+                                .clickable(onClick = onDismissRequest),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            androidx.compose.material3.Icon(
+                                androidx.compose.ui.res.painterResource(app.qsmusic.core.designsystem.R.drawable.ic_close),
+                                contentDescription = app.qsmusic.core.model.UiText.Cancel(),
+                                tint = Qs.colors.label,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                    }
+                },
                 contentBackground = {
                     Box(
                         Modifier
                             .matchParentSize()
-                            .background(if (Qs.colors.isDark) androidx.compose.ui.graphics.Color(0xFF1C1C1E) else androidx.compose.ui.graphics.Color.White),
+                            .background(sheetBg),
                     )
                 },
             ) {
-                Box(
+                val sheetPadding = io.github.neoruaa.glasmio.ui.LocalGlasmioSheetContentPadding.current
+                androidx.compose.foundation.layout.Column(
                     Modifier
                         .fillMaxWidth()
-                        .padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
-                ) {
-                    androidx.compose.material3.Text(
-                        text = title,
-                        style = androidx.compose.material3.MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        .padding(
+                            top = sheetPadding.calculateTopPadding(),
+                            bottom = sheetPadding.calculateBottomPadding(),
                         ),
-                        color = Qs.colors.label,
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .padding(horizontal = 44.dp),
-                    )
-                    Box(
-                        Modifier
-                            .align(Alignment.CenterEnd)
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(Qs.colors.fill)
-                            .clickable(onClick = onDismissRequest),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        androidx.compose.material3.Icon(
-                            androidx.compose.ui.res.painterResource(app.qsmusic.core.designsystem.R.drawable.ic_close),
-                            contentDescription = app.qsmusic.core.model.UiText.Cancel(),
-                            tint = Qs.colors.label,
-                            modifier = Modifier.size(15.dp),
-                        )
-                    }
-                }
-                content()
+                    content = content,
+                )
             }
         }
     }

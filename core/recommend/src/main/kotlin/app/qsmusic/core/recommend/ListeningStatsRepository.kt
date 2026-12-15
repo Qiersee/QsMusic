@@ -6,6 +6,7 @@ import app.qsmusic.core.model.Source
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -55,6 +56,29 @@ data class TrackStat(
     val playCount: Int,
 )
 
+data class DailyListenStat(
+    val date: LocalDate,
+    val dayOfWeek: Int,
+    val listenMs: Long,
+    val isToday: Boolean,
+    val isFuture: Boolean,
+)
+
+data class WeeklyListenSummary(
+    val days: List<DailyListenStat> = emptyList(),
+    val todayMs: Long = 0L,
+    val weekTotalMs: Long = 0L,
+)
+
+data class ScrobbleRecord(
+    val id: Long,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val durationSec: Int,
+    val playedAtMs: Long,
+)
+
 data class ListeningStats(
     val totalListenMs: Long = 0L,
     val totalPlays: Int = 0,
@@ -64,7 +88,6 @@ data class ListeningStats(
     val topArtists: List<ArtistStat> = emptyList(),
     val topAlbums: List<AlbumStat> = emptyList(),
     val topTracks: List<TrackStat> = emptyList(),
-
     val timeBuckets: List<Long> = listOf(0L, 0L, 0L, 0L),
 )
 
@@ -74,6 +97,72 @@ class ListeningStatsRepository @Inject constructor(
     engine: RecommendationEngine,
 ) {
     val version: StateFlow<Int> = engine.statsVersion
+
+    suspend fun currentWeek(): WeeklyListenSummary = withContext(Dispatchers.IO) {
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val monday = today.with(DayOfWeek.MONDAY)
+        val sinceMs = monday.atStartOfDay(zone).toInstant().toEpochMilli()
+
+        val totals = HashMap<LocalDate, Long>()
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            "SELECT played_at, listened_ms FROM listen_events WHERE played_at >= ?",
+            arrayOf(sinceMs.toString()),
+        ).use { c ->
+            while (c.moveToNext()) {
+                val date = Instant.ofEpochMilli(c.getLong(0)).atZone(zone).toLocalDate()
+                val ms = c.getLong(1)
+                if (ms > 0L) totals[date] = (totals[date] ?: 0L) + ms
+            }
+        }
+
+        val days = (0..6).map { offset ->
+            val d = monday.plusDays(offset.toLong())
+            DailyListenStat(
+                date = d,
+                dayOfWeek = d.dayOfWeek.value,
+                listenMs = totals[d] ?: 0L,
+                isToday = d == today,
+                isFuture = d.isAfter(today),
+            )
+        }
+        WeeklyListenSummary(
+            days = days,
+            todayMs = totals[today] ?: 0L,
+            weekTotalMs = days.sumOf { it.listenMs },
+        )
+    }
+
+    suspend fun scrobbleCandidates(afterPlayedAtMs: Long, minPlayedAtMs: Long): List<ScrobbleRecord> = withContext(Dispatchers.IO) {
+        val cutoff = maxOf(afterPlayedAtMs, minPlayedAtMs)
+        val result = ArrayList<ScrobbleRecord>()
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            """
+            SELECT id, title, artist_name, album_name, duration_ms, played_at
+            FROM listen_events
+            WHERE played_at > ?
+              AND title != ''
+              AND artist_name != ''
+              AND (listened_ms >= 30000 OR completed = 1)
+            ORDER BY played_at ASC
+            """.trimIndent(),
+            arrayOf(cutoff.toString()),
+        ).use { c ->
+            while (c.moveToNext()) {
+                result += ScrobbleRecord(
+                    id = c.getLong(0),
+                    title = c.getString(1).trim(),
+                    artist = c.getString(2).trim(),
+                    album = c.getString(3).orEmpty().trim(),
+                    durationSec = (c.getLong(4) / 1000L).toInt().coerceAtLeast(0),
+                    playedAtMs = c.getLong(5),
+                )
+            }
+        }
+        result
+    }
 
     suspend fun query(range: StatsRange): ListeningStats = withContext(Dispatchers.IO) {
         val zone = ZoneId.systemDefault()

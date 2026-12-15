@@ -286,9 +286,8 @@ fun MeScreen(
     onOpenAbout: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
-    val profile by viewModel.profile.collectAsStateWithLifecycle()
-    val liked by viewModel.liked.collectAsStateWithLifecycle()
     val totalListenMs by viewModel.totalListenMs.collectAsStateWithLifecycle()
+    val weeklyStats by viewModel.weeklyStats.collectAsStateWithLifecycle()
     val scrollState = rememberScrollState()
     OnScrollToTop { scrollState.animateScrollTo(0) }
 
@@ -299,26 +298,15 @@ fun MeScreen(
             .verticalScroll(scrollState)
             .padding(contentPadding),
     ) {
-        LargeTitle(UiText.Me())
+        LargeTitle(UiText.Me(), thin = true)
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(SettingsGroupGap)) {
-            Spacer(Modifier.height(0.dp))
-
+            WeeklyListenCard(
+                summary = weeklyStats,
+                totalListenMs = totalListenMs,
+                onOpenStats = onOpenStats,
+            )
             SettingsGroup {
-                if (profile != null) {
-                    SettingsRow(UiText.LikedSongs(), icon = R.drawable.ic_heart, iconColor = SystemPink, value = liked?.let { UiText.SongCount(it.trackCount) }, onClick = liked?.let { p -> { onOpenLiked(p) } })
-                    SettingsDivider()
-                }
-                SettingsRow(UiText.RecentlyPlayed(), icon = R.drawable.ic_history, iconColor = SystemOrange, onClick = onOpenRecent)
-                SettingsDivider()
                 SettingsRow(UiText.Downloads(), icon = R.drawable.ic_download, iconColor = SystemGreen, onClick = onOpenDownloads)
-                SettingsDivider()
-                SettingsRow(
-                    UiText.ListeningStats(),
-                    icon = R.drawable.ic_stats,
-                    iconColor = SystemPurple,
-                    value = formatShortListenTime(totalListenMs).takeIf { totalListenMs > 0L },
-                    onClick = onOpenStats,
-                )
             }
             SettingsGroup {
                 SettingsRow(UiText.Settings(), icon = R.drawable.ic_settings, iconColor = SystemGray, onClick = onOpenSettings)

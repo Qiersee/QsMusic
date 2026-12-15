@@ -82,19 +82,33 @@ private val COVER_BUCKETS = listOf(128, 256, 400, 640, 1000, 1500)
 
 @Composable
 fun SourceBadge(source: Source) {
-
     PlatformLogo(source, size = 13.dp, color = Qs.colors.secondaryLabel)
 }
 
 @Composable
-fun LargeTitle(text: String, modifier: Modifier = Modifier, trailing: @Composable (() -> Unit)? = null) {
+fun LargeTitle(
+    text: String,
+    modifier: Modifier = Modifier,
+    thin: Boolean = false,
+    trailing: @Composable (() -> Unit)? = null,
+) {
+    val style = if (thin) {
+        MaterialTheme.typography.displaySmall.copy(
+            fontSize = 35.sp,
+            lineHeight = 42.sp,
+            fontWeight = FontWeight.Light,
+            letterSpacing = (-0.4).sp,
+        )
+    } else {
+        MaterialTheme.typography.displaySmall
+    }
     Row(
         modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
+            .padding(start = 20.dp, end = 16.dp, top = if (thin) 14.dp else 12.dp, bottom = if (thin) 10.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, style = MaterialTheme.typography.displaySmall, color = Qs.colors.label, modifier = Modifier.weight(1f))
+        Text(text, style = style, color = Qs.colors.label, modifier = Modifier.weight(1f))
         trailing?.invoke()
     }
 }

@@ -208,7 +208,7 @@ enum class UiText(private val fallback: String) {
     GoodEvening("晚上好"),
     Settings("设置"),
     WelcomeToQsmusic("欢迎使用 QsMusic"),
-    ScanToSignInToNetease("扫码登录网易云"),
+    ScanToSignInToNetease("前往登录账号"),
     ServicePicks("平台推荐"),
     From("来自 @1"),
     NoListeningHistoryYet("还没有播放记录"),

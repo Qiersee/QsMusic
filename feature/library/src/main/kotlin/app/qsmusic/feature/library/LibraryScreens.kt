@@ -314,7 +314,7 @@ private fun LibraryContent(
                     TextButton(onSaveReorder) { Text(UiText.Done(), color = Qs.colors.accent, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)) }
                 }
             } else {
-                LargeTitle(UiText.Library(), Modifier.offset(x = if (grid) (-14).dp else 0.dp))
+                LargeTitle(UiText.Library(), Modifier.offset(x = if (grid) (-14).dp else 0.dp), thin = true)
             }
         }
         if (!state.anyLoggedIn) {

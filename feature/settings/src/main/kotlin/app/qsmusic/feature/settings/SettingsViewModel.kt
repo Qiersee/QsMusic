@@ -24,6 +24,7 @@ import app.qsmusic.core.model.NavStyle
 import app.qsmusic.core.model.TabReselect
 import app.qsmusic.core.recommend.ListeningStatsRepository
 import app.qsmusic.core.recommend.StatsRange
+import app.qsmusic.core.recommend.WeeklyListenSummary
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -99,6 +100,9 @@ class SettingsViewModel @Inject constructor(
     private val _totalListenMs = MutableStateFlow(0L)
     val totalListenMs: StateFlow<Long> = _totalListenMs
 
+    private val _weeklyStats = MutableStateFlow(WeeklyListenSummary())
+    val weeklyStats: StateFlow<WeeklyListenSummary> = _weeklyStats
+
     init {
         viewModelScope.launch {
             account.profile.collectLatest { p ->
@@ -109,6 +113,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             statsRepo.version.collectLatest {
                 _totalListenMs.value = runCatching { statsRepo.query(StatsRange.All).totalListenMs }.getOrDefault(0L)
+                _weeklyStats.value = runCatching { statsRepo.currentWeek() }.getOrDefault(WeeklyListenSummary())
             }
         }
     }

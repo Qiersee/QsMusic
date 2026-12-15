@@ -32,5 +32,5 @@ dependencies {
     implementation(libs.androidx.hilt.viewmodel.compose)
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
-
+    implementation(libs.media3.exoplayer.hls)
 }

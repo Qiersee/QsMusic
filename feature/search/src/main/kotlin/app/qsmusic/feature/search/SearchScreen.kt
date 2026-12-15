@@ -286,7 +286,7 @@ fun SearchScreen(contentPadding: PaddingValues, onOpenArtist: (ArtistProfile) ->
             modifier = Modifier.fillMaxSize().qsBackdropSource(pageBackdrop).background(Qs.colors.background),
             contentPadding = contentPadding,
         ) {
-            item { LargeTitle(UiText.Search(), Modifier.padding(end = 52.dp)) }
+            item { LargeTitle(UiText.Search(), Modifier.padding(end = 52.dp), thin = true) }
             item {
                 Row(
                     Modifier

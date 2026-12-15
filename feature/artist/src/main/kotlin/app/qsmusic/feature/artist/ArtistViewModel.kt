@@ -6,7 +6,9 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.qsmusic.core.data.artist.ArtistRepository
+import app.qsmusic.core.data.artwork.MotionArtworkRepository
 import app.qsmusic.core.data.player.PlayerController
+import app.qsmusic.core.data.settings.SettingsRepository
 import app.qsmusic.core.model.Album
 import app.qsmusic.core.model.ArtistProfile
 import app.qsmusic.core.model.ArtistSongOrder
@@ -112,6 +114,8 @@ data class ArtistOverviewState(
     val currentKey: String? = null,
     val followed: Boolean? = null,
     val message: String? = null,
+    val artistArt: MotionArtworkRepository.ArtistArt? = null,
+    val animatedArtwork: Boolean = true,
 ) {
     val latest: Album? get() = albums?.maxByOrNull { it.publishTime }?.takeIf { it.publishTime > 0 }
     val fullAlbums: List<Album> get() = albums.orEmpty().filterNot { it.isSingleOrEp }.sortedByDescending { it.publishTime }
@@ -128,18 +132,31 @@ class ArtistOverviewViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val artists: ArtistRepository,
     private val player: PlayerController,
+    private val motionArtwork: MotionArtworkRepository,
+    private val settings: SettingsRepository,
 ) : ViewModel() {
     private val artistId: String = checkNotNull(savedStateHandle[ArtistViewModel.ARTIST_ID_ARG])
     private val content = MutableStateFlow(ArtistOverviewState(profile = artists.cachedProfile(artistId)))
+    private var artLoadedFor: String? = null
 
-    val state: StateFlow<ArtistOverviewState> = combine(content, player.state.map { it.track?.key }.distinctUntilChanged()) { c, key -> c.copy(currentKey = key) }
+    val state: StateFlow<ArtistOverviewState> = combine(
+        content,
+        player.state.map { it.track?.key }.distinctUntilChanged(),
+        settings.settings.map { it.animatedArtwork }.distinctUntilChanged(),
+    ) { c, key, animated -> c.copy(currentKey = key, animatedArtwork = animated) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), content.value)
 
-    init { load() }
+    init {
+        content.value.profile?.name?.let(::loadArtistArt)
+        load()
+    }
 
     private fun load() {
         viewModelScope.launch {
-            runCatching { artists.profile(artistId) }.onSuccess { p -> content.update { it.copy(profile = p) } }
+            runCatching { artists.profile(artistId) }.onSuccess { p ->
+                content.update { it.copy(profile = p) }
+                loadArtistArt(p.name)
+            }
         }
         viewModelScope.launch {
             runCatching { artists.songs(artistId, ArtistSongOrder.Hot, 0) }
@@ -153,6 +170,17 @@ class ArtistOverviewViewModel @Inject constructor(
         }
         viewModelScope.launch {
             if (artists.writable(artistId)) runCatching { artists.followed(artistId) }.onSuccess { f -> content.update { it.copy(followed = f) } }
+        }
+    }
+
+    private fun loadArtistArt(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isBlank() || artLoadedFor == trimmed) return
+        artLoadedFor = trimmed
+        val appleId = artistId.takeIf { it.startsWith("am:") }?.removePrefix("am:")
+        viewModelScope.launch {
+            runCatching { motionArtwork.findArtist(trimmed, appleArtistId = appleId) }
+                .onSuccess { art -> if (art != null) content.update { it.copy(artistArt = art) } }
         }
     }
 

@@ -148,7 +148,7 @@
     <string name="qs_good_evening">좋은 저녁이에요</string>
     <string name="qs_settings">설정</string>
     <string name="qs_welcome_to_qsmusic">QsMusic에 오신 것을 환영합니다</string>
-    <string name="qs_scan_to_sign_in_to_netease">QR로 NetEase 로그인</string>
+    <string name="qs_scan_to_sign_in_to_netease">계정 로그인하기</string>
     <string name="qs_service_picks">플랫폼 추천</string>
     <string name="qs_from">%1$s 추천</string>
     <string name="qs_no_listening_history_yet">재생 기록이 없습니다</string>

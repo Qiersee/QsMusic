@@ -5,6 +5,9 @@ import app.qsmusic.core.model.UiText
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,9 +21,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -38,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -62,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.qsmusic.core.data.artwork.MotionArtworkRepository
 import app.qsmusic.core.designsystem.R
 import app.qsmusic.core.designsystem.component.MorphMenuItem
 import app.qsmusic.core.designsystem.component.LocalSheet
@@ -160,11 +168,10 @@ fun ArtistScreen(
     var moreBounds by remember { mutableStateOf(Rect.Zero) }
     LightStatusBarIcons()
     ShowMessage(state.message, viewModel::messageShown)
-
     val trackActions = LocalTrackActions.current
     val sheet = LocalSheet.current
-    val share = { profile?.let { shareLink(context, it.name + " - " + UiText.NetEaseMusic() + " https://music.163.com/artist?id=${it.id}") }; Unit }
 
+    val share = { profile?.let { shareLink(context, it.name + " - " + UiText.NetEaseMusic() + " https://music.163.com/artist?id=${it.id}") }; Unit }
     val aboutIndex = 3 + listOf(state.latest != null, state.fullAlbums.isNotEmpty(), state.singles.isNotEmpty()).count { it }
 
     GlassPage(
@@ -194,6 +201,9 @@ fun ArtistScreen(
                 Hero(
                     profile, palette,
                     followed = state.followed,
+                    artistArt = state.artistArt,
+                    animatedArtwork = state.animatedArtwork,
+                    videoActive = !pastHero,
                     onInfo = { scope.launch { listState.animateScrollToItem(aboutIndex) } },
                     onPlay = { viewModel.playTop(0) },
                     onFollow = viewModel::toggleFollow,
@@ -266,12 +276,30 @@ private fun Hero(
     profile: ArtistProfile?,
     palette: TintPalette,
     followed: Boolean?,
+    artistArt: MotionArtworkRepository.ArtistArt?,
+    animatedArtwork: Boolean,
+    videoActive: Boolean,
     onInfo: () -> Unit,
     onPlay: () -> Unit,
     onFollow: () -> Unit,
 ) {
     val widthPx = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
     val context = LocalContext.current
+    val videoUrl = artistArt?.videoUrl?.takeIf { animatedArtwork }
+    var videoReady by remember(videoUrl) { mutableStateOf(false) }
+    val videoAlpha by animateFloatAsState(
+        targetValue = if (videoReady) 1f else 0f,
+        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+        label = "artistMotionAlpha",
+    )
+    val logoUrl = artistArt?.logoUrl
+    var logoReady by remember(logoUrl) { mutableStateOf(false) }
+    val logoAlpha by animateFloatAsState(
+        targetValue = if (logoReady && logoUrl != null) 1f else 0f,
+        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        label = "artistLogoAlpha",
+    )
+
     Box(Modifier.fillMaxWidth().aspectRatio(0.86f).background(palette.background)) {
         profile?.coverUrl?.let { url ->
             AsyncImage(
@@ -281,7 +309,19 @@ private fun Hero(
                 modifier = Modifier.fillMaxWidth().aspectRatio(0.92f),
             )
         }
-
+        if (videoUrl != null) {
+            key(videoUrl) {
+                ArtistMotionVideo(
+                    url = videoUrl,
+                    active = videoActive,
+                    onFirstFrame = { videoReady = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(0.92f)
+                        .graphicsLayer { alpha = videoAlpha },
+                )
+            }
+        }
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
@@ -297,15 +337,34 @@ private fun Hero(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(
-                profile?.name.orEmpty(),
-                color = Color.White,
-                fontSize = 32.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                Text(
+                    profile?.name.orEmpty(),
+                    color = Color.White,
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.graphicsLayer { alpha = 1f - logoAlpha },
+                )
+                if (logoUrl != null) {
+                    AsyncImage(
+                        model = remember(logoUrl) { ImageRequest.Builder(context).data(logoUrl).build() },
+                        contentDescription = profile?.name,
+                        contentScale = ContentScale.Fit,
+                        onSuccess = { logoReady = true },
+                        onError = { logoReady = false },
+                        modifier = Modifier
+                            .widthIn(max = 260.dp)
+                            .heightIn(min = 38.dp, max = 72.dp)
+                            .graphicsLayer { alpha = logoAlpha },
+                    )
+                }
+            }
             Spacer(Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(22.dp)) {
                 TintedCircleButton(palette, R.drawable.ic_info, UiText.About(), onInfo, size = 46.dp)
@@ -485,7 +544,7 @@ fun ArtistSongsScreen(
                             if (state.error != null) {
                                 EmptyState(UiText.CouldnTLoad(), state.error.orEmpty()) { PillButton(UiText.Retry(), viewModel::retry) }
                             } else {
-
+                                // Reaching the end of the list asks for the next page.
                                 LaunchedEffect(tracks.size) { viewModel.loadMore() }
                                 Loading()
                             }
@@ -543,9 +602,9 @@ fun AlbumScreen(
     var moreBounds by remember { mutableStateOf(Rect.Zero) }
     LightStatusBarIcons()
     ShowMessage(state.message, viewModel::messageShown)
-
     val trackActions = LocalTrackActions.current
     val sheet = LocalSheet.current
+
     val mainArtist = album?.artists?.firstOrNull { it.id.isNotBlank() }
     val share = { album?.let { shareLink(context, it.name + " - " + it.artistText + " - " + UiText.NetEaseMusic() + " https://music.163.com/album?id=${it.id}") }; Unit }
 
@@ -650,7 +709,6 @@ fun AlbumScreen(
             }
             if (state.more.isNotEmpty() && mainArtist != null) {
                 item(key = "more") {
-
                     Column(Modifier.fillMaxWidth().background(palette.band).padding(bottom = padding.calculateBottomPadding() + 12.dp)) {
                         Spacer(Modifier.height(8.dp))
                         TintedSectionTitle(palette, UiText.MoreBy(mainArtist.name), onClick = { onOpenArtist(mainArtist) })

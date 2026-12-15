@@ -148,7 +148,7 @@
     <string name="qs_good_evening">Добрый вечер</string>
     <string name="qs_settings">Настройки</string>
     <string name="qs_welcome_to_qsmusic">Добро пожаловать в QsMusic</string>
-    <string name="qs_scan_to_sign_in_to_netease">Войти в NetEase по QR-коду</string>
+    <string name="qs_scan_to_sign_in_to_netease">Перейти ко входу</string>
     <string name="qs_service_picks">От сервисов</string>
     <string name="qs_from">От %1$s</string>
     <string name="qs_no_listening_history_yet">История пуста</string>

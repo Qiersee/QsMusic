@@ -33,15 +33,21 @@ class MotionArtworkRepository @Inject constructor(
     data class MotionArt(
         val squareUrl: String?,
         val tallUrl: String?,
-
         val bgColor: Long?,
-
         val inCover: Boolean = false,
+    )
+
+    data class ArtistArt(
+        val videoUrl: String?,
+        val logoUrl: String?,
+        val logoAspect: Float = 0f,
+        val bgColor: Long? = null,
     )
 
     private val prefs = context.getSharedPreferences("motion_artwork", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
     private val memory = HashMap<String, MotionArt?>()
+    private val artistMemory = HashMap<String, ArtistArt?>()
 
     suspend fun find(track: Track): MotionArt? {
         val album = track.album.trim()
@@ -54,7 +60,6 @@ class MotionArtworkRepository @Inject constructor(
             runCatching { lookup(artist, album, track.artists.map { it.name }) }
                 .onFailure { Log.w(TAG, "lookup failed", it) }
         }
-
         val art = result.getOrElse { return null }
         synchronized(memory) { memory[key] = art }
         store(key, art)
@@ -127,6 +132,141 @@ class MotionArtworkRepository @Inject constructor(
                 inCover = o["i"]?.jsonPrimitive?.contentOrNull == "1",
             )
         }.getOrNull()
+    }
+
+    suspend fun findArtist(name: String, appleArtistId: String? = null): ArtistArt? {
+        val cleanName = name.trim()
+        val appleId = appleArtistId?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleanName.isEmpty() && appleId == null) return null
+        val key = appleId?.let { "id:$it" } ?: "name:${norm(cleanName)}"
+        synchronized(artistMemory) { if (artistMemory.containsKey(key)) return artistMemory[key] }
+        cachedArtist(key)?.let { (hit, art) -> if (hit) { synchronized(artistMemory) { artistMemory[key] = art }; return art } }
+        val result = withContext(Dispatchers.IO) {
+            runCatching { lookupArtist(cleanName, appleId) }
+                .onFailure { Log.w(TAG, "artist lookup failed", it) }
+        }
+        val art = result.getOrElse { return null }
+        synchronized(artistMemory) { artistMemory[key] = art }
+        storeArtist(key, art)
+        return art
+    }
+
+    private suspend fun lookupArtist(name: String, appleId: String?): ArtistArt? {
+        val storefronts = if (hasCjk(name)) listOf("cn", "us") else listOf("us", "cn")
+        var best: ArtistArt? = null
+        for (sf in storefronts) {
+            val found = if (appleId != null) {
+                fetchArtistById(sf, appleId)
+            } else {
+                searchArtist(sf, name)
+            }
+            if (found != null) {
+                best = mergeArtistArt(best, found)
+                if (best.videoUrl != null && best.logoUrl != null) break
+            }
+        }
+        return best
+    }
+
+    private fun mergeArtistArt(a: ArtistArt?, b: ArtistArt): ArtistArt {
+        if (a == null) return b
+        return ArtistArt(
+            videoUrl = a.videoUrl ?: b.videoUrl,
+            logoUrl = a.logoUrl ?: b.logoUrl,
+            logoAspect = if (a.logoUrl != null) a.logoAspect else b.logoAspect,
+            bgColor = a.bgColor ?: b.bgColor,
+        )
+    }
+
+    private suspend fun fetchArtistById(storefront: String, id: String): ArtistArt? {
+        val url = "https://amp-api.music.apple.com/v1/catalog/$storefront/artists/$id".toHttpUrl().newBuilder()
+            .addQueryParameter("extend", "editorialVideo,editorialArtwork")
+            .build()
+        val body = runCatching { apple.get(url.toString()) }.getOrNull() ?: return null
+        val obj = (json.parseToJsonElement(body).jsonObject["data"] as? JsonArray)?.firstOrNull()?.jsonObject ?: return null
+        return parseArtistArt(obj["attributes"]?.jsonObject ?: return null)
+    }
+
+    private suspend fun searchArtist(storefront: String, name: String): ArtistArt? {
+        val url = "https://amp-api.music.apple.com/v1/catalog/$storefront/search".toHttpUrl().newBuilder()
+            .addQueryParameter("term", name)
+            .addQueryParameter("types", "artists")
+            .addQueryParameter("limit", "6")
+            .addQueryParameter("extend", "editorialVideo,editorialArtwork")
+            .build()
+        val body = runCatching { apple.get(url.toString()) }.getOrNull() ?: return null
+        val data = json.parseToJsonElement(body).jsonObject["results"]?.jsonObject
+            ?.get("artists")?.jsonObject?.get("data") as? JsonArray ?: return null
+        val target = norm(name)
+        val exact = data.firstOrNull { el ->
+            val n = el.jsonObject["attributes"]?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull.orEmpty()
+            norm(n) == target
+        } ?: data.firstOrNull { el ->
+            val n = el.jsonObject["attributes"]?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull.orEmpty()
+            val nn = norm(n)
+            nn.isNotEmpty() && target.length >= 2 && (nn.contains(target) || target.contains(nn))
+        } ?: return null
+        return parseArtistArt(exact.jsonObject["attributes"]?.jsonObject ?: return null)
+    }
+
+    private fun parseArtistArt(attrs: JsonObject): ArtistArt? {
+        val ev = attrs["editorialVideo"]?.jsonObject
+        fun vid(k: String) = ev?.get(k)?.jsonObject?.get("video")?.jsonPrimitive?.contentOrNull
+        val videoUrl = vid("motionArtistSquare1x1")
+            ?: vid("motionArtistFullscreen16x9")
+            ?: vid("motionArtistWide16x9")
+        val videoNode = ev?.get("motionArtistSquare1x1")?.jsonObject
+            ?: ev?.get("motionArtistFullscreen16x9")?.jsonObject
+            ?: ev?.get("motionArtistWide16x9")?.jsonObject
+        val bg = videoNode?.get("previewFrame")?.jsonObject?.get("bgColor")?.jsonPrimitive?.contentOrNull
+            ?.toLongOrNull(16)?.let { 0xFF000000L or it }
+
+        val ea = attrs["editorialArtwork"]?.jsonObject
+        val logoObj = ea?.get("musicContentColorLogoTrimmed")?.jsonObject
+        val logoW = logoObj?.get("width")?.jsonPrimitive?.longOrNull?.toInt() ?: 0
+        val logoH = logoObj?.get("height")?.jsonPrimitive?.longOrNull?.toInt() ?: 0
+        val logoAspect = if (logoW > 0 && logoH > 0) logoW.toFloat() / logoH.toFloat() else 0f
+        val logoUrl = logoObj?.get("url")?.jsonPrimitive?.contentOrNull?.let { tpl ->
+            val targetW = 1200
+            val targetH = if (logoAspect > 0f) (targetW / logoAspect).toInt().coerceIn(200, 1200) else 600
+            tpl.replace("{w}", targetW.toString())
+                .replace("{h}", targetH.toString())
+                .replace(Regex("\\.jpg$", RegexOption.IGNORE_CASE), ".png")
+        }
+        if (videoUrl == null && logoUrl == null) return null
+        return ArtistArt(videoUrl = videoUrl, logoUrl = logoUrl, logoAspect = logoAspect, bgColor = bg)
+    }
+
+    private fun cachedArtist(key: String): Pair<Boolean, ArtistArt?>? {
+        val raw = prefs.getString("ar:$key", null) ?: return null
+        return runCatching {
+            val o = json.parseToJsonElement(raw).jsonObject
+            val at = o["t"]?.jsonPrimitive?.longOrNull ?: 0L
+            val none = o["none"]?.jsonPrimitive?.contentOrNull == "1"
+            val ttl = if (none) NONE_TTL else HIT_TTL
+            if (System.currentTimeMillis() - at > ttl) return null
+            if (none) true to null
+            else true to ArtistArt(
+                videoUrl = o["v"]?.jsonPrimitive?.contentOrNull,
+                logoUrl = o["g"]?.jsonPrimitive?.contentOrNull,
+                logoAspect = o["r"]?.jsonPrimitive?.contentOrNull?.toFloatOrNull() ?: 0f,
+                bgColor = o["c"]?.jsonPrimitive?.longOrNull,
+            )
+        }.getOrNull()
+    }
+
+    private fun storeArtist(key: String, art: ArtistArt?) {
+        val o = buildMap<String, kotlinx.serialization.json.JsonElement> {
+            put("t", kotlinx.serialization.json.JsonPrimitive(System.currentTimeMillis()))
+            if (art == null) put("none", kotlinx.serialization.json.JsonPrimitive("1"))
+            else {
+                art.videoUrl?.let { put("v", kotlinx.serialization.json.JsonPrimitive(it)) }
+                art.logoUrl?.let { put("g", kotlinx.serialization.json.JsonPrimitive(it)) }
+                if (art.logoAspect > 0f) put("r", kotlinx.serialization.json.JsonPrimitive(art.logoAspect.toString()))
+                art.bgColor?.let { put("c", kotlinx.serialization.json.JsonPrimitive(it)) }
+            }
+        }
+        prefs.edit().putString("ar:$key", JsonObject(o).toString()).apply()
     }
 
     private fun store(key: String, art: MotionArt?) {

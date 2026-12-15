@@ -148,7 +148,7 @@
     <string name="qs_good_evening">こんばんは</string>
     <string name="qs_settings">設定</string>
     <string name="qs_welcome_to_qsmusic">QsMusicへようこそ</string>
-    <string name="qs_scan_to_sign_in_to_netease">QRコードでNetEaseにログイン</string>
+    <string name="qs_scan_to_sign_in_to_netease">アカウントにログイン</string>
     <string name="qs_service_picks">サービスのおすすめ</string>
     <string name="qs_from">%1$sのおすすめ</string>
     <string name="qs_no_listening_history_yet">再生履歴はありません</string>

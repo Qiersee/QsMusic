@@ -345,7 +345,7 @@ fun QsMusicApp() {
                             HomeScreen(
                                 contentPadding,
                                 onOpenMe = { nav.openTab(TopLevel.Me) },
-                                onLogin = { nav.navigate(Routes.NETEASE_LOGIN) },
+                                onLogin = { nav.navigate(Routes.SETTINGS) },
                                 onOpenList = { nav.navigate(Routes.tracks(it)) },
                                 onOpenPlaylist = { nav.navigate(Routes.playlist(it.id)) },
                             )
@@ -354,7 +354,7 @@ fun QsMusicApp() {
                             LibraryScreen(
                                 contentPadding,
                                 onOpenPlaylist = { nav.navigate(Routes.playlist(it.id)) },
-                                onLogin = { nav.navigate(Routes.NETEASE_LOGIN) },
+                                onLogin = { nav.navigate(Routes.SETTINGS) },
                                 onOpenRecent = { nav.navigate(Routes.tracks(app.qsmusic.feature.home.HomeList.LocalRecent)) },
                                 onOpenDailyArchives = { nav.navigate(Routes.DAILY_ARCHIVES) },
                             )

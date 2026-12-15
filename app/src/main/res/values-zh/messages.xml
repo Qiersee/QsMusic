@@ -148,7 +148,7 @@
     <string name="qs_good_evening">晚上好</string>
     <string name="qs_settings">设置</string>
     <string name="qs_welcome_to_qsmusic">欢迎使用 QsMusic</string>
-    <string name="qs_scan_to_sign_in_to_netease">扫码登录网易云</string>
+    <string name="qs_scan_to_sign_in_to_netease">前往登录账号</string>
     <string name="qs_service_picks">平台推荐</string>
     <string name="qs_from">来自 %1$s</string>
     <string name="qs_no_listening_history_yet">还没有播放记录</string>

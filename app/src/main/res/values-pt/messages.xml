@@ -148,7 +148,7 @@
     <string name="qs_good_evening">Boa noite</string>
     <string name="qs_settings">Ajustes</string>
     <string name="qs_welcome_to_qsmusic">Boas-vindas ao QsMusic</string>
-    <string name="qs_scan_to_sign_in_to_netease">Entrar no NetEase por QR</string>
+    <string name="qs_scan_to_sign_in_to_netease">Entrar em uma conta</string>
     <string name="qs_service_picks">Por serviço</string>
     <string name="qs_from">De %1$s</string>
     <string name="qs_no_listening_history_yet">Sem histórico</string>
