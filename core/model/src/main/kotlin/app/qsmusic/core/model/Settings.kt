@@ -81,26 +81,19 @@ data class AppSettings(
     val libraryLayout: LibraryLayout = LibraryLayout.Grid,
     val tabReselect: TabReselect = TabReselect.Root,
     val navStyle: NavStyle = NavStyle.Default,
-
     val lyricAlignment: LyricAlignment = LyricAlignment.Start,
-
     val inlineLyric: Boolean = true,
-
     val animatedArtwork: Boolean = true,
-
     val wifiQuality: AudioQuality = AudioQuality.Lossless,
     val cellularQuality: AudioQuality = AudioQuality.Exhigh,
-
     val platformFeatures: Map<Source, Set<PlatformFeature>> = Source.entries.associateWith { it.supportedFeatures().toSet() },
-
     val searchPriority: List<Source> = DefaultSourcePriority,
-
     val playbackPriority: List<Source> = DefaultSourcePriority,
-
     val recommendationOrder: List<Source> = DefaultSourcePriority,
     val hiddenRecommendations: Set<Source> = emptySet(),
+    val chartOrder: List<Source> = DefaultSourcePriority,
+    val hiddenCharts: Set<Source> = emptySet(),
     val hiddenPlaylists: List<HiddenPlaylist> = emptyList(),
-
     val pinnedSources: Set<Source> = emptySet(),
     val cacheEnabled: Boolean = false,
     val cacheLimit: CacheLimit = CacheLimit.Gb2,

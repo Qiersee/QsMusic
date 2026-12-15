@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -34,6 +35,7 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.shapes.Capsule
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.defaultGlassColors
+import io.github.neoruaa.glasmio.core.GlassColors
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
 import io.github.neoruaa.glasmio.glass.glassBackdropSource
 import io.github.neoruaa.glasmio.glass.trackBackdropPosition
@@ -59,11 +61,43 @@ fun Modifier.qsBackdropSource(backdrop: KyantLayerBackdrop): Modifier {
 internal fun glasmioBackdropOf(backdrop: Backdrop): GlasmioLayerBackdrop? = synchronized(bridged) { bridged[backdrop] }
 
 @Composable
-internal fun QsGlasmioTheme(content: @Composable () -> Unit) {
+internal fun QsGlasmioTheme(faint: Boolean = false, content: @Composable () -> Unit) {
     val colors = Qs.colors
-    val glass = remember(colors.isDark, colors.accent) { defaultGlassColors(colors.isDark, colors.accent) }
-    GlasmioTheme(isDark = colors.isDark, colors = glass, content = content)
+    val tone: (GlassColors) -> GlassColors = { g -> if (faint) g.copy(container = g.container.copy(alpha = minOf(g.container.alpha, FaintContainerAlpha))) else g }
+    val glass = remember(colors.isDark, colors.accent, faint) { tone(defaultGlassColors(colors.isDark, colors.accent)) }
+    val chromeDark = LocalChromeOnDark.current
+    if (chromeDark == null) {
+        GlasmioTheme(isDark = colors.isDark, colors = glass, content = content)
+        return
+    }
+    val f = chromeDark.coerceIn(0f, 1f)
+    val light = remember(colors.accent) { defaultGlassColors(false, colors.accent) }
+    val dark = remember(colors.accent) { defaultGlassColors(true, colors.accent) }
+    val mixed = remember(light, dark, f, faint) { tone(lerpGlassColors(light, dark, f)) }
+    GlasmioTheme(isDark = f >= 0.5f, colors = mixed, content = content)
 }
+
+private const val FaintContainerAlpha = 0.08f
+
+private fun lerpGlassColors(a: GlassColors, b: GlassColors, t: Float): GlassColors {
+    fun c(x: androidx.compose.ui.graphics.Color, y: androidx.compose.ui.graphics.Color) = androidx.compose.ui.graphics.lerp(x, y, t)
+    return GlassColors(
+        isDark = t >= 0.5f,
+        accent = c(a.accent, b.accent),
+        content = c(a.content, b.content),
+        secondaryContent = c(a.secondaryContent, b.secondaryContent),
+        container = c(a.container, b.container),
+        prominentContainer = c(a.prominentContainer, b.prominentContainer),
+        subtleStroke = c(a.subtleStroke, b.subtleStroke),
+        groupedBackground = c(a.groupedBackground, b.groupedBackground),
+        elevatedBackground = c(a.elevatedBackground, b.elevatedBackground),
+        separator = c(a.separator, b.separator),
+        tertiaryContent = c(a.tertiaryContent, b.tertiaryContent),
+        destructive = c(a.destructive, b.destructive),
+    )
+}
+
+val LocalChromeOnDark = androidx.compose.runtime.compositionLocalOf<Float?> { null }
 
 private class TouchPoint {
     var down = Offset.Zero
@@ -77,11 +111,13 @@ internal fun GlasmioGlassSurface(
     modifier: Modifier,
     contentDescription: String?,
     enabled: Boolean,
+    clickable: Boolean = true,
+    contentAlignment: androidx.compose.ui.Alignment = androidx.compose.ui.Alignment.Center,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val touch = remember { TouchPoint() }
     val latestTap by rememberUpdatedState(onTap)
-    QsGlasmioTheme {
+    QsGlasmioTheme(faint = true) {
         GlasmioBackdropProvider(backdrop) {
             GlasmioSurface(
                 modifier = modifier
@@ -99,7 +135,8 @@ internal fun GlasmioGlassSurface(
                 backdrop = backdrop,
                 shape = Capsule(),
                 enabled = enabled,
-                onClick = { latestTap(touch.down, touch.size) },
+                onClick = if (clickable) ({ latestTap(touch.down, touch.size) }) else null,
+                contentAlignment = contentAlignment,
                 content = content,
             )
         }
@@ -189,10 +226,11 @@ private fun List<MorphMenuItem>.toGlasmio(tint: androidx.compose.ui.graphics.Col
 @Composable
 fun ProvideGlasmio(backdrop: Backdrop, content: @Composable () -> Unit) {
     val glasmio = glasmioBackdropOf(backdrop)
-    QsGlasmioTheme {
+    QsGlasmioTheme(faint = true) {
         if (glasmio != null) GlasmioBackdropProvider(glasmio, content) else content()
     }
 }
+
 @Composable
 fun QsGlasmioSheet(
     title: String,
@@ -254,4 +292,8 @@ fun QsGlasmioSheet(
             }
         }
     }
+}
+
+val LocalAmbientMotionPaused = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.State<Boolean>> {
+    androidx.compose.runtime.mutableStateOf(false)
 }

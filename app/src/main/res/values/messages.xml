@@ -8,8 +8,8 @@
     <string name="qs_saved">Saved</string>
     <string name="qs_no_playable_songs">No playable songs</string>
     <string name="qs_added_to_queue">Added to queue</string>
-    <string name="qs_added_to_library_mix">Added to Library Mix</string>
-    <string name="qs_removed_from_library_mix">Removed from Library Mix</string>
+    <string name="qs_added_to_library_mix">Added to Roam</string>
+    <string name="qs_removed_from_library_mix">Removed from Roam</string>
     <string name="qs_couldn_t_load">Couldn’t load</string>
     <string name="qs_created_playlist">Created “%1$s”</string>
     <string name="qs_couldn_t_create_playlist">Couldn’t create playlist</string>
@@ -134,10 +134,15 @@
     <string name="qs_choose_artist">Choose artist</string>
     <string name="qs_checking_favorites">Checking favorites</string>
     <string name="qs_couldn_t_load_swipe_left_to_retry">Couldn’t load. Swipe left to retry</string>
-    <string name="qs_like_songs_or_add_a_playlist_to">Like songs or add a playlist to Library Mix first</string>
-    <string name="qs_library_mix">Library Mix</string>
+    <string name="qs_like_songs_or_add_a_playlist_to">Like songs or add a playlist to Roam first</string>
+    <string name="qs_library_mix">Roam</string>
+    <string name="qs_roam_all_favorites">Roam through all your favorites</string>
+    <string name="qs_roam_tap_to_start">Tap to start</string>
+    <string name="qs_for_you">Made for You</string>
+    <string name="qs_trending_now">Trending Now</string>
     <string name="qs_recently_played">Recently played</string>
     <string name="qs_daily_picks">Daily picks</string>
+    <string name="qs_picks_for_you_today">Listen to today\'s picks</string>
     <string name="qs_good_morning">Good morning</string>
     <string name="qs_good_afternoon">Good afternoon</string>
     <string name="qs_good_evening">Good evening</string>
@@ -219,7 +224,6 @@
     <string name="qs_kugou_concept_vip">KuGou Concept · VIP</string>
     <string name="qs_kugou_concept">KuGou Concept</string>
     <string name="qs_sign_in_page_closed_unexpectedly_try_again">Sign-in page closed unexpectedly. Try again</string>
-    <string name="qs_home_recommended_playlists">Home · Recommended playlists</string>
     <string name="qs_show">Show</string>
     <string name="qs_hide">Hide</string>
     <string name="qs_home_and_library_liked_songs">Home and library · Liked songs</string>
@@ -361,8 +365,8 @@
     <string name="qs_remove_library_confirm">Remove from library?</string>
     <string name="qs_delete_playlist_confirm">Delete playlist?</string>
     <string name="qs_remove">Remove</string>
-    <string name="qs_remove_from_library_mix">Remove from Library Mix</string>
-    <string name="qs_include_in_library_mix">Include in Library Mix</string>
+    <string name="qs_remove_from_library_mix">Remove from Roam</string>
+    <string name="qs_include_in_library_mix">Add to Roam</string>
     <string name="qs_rename">Rename</string>
     <string name="qs_change_cover">Change cover</string>
     <string name="qs_remove_from_library">Remove from library</string>
@@ -396,6 +400,10 @@
     <string name="qs_wi_fi">Wi-Fi</string>
     <string name="qs_shazam">Shazam</string>
     <plurals name="qs_song_count">
+        <item quantity="one">%1$s song</item>
+        <item quantity="other">%1$s songs</item>
+    </plurals>
+    <plurals name="qs_roam_song_count">
         <item quantity="one">%1$s song</item>
         <item quantity="other">%1$s songs</item>
     </plurals>

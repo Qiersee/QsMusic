@@ -15,6 +15,7 @@ import app.qsmusic.core.model.PlayContext
 import app.qsmusic.core.model.PlayContextKind
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -47,7 +48,7 @@ class ArtistViewModel @Inject constructor(
     private val content = MutableStateFlow(ArtistUiState(profile = artists.cachedProfile(artistId)))
     private var pageJob: Job? = null
 
-    val state: StateFlow<ArtistUiState> = combine(content, player.state.map { it.track?.key }) { c, key -> c.copy(currentKey = key) }
+    val state: StateFlow<ArtistUiState> = combine(content, player.state.map { it.track?.key }.distinctUntilChanged()) { c, key -> c.copy(currentKey = key) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), content.value)
 
     init {
@@ -105,16 +106,13 @@ class ArtistViewModel @Inject constructor(
 
 data class ArtistOverviewState(
     val profile: ArtistProfile? = null,
-
     val topSongs: List<Track>? = null,
     val albums: List<Album>? = null,
     val error: String? = null,
     val currentKey: String? = null,
-
     val followed: Boolean? = null,
     val message: String? = null,
 ) {
-
     val latest: Album? get() = albums?.maxByOrNull { it.publishTime }?.takeIf { it.publishTime > 0 }
     val fullAlbums: List<Album> get() = albums.orEmpty().filterNot { it.isSingleOrEp }.sortedByDescending { it.publishTime }
     val singles: List<Album> get() = albums.orEmpty().filter { it.isSingleOrEp }.sortedByDescending { it.publishTime }
@@ -134,7 +132,7 @@ class ArtistOverviewViewModel @Inject constructor(
     private val artistId: String = checkNotNull(savedStateHandle[ArtistViewModel.ARTIST_ID_ARG])
     private val content = MutableStateFlow(ArtistOverviewState(profile = artists.cachedProfile(artistId)))
 
-    val state: StateFlow<ArtistOverviewState> = combine(content, player.state.map { it.track?.key }) { c, key -> c.copy(currentKey = key) }
+    val state: StateFlow<ArtistOverviewState> = combine(content, player.state.map { it.track?.key }.distinctUntilChanged()) { c, key -> c.copy(currentKey = key) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), content.value)
 
     init { load() }
@@ -209,7 +207,6 @@ data class AlbumUiState(
     val tracks: List<Track>? = null,
     val error: String? = null,
     val currentKey: String? = null,
-
     val more: List<Album> = emptyList(),
     val subscribed: Boolean? = null,
     val message: String? = null,
@@ -225,7 +222,7 @@ class AlbumViewModel @Inject constructor(
     private val albumId: String = checkNotNull(savedStateHandle[ALBUM_ID_ARG])
     private val content = MutableStateFlow(AlbumUiState(album = artists.cachedAlbum(albumId)))
 
-    val state: StateFlow<AlbumUiState> = combine(content, player.state.map { it.track?.key }) { c, key -> c.copy(currentKey = key) }
+    val state: StateFlow<AlbumUiState> = combine(content, player.state.map { it.track?.key }.distinctUntilChanged()) { c, key -> c.copy(currentKey = key) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), content.value)
 
     init {

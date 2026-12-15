@@ -15,7 +15,7 @@
 
 | 首页 | 正在播放 | 双语歌词 | 跨平台收藏 |
 | :---: | :---: | :---: | :---: |
-| ![首页推荐与各平台点赞歌曲](screenshots/home.png) | ![全屏播放与专辑封面](screenshots/player.png) | ![同步滚动的歌词与译文](screenshots/lyrics.png) | ![长按星标查看各平台的收藏状态](screenshots/favorites.png) |
+| ![首页：聆听今日精选、漫游与时下流行](screenshots/home.png) | ![全屏播放与专辑封面](screenshots/player.png) | ![同步滚动的歌词与译文](screenshots/lyrics.png) | ![长按星标查看各平台的收藏状态](screenshots/favorites.png) |
 | **艺人主页** | **专辑曲目** | **听歌统计** | **设置** |
 | ![艺人主页与热门歌曲](screenshots/artist.png) | ![专辑信息与曲目列表](screenshots/album.png) | ![听歌时长与各平台占比](screenshots/listening-stats.png) | ![播放偏好与平台设置](screenshots/settings.png) |
 

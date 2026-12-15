@@ -26,21 +26,17 @@ import coil3.toBitmap
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.pow
 
+
 @Immutable
 data class TintPalette(
     val background: Color,
     val label: Color = Color.White,
     val secondary: Color = Color.White.copy(alpha = 0.62f),
-
     val accent: Color,
     val divider: Color = Color.White.copy(alpha = 0.14f),
-
     val buttonFill: Color = Color.White.copy(alpha = 0.16f),
-
     val rowHighlight: Color = Color.White.copy(alpha = 0.09f),
-
     val placeholder: Color = Color.White.copy(alpha = 0.10f),
-
     val band: Color,
 )
 
@@ -90,7 +86,6 @@ private fun dominantTint(bitmap: Bitmap): Int {
         pr += cr; pg += cg; pb += cb
         ColorUtils.RGBToHSL(cr, cg, cb, hsl)
         val l = hsl[2]
-
         if (l < 0.12f || l > 0.92f) continue
         val weight = (hsl[1].toDouble().pow(1.6) + 0.04) * (1.0 - kotlin.math.abs(l - 0.5) * 0.8)
         r += cr * weight; g += cg * weight; b += cb * weight; total += weight
@@ -115,6 +110,12 @@ fun LightStatusBarIcons(enabled: Boolean = true) {
             StatusBarRequests.tokens.remove(token)
             StatusBarRequests.apply(view, dark)
         }
+    }
+}
+
+fun reapplyStatusBarIconRequests(window: android.view.Window) {
+    if (StatusBarRequests.tokens.isNotEmpty()) {
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = false
     }
 }
 

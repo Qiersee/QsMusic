@@ -99,9 +99,7 @@ data class MorphMenuItem(
     val checked: Boolean = false,
     val destructive: Boolean = false,
     val children: List<MorphMenuItem> = emptyList(),
-
     val keepOpen: Boolean = false,
-
     val trailing: (@Composable () -> Unit)? = null,
     val onClick: () -> Unit = {},
 )
@@ -116,7 +114,6 @@ class MorphMenuState internal constructor() {
         val items: List<MorphMenuItem>,
         val width: Dp,
         val keyContent: @Composable () -> Unit,
-
         val bare: Boolean = false,
         val glasmioAnchor: GlasmioMenuAnchorState? = null,
     )
@@ -245,7 +242,6 @@ private fun MorphMenuOverlay(
         scope.launch {
             listOf(
                 launch { subProgress.animateTo(0f, spring(dampingRatio = 1f, stiffness = 900f)) },
-
                 launch { grow.animateTo(0f, spring(dampingRatio = 1f, stiffness = 520f)) },
                 launch { delay(60); drop.animateTo(0f, spring(dampingRatio = 1f, stiffness = 420f)) },
             ).joinAll()
@@ -321,15 +317,13 @@ private fun MorphMenuOverlay(
             val left = if (fromRight) lerp(a.right, endLeft + targetW, gw) - width else lerp(a.left, endLeft, gw)
             val top = if (fromBottom) lerp(a.bottom, endTop + targetH, dh) - height else lerp(a.top, endTop, dh)
             val open = min(gw, dh).coerceIn(0f, 1f)
-
             val radius = lerp(min(width, height) / 2f, 26.dp.toPx(), open * open * open).coerceAtMost(min(width, height) / 2f)
-
             val reveal = ((open - 0.06f) / 0.34f).coerceIn(0f, 1f)
             val squeezeX = (width / targetW).coerceIn(0.05f, 1f)
             val squeezeY = (height / targetH.coerceAtLeast(1f)).coerceIn(0.05f, 1f)
             val back = subProgress.value.coerceIn(0f, 1f)
             val base = if (colors.isDark) Color(0xFF2C2C2E) else Color.White
-
+            // Keep the source button's material through the hand-off, then ease into the menu.
             val material = ((open - .35f) / .65f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
             val surface = androidx.compose.ui.graphics.lerp(colors.glassTint, base.copy(alpha = if (colors.isDark) 0.62f else 0.72f), material)
             val rim = if (colors.isDark) 0.14f else 0.45f
@@ -404,7 +398,6 @@ private fun MorphMenuOverlay(
             sub?.let { parent ->
                 val sp = subProgress.value
                 val inset = 6.dp.toPx()
-
                 val maxSubH = (hMax - margin * 2).coerceAtMost(360.dp.toPx()).coerceAtLeast(subRowHeight)
                 val fullH = subH.toFloat().coerceAtLeast(subRowHeight).coerceAtMost(maxSubH)
                 val endSubTop = (top + subTop - inset).coerceIn(margin, (hMax - margin - fullH).coerceAtLeast(margin))

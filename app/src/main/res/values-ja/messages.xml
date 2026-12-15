@@ -8,8 +8,8 @@
     <string name="qs_saved">保存済み</string>
     <string name="qs_no_playable_songs">再生できる曲がありません</string>
     <string name="qs_added_to_queue">キューに追加しました</string>
-    <string name="qs_added_to_library_mix">ライブラリミックスに追加しました</string>
-    <string name="qs_removed_from_library_mix">ライブラリミックスから外しました</string>
+    <string name="qs_added_to_library_mix">回遊に追加しました</string>
+    <string name="qs_removed_from_library_mix">回遊から外しました</string>
     <string name="qs_couldn_t_load">読み込めませんでした</string>
     <string name="qs_created_playlist">「%1$s」を作成しました</string>
     <string name="qs_couldn_t_create_playlist">作成できませんでした</string>
@@ -134,10 +134,15 @@
     <string name="qs_choose_artist">アーティストを選択</string>
     <string name="qs_checking_favorites">お気に入りを確認中</string>
     <string name="qs_couldn_t_load_swipe_left_to_retry">読み込み失敗。左にスワイプして再試行</string>
-    <string name="qs_like_songs_or_add_a_playlist_to">曲にいいねするか、ミックスにリストを追加してください</string>
-    <string name="qs_library_mix">ライブラリMix</string>
+    <string name="qs_like_songs_or_add_a_playlist_to">曲にいいねするか、回遊にリストを追加してください</string>
+    <string name="qs_library_mix">回遊</string>
+    <string name="qs_roam_all_favorites">すべてのお気に入りを回遊する</string>
+    <string name="qs_roam_tap_to_start">タップしてはじめる</string>
+    <string name="qs_for_you">あなたへのおすすめ</string>
+    <string name="qs_trending_now">いま話題</string>
     <string name="qs_recently_played">最近再生した曲</string>
     <string name="qs_daily_picks">今日のおすすめ</string>
+    <string name="qs_picks_for_you_today">今日のセレクトを聴く</string>
     <string name="qs_good_morning">おはようございます</string>
     <string name="qs_good_afternoon">こんにちは</string>
     <string name="qs_good_evening">こんばんは</string>
@@ -219,7 +224,6 @@
     <string name="qs_kugou_concept_vip">KuGou Concept · VIP</string>
     <string name="qs_kugou_concept">KuGou Concept</string>
     <string name="qs_sign_in_page_closed_unexpectedly_try_again">ログイン画面が終了しました。再試行してください</string>
-    <string name="qs_home_recommended_playlists">ホーム · おすすめプレイリスト</string>
     <string name="qs_show">表示</string>
     <string name="qs_hide">非表示</string>
     <string name="qs_home_and_library_liked_songs">ホームとライブラリ · お気に入りの曲</string>
@@ -361,8 +365,8 @@
     <string name="qs_remove_library_confirm">ライブラリから削除しますか？</string>
     <string name="qs_delete_playlist_confirm">プレイリストを削除しますか？</string>
     <string name="qs_remove">取り除く</string>
-    <string name="qs_remove_from_library_mix">ライブラリミックスから外す</string>
-    <string name="qs_include_in_library_mix">ライブラリミックスに追加</string>
+    <string name="qs_remove_from_library_mix">回遊から外す</string>
+    <string name="qs_include_in_library_mix">回遊に追加</string>
     <string name="qs_rename">名前を変更</string>
     <string name="qs_change_cover">カバーを変更</string>
     <string name="qs_remove_from_library">ライブラリから削除</string>
@@ -396,6 +400,9 @@
     <string name="qs_wi_fi">Wi-Fi</string>
     <string name="qs_shazam">Shazam</string>
     <plurals name="qs_song_count">
+        <item quantity="other">%1$s曲</item>
+    </plurals>
+    <plurals name="qs_roam_song_count">
         <item quantity="other">%1$s曲</item>
     </plurals>
     <plurals name="qs_playlist_count">

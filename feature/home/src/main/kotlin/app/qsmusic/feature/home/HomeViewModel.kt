@@ -21,6 +21,8 @@ import app.qsmusic.core.recommend.RecommendationEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -38,21 +40,22 @@ data class Section<T>(val data: T? = null, val error: String? = null)
 data class HomeUiState(
     val profile: NeteaseProfile? = null,
     val anyLoggedIn: Boolean = false,
-
     val smartDaily: Section<List<Track>> = Section(),
-
     val platformDailyCount: Int = 0,
-
     val seaSourceCount: Int = 0,
+    val seaTrackCount: Int = 0,
     val seaLoading: Boolean = false,
     val rowLimits: Map<Source, Int> = emptyMap(),
     val loadingRows: Set<Source> = emptySet(),
     val refreshingRows: Set<Source> = emptySet(),
     val endedRows: Set<Source> = emptySet(),
-
     val likedPlaylists: List<Playlist> = emptyList(),
-
     val platformRecommends: List<Pair<Source, List<Playlist>>> = emptyList(),
+    val forYou: List<Playlist> = emptyList(),
+    val forYouLimit: Int = FOR_YOU_ROUND,
+    val forYouLoading: Boolean = false,
+    val forYouEnded: Boolean = false,
+    val charts: List<Pair<Playlist, List<Track>>> = emptyList(),
     val recent: Section<List<Track>> = Section(),
     val currentKey: String? = null,
     val message: String? = null,
@@ -96,7 +99,7 @@ class HomeViewModel @Inject constructor(
 
     val state: StateFlow<HomeUiState> = combine(
         combine(content, authSnapshot, settings.settings) { c, auth, cfg -> Triple(c, auth, cfg) },
-        combine(player.state.map { it.track?.key }, library.localHistory, recommend.seaLibraryIds, rawRecommends, recentSnapshot) { k, _, sea, recs, snapshot ->
+        combine(player.state.map { it.track?.key }.distinctUntilChanged(), library.localHistory, recommend.seaLibraryIds, rawRecommends, recentSnapshot) { k, _, sea, recs, snapshot ->
             Quad(k, sea, recs, snapshot)
         },
     ) { (c, auth, cfg), (key, seaIds, recs, snapshot) ->
@@ -126,6 +129,9 @@ class HomeViewModel @Inject constructor(
         val seaCount = allCached.count { p ->
             cfg.isFeatureEnabled(p.source, PlatformFeature.Playback) && (p.isLiked || p.id in seaIds)
         }
+        val seaTracks = allCached.filter { p ->
+            cfg.isFeatureEnabled(p.source, PlatformFeature.Playback) && (p.isLiked || p.id in seaIds)
+        }.sumOf { it.trackCount.coerceAtLeast(0) }
 
         val mergedRecent = if (c.recent.error == null && (c.recent.data != null || library.localHistory.value.isNotEmpty())) {
             c.recent.copy(
@@ -141,7 +147,23 @@ class HomeViewModel @Inject constructor(
             anyLoggedIn = any,
             likedPlaylists = visibleLiked,
             platformRecommends = visibleRecs,
+            charts = c.charts
+                .filter { (chart, _) -> chart.source !in cfg.hiddenCharts }
+                .sortedBy { (chart, _) -> cfg.chartOrder.indexOf(chart.source).let { i -> if (i < 0) 99 else i } },
+            forYou = mixForYou(
+                recs.entries
+                    .filter { (src, list) ->
+                        (src != Source.Spotify || auth.spotify) && src !in cfg.hiddenRecommendations && list.isNotEmpty() && (
+                            cfg.isFeatureEnabled(src, PlatformFeature.Library) ||
+                                (src == Source.Kugou && cfg.isFeatureEnabled(src, PlatformFeature.Playback))
+                            )
+                    }
+                    .sortedBy { (src, _) -> priorityOrder.indexOf(src).let { idx -> if (idx < 0) 99 else idx } }
+                    .map { (_, list) -> list.filter { it.id !in hidden && !ChartLike.containsMatchIn(it.name) } },
+                c.forYouLimit,
+            ),
             seaSourceCount = seaCount,
+            seaTrackCount = seaTracks,
             recent = mergedRecent,
             currentKey = key,
         )
@@ -149,6 +171,7 @@ class HomeViewModel @Inject constructor(
 
     private val pages = mutableMapOf<Source, Int>()
     private val pageJobs = mutableMapOf<Source, Job>()
+    private var forYouJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -195,19 +218,20 @@ class HomeViewModel @Inject constructor(
     fun refreshPlatform(src: Source) {
         if (src in content.value.refreshingRows) return
         pageJobs.remove(src)?.cancel()
+        pages.remove(src)
         content.update {
             it.copy(
                 refreshingRows = it.refreshingRows + src,
                 loadingRows = it.loadingRows - src,
+                endedRows = it.endedRows - src,
+                rowLimits = it.rowLimits - src,
             )
         }
         pageJobs[src] = viewModelScope.launch {
             try {
                 val fresh = library.refreshPlatformRecommendations(src)
                 if (fresh.isNotEmpty()) {
-                    pages.remove(src)
                     rawRecommends.update { it + (src to fresh) }
-                    content.update { it.copy(endedRows = it.endedRows - src, rowLimits = it.rowLimits - src) }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -218,6 +242,7 @@ class HomeViewModel @Inject constructor(
             }
         }
     }
+
     fun refresh() = load(
         AuthSnapshot(
             account.profile.value,
@@ -232,10 +257,19 @@ class HomeViewModel @Inject constructor(
     private fun load(auth: AuthSnapshot, refresh: Boolean) {
         loadJob?.cancel()
         pageJobs.values.forEach { it.cancel() }
+        forYouJob?.cancel()
         pageJobs.clear()
         pages.clear()
-        content.update { it.copy(refreshingRows = emptySet(), rowLimits = emptyMap(), endedRows = emptySet(), loadingRows = emptySet()) }
+        content.update { it.copy(rowLimits = emptyMap(), endedRows = emptySet(), loadingRows = emptySet(), forYouLimit = FOR_YOU_ROUND, forYouEnded = false, forYouLoading = false) }
         loadJob = viewModelScope.launch {
+            launch {
+                library.charts(network = false).takeIf { it.isNotEmpty() }?.let { c -> content.update { it.copy(charts = c) } }
+                val today = LocalDate.now()
+                if (refresh || chartsOnlineDay != today || content.value.charts.isEmpty()) {
+                    val fresh = library.charts(network = true)
+                    if (fresh.isNotEmpty()) { chartsOnlineDay = today; content.update { it.copy(charts = fresh) } }
+                }
+            }
             if (!refresh) rawRecommends.value = library.savedRecommendations() + library.cachedRecommendPlaylistsByPlatform()
             val allListsJob = async { runCatching { library.allPlaylists(auth.netease?.userId, refresh) }.getOrNull() }
             val recsJob = async { runCatching { library.recommendPlaylistsByPlatform(refresh) }.getOrDefault(emptyMap()) }
@@ -276,6 +310,56 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    fun playSmartDaily() = state.value.smartDaily.data?.takeIf { it.isNotEmpty() }?.let {
+        player.playTracks(it, 0, PlayContext(UiText.DailyPicks(), PlayContextKind.SmartDaily))
+    }
+
+    fun loadMoreForYou() {
+        val c = content.value
+        if (c.forYouLoading || c.forYouEnded) return
+        val limit = c.forYouLimit
+        val next = limit + FOR_YOU_ROUND
+        val sources = rawRecommends.value.keys.toList()
+        content.update { it.copy(forYouLoading = true) }
+        forYouJob = viewModelScope.launch {
+            try {
+                coroutineScope {
+                    sources.filter { src -> src !in content.value.endedRows && (rawRecommends.value[src]?.size ?: 0) < next }
+                        .map { src ->
+                            async {
+                                val list = rawRecommends.value[src] ?: return@async
+                                val page = (pages[src] ?: 0) + 1
+                                val added = runCatching { library.moreRecommendations(src, page, list) }.getOrDefault(emptyList())
+                                if (added.isEmpty()) {
+                                    content.update { it.copy(endedRows = it.endedRows + src) }
+                                } else {
+                                    pages[src] = page
+                                    rawRecommends.update { m -> m + (src to (m[src].orEmpty() + added).distinctBy { it.id }) }
+                                }
+                            }
+                        }.awaitAll()
+                }
+                val grew = sources.any { (rawRecommends.value[it]?.size ?: 0) > limit }
+                content.update { if (grew) it.copy(forYouLimit = next) else it.copy(forYouEnded = true) }
+            } finally {
+                content.update { it.copy(forYouLoading = false) }
+            }
+        }
+    }
+
+    fun refreshForYou() {
+        if (content.value.refreshingRows.isNotEmpty()) return
+        forYouJob?.cancel()
+        content.update { it.copy(forYouLimit = FOR_YOU_ROUND, forYouEnded = false, forYouLoading = false) }
+        rawRecommends.value.keys.forEach(::refreshPlatform)
+    }
+
+    fun playChart(chart: Playlist, tracks: List<Track>, index: Int) =
+        player.playTracks(
+            tracks, index, PlayContext(chart.name, PlayContextKind.Playlist, chart.id),
+            matchUnplayable = chart.source !in player.allowedPlaybackSources(),
+        )
+
     fun playRecent(index: Int) = state.value.recent.data?.let { recentSnapshot.value = it; player.playTracks(it, index, PlayContext(UiText.RecentlyPlayed(), PlayContextKind.Recent)) }
     fun consumeMessage() = content.update { it.copy(message = null) }
 }
@@ -304,7 +388,6 @@ data class TrackListUiState(
     val tracks: List<Track>? = null,
     val error: String? = null,
     val currentKey: String? = null,
-
     val sourceOverride: Source? = null,
     val sources: List<Source> = emptyList(),
 )
@@ -330,7 +413,7 @@ class TrackListViewModel @Inject constructor(
         ),
     )
 
-    val state: StateFlow<TrackListUiState> = combine(content, player.state.map { it.track?.key }) { c, key -> c.copy(currentKey = key, sources = player.allowedPlaybackSources().let { a -> Source.entries.filter { it in a } }) }
+    val state: StateFlow<TrackListUiState> = combine(content, player.state.map { it.track?.key }.distinctUntilChanged()) { c, key -> c.copy(currentKey = key, sources = player.allowedPlaybackSources().let { a -> Source.entries.filter { it in a } }) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), content.value)
 
     init {
@@ -377,3 +460,22 @@ class TrackListViewModel @Inject constructor(
         const val LIST_ARG = "list"
     }
 }
+
+internal const val FOR_YOU_ROUND = 8
+
+private val ChartLike = Regex("^(top (50|songs|100|albums)\\b|viral 50)|榜", RegexOption.IGNORE_CASE)
+
+private fun mixForYou(lists: List<List<Playlist>>, limit: Int): List<Playlist> {
+    val out = ArrayList<Playlist>()
+    val seen = HashSet<String>()
+    var round = 0
+    while (round * FOR_YOU_ROUND < limit) {
+        for (i in 0 until FOR_YOU_ROUND) for (list in lists) {
+            list.getOrNull(round * FOR_YOU_ROUND + i)?.let { if (seen.add(it.id)) out += it }
+        }
+        round++
+    }
+    return out
+}
+
+@Volatile private var chartsOnlineDay: LocalDate? = null

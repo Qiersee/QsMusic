@@ -8,8 +8,8 @@
     <string name="qs_saved">Salvas</string>
     <string name="qs_no_playable_songs">Nenhuma faixa disponível</string>
     <string name="qs_added_to_queue">Adicionado à fila</string>
-    <string name="qs_added_to_library_mix">Adicionado ao mix</string>
-    <string name="qs_removed_from_library_mix">Removido do mix</string>
+    <string name="qs_added_to_library_mix">Adicionado ao Passeio</string>
+    <string name="qs_removed_from_library_mix">Removido do Passeio</string>
     <string name="qs_couldn_t_load">Falha ao carregar</string>
     <string name="qs_created_playlist">“%1$s” criada</string>
     <string name="qs_couldn_t_create_playlist">Falha ao criar</string>
@@ -134,10 +134,15 @@
     <string name="qs_choose_artist">Escolher artista</string>
     <string name="qs_checking_favorites">Verificando favoritos</string>
     <string name="qs_couldn_t_load_swipe_left_to_retry">Falha ao carregar. Deslize à esquerda para tentar de novo</string>
-    <string name="qs_like_songs_or_add_a_playlist_to">Curta faixas ou adicione uma playlist ao mix</string>
-    <string name="qs_library_mix">Meu mix</string>
+    <string name="qs_like_songs_or_add_a_playlist_to">Curta faixas ou adicione uma playlist ao Passeio</string>
+    <string name="qs_library_mix">Passeio</string>
+    <string name="qs_roam_all_favorites">Passeie por todos os seus favoritos</string>
+    <string name="qs_roam_tap_to_start">Toque para começar</string>
+    <string name="qs_for_you">Para você</string>
+    <string name="qs_trending_now">Em alta</string>
     <string name="qs_recently_played">Recentes</string>
     <string name="qs_daily_picks">Para hoje</string>
+    <string name="qs_picks_for_you_today">Ouça a seleção de hoje</string>
     <string name="qs_good_morning">Bom dia</string>
     <string name="qs_good_afternoon">Boa tarde</string>
     <string name="qs_good_evening">Boa noite</string>
@@ -219,7 +224,6 @@
     <string name="qs_kugou_concept_vip">KuGou Concept · VIP</string>
     <string name="qs_kugou_concept">KuGou Concept</string>
     <string name="qs_sign_in_page_closed_unexpectedly_try_again">A tela de login fechou. Tente de novo</string>
-    <string name="qs_home_recommended_playlists">Início · Playlists sugeridas</string>
     <string name="qs_show">Mostrar</string>
     <string name="qs_hide">Ocultar</string>
     <string name="qs_home_and_library_liked_songs">Início e biblioteca · Músicas curtidas</string>
@@ -361,8 +365,8 @@
     <string name="qs_remove_library_confirm">Remover da biblioteca?</string>
     <string name="qs_delete_playlist_confirm">Excluir playlist?</string>
     <string name="qs_remove">Remover</string>
-    <string name="qs_remove_from_library_mix">Remover do mix</string>
-    <string name="qs_include_in_library_mix">Incluir no mix</string>
+    <string name="qs_remove_from_library_mix">Remover do Passeio</string>
+    <string name="qs_include_in_library_mix">Incluir no Passeio</string>
     <string name="qs_rename">Renomear</string>
     <string name="qs_change_cover">Alterar capa</string>
     <string name="qs_remove_from_library">Remover da biblioteca</string>
@@ -397,27 +401,26 @@
     <string name="qs_shazam">Shazam</string>
     <plurals name="qs_song_count">
         <item quantity="one">%1$s faixa</item>
-        <item quantity="many">%1$s faixas</item>
+        <item quantity="other">%1$s faixas</item>
+    </plurals>
+    <plurals name="qs_roam_song_count">
+        <item quantity="one">%1$s faixa</item>
         <item quantity="other">%1$s faixas</item>
     </plurals>
     <plurals name="qs_playlist_count">
         <item quantity="one">%1$s playlist</item>
-        <item quantity="many">%1$s playlists</item>
         <item quantity="other">%1$s playlists</item>
     </plurals>
     <plurals name="qs_album_count">
         <item quantity="one">%1$s álbum</item>
-        <item quantity="many">%1$s álbuns</item>
         <item quantity="other">%1$s álbuns</item>
     </plurals>
     <plurals name="qs_day_count">
         <item quantity="one">%1$s dia</item>
-        <item quantity="many">%1$s dias</item>
         <item quantity="other">%1$s dias</item>
     </plurals>
     <plurals name="qs_play_count">
         <item quantity="one">%1$s reprodução</item>
-        <item quantity="many">%1$s reproduções</item>
         <item quantity="other">%1$s reproduções</item>
     </plurals>
     <string name="qs_original_format">Original</string>

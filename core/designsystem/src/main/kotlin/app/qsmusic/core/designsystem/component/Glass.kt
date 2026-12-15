@@ -111,7 +111,6 @@ fun GlassMiniPlayer(
     val deformX = remember { Animatable(0f) }
     val deformY = remember { Animatable(0f) }
     val deformScale = remember { Animatable(1f) }
-
     val swipeX = remember { Animatable(0f) }
     var slideDir by remember { mutableIntStateOf(1) }
 
@@ -134,7 +133,6 @@ fun GlassMiniPlayer(
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-
                     val onButtons = down.position.x > size.width - 88.dp.toPx()
                     highlight.start(down.position)
                     if (onButtons) {
@@ -177,7 +175,6 @@ fun GlassMiniPlayer(
                             if (abs(totalDx) > abs(totalDy) * 1.2f) {
                                 mode = 1
                             } else {
-
                                 break
                             }
                         }

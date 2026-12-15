@@ -230,6 +230,7 @@ class QqMusicApi @Inject constructor(@ApplicationContext context: Context) {
 
     suspend fun playlistTracks(playlistId: String): List<Track> = withContext(Dispatchers.IO) {
         val id = playlistId.removePrefix(PLAYLIST_PREFIX)
+        if (id.startsWith(TOPLIST_PREFIX)) return@withContext toplistTracks(id.removePrefix(TOPLIST_PREFIX))
         val uin = prefs.getString(KEY_UIN, "0") ?: "0"
         val o = getJson("https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg?type=1&json=1&utf8=1&onlysong=0&new_format=1&disstid=$id&format=json&g_tk=5381&loginUin=$uin")
         val songs = (o["cdlist"]?.arr()?.firstOrNull() as? JsonObject)?.get("songlist")?.arr()
@@ -287,6 +288,20 @@ class QqMusicApi @Inject constructor(@ApplicationContext context: Context) {
 
     private fun JsonObject.num(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
+    private fun toplistTracks(topId: String): List<Track> {
+        val payload = buildJsonObject {
+            putJsonObject("comm") { put("ct", 24); put("cv", 0) }
+            putJsonObject("detail") {
+                put("module", "musicToplist.ToplistInfoServer")
+                put("method", "GetDetail")
+                putJsonObject("param") { put("topId", topId.toInt()); put("offset", 0); put("num", 100); put("period", "") }
+            }
+        }
+        val songs = postMusicu(payload).obj("detail")?.obj("data")?.get("songInfoList")?.arr()
+            ?: throw IOException("QQ Music: " + UiText.NoSongs())
+        return songs.mapNotNull { it.toTrack() }
+    }
+
     private fun postMusicu(payload: JsonObject): JsonObject {
         val reqBuilder = Request.Builder()
             .url("https://u.y.qq.com/cgi-bin/musicu.fcg")
@@ -335,5 +350,6 @@ class QqMusicApi @Inject constructor(@ApplicationContext context: Context) {
         private const val KEY_UIN = "uin"
         private const val KEY_NAME = "name"
         const val PLAYLIST_PREFIX = "qq:"
+        const val TOPLIST_PREFIX = "top:"
     }
 }

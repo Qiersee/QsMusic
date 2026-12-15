@@ -16,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import app.qsmusic.core.designsystem.component.liquidGlass
 import app.qsmusic.core.designsystem.component.liquid.LiquidTabMenu
 import app.qsmusic.core.designsystem.component.liquid.TabMenuButtonSize
 import app.qsmusic.core.model.NavStyle
@@ -55,12 +56,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.composable as navComposable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
@@ -220,17 +221,20 @@ fun QsMusicApp() {
     val context = LocalContext.current
     val nav = rememberNavController()
     val nowPlaying = rememberNowPlayingController()
-
+    val ambientPaused = remember(nowPlaying) { androidx.compose.runtime.derivedStateOf { nowPlaying.coversApp } }
+    // Activity-scoped: the same instance the now-playing card uses.
     val player: PlayerViewModel = hiltViewModel()
-    val playback by player.state.collectAsStateWithLifecycle()
+    val playbackState = player.state.collectAsStateWithLifecycle()
+    val playbackError by remember { androidx.compose.runtime.derivedStateOf { playbackState.value.error } }
 
-    LaunchedEffect(playback.error) {
-        playback.error?.let {
+    LaunchedEffect(playbackError) {
+        playbackError?.let {
             Toast.makeText(context, it, Toast.LENGTH_LONG).show()
             player.clearError()
         }
     }
 
+    val backStack by nav.currentBackStack.collectAsState()
     val entry by nav.currentBackStackEntryAsState()
     val currentTab = remember(entry) {
         // openTab keeps Home and at most one other top-level destination.
@@ -248,7 +252,6 @@ fun QsMusicApp() {
     LaunchedEffect(appMessage) {
         appMessage?.let { android.widget.Toast.makeText(appContext, it, android.widget.Toast.LENGTH_SHORT).show(); appVm.consumeMessage() }
     }
-
     val scrollToTopEvents = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     val selectTab: (TopLevel) -> Unit = { tab ->
         val onRoot = entry?.destination?.route == tab.route
@@ -262,9 +265,8 @@ fun QsMusicApp() {
     }
 
     val backdrop = rememberLayerBackdrop()
-    val hasMiniPlayer = playback.track != null
+    val hasMiniPlayer by remember { androidx.compose.runtime.derivedStateOf { playbackState.value.track != null } }
     val designB = appSettings.navStyle == NavStyle.B
-
     var navMenuOpen by remember { mutableStateOf(false) }
     if (!designB) navMenuOpen = false
     BackHandler(navMenuOpen) { navMenuOpen = false }
@@ -302,7 +304,7 @@ fun QsMusicApp() {
             onOpenAlbum = { nav.navigate(Routes.album(it)) },
         ) {
             Box(Modifier.fillMaxSize().background(Qs.colors.background)) {
-
+                // Everything drawn here is what the glass chrome refracts.
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -310,7 +312,7 @@ fun QsMusicApp() {
                         .qsBackdropSource(backdrop)
                         .background(Qs.colors.background),
                 ) {
-                    SharedTransitionLayout { CompositionLocalProvider(LocalSharedTransition provides this, LocalScrollToTopEvents provides scrollToTopEvents) {
+                    SharedTransitionLayout { CompositionLocalProvider(LocalSharedTransition provides this, LocalScrollToTopEvents provides scrollToTopEvents, app.qsmusic.core.designsystem.component.LocalAmbientMotionPaused provides ambientPaused) {
                     NavHost(
                         navController = nav,
                         startDestination = Routes.HOME,
@@ -330,7 +332,6 @@ fun QsMusicApp() {
                             if (isTabSwitch()) slideOutOfContainer(tabDirection(), tween(TAB_MS, easing = PushEasing)) { it / 6 } + fadeOut(tween(TAB_OUT_MS))
                             else slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(PUSH_MS, easing = PushEasing))
                         },
-
                         predictivePopEnterTransition = {
                             if (isTabSwitch()) slideIntoContainer(tabDirection(), tween(TAB_MS, easing = PushEasing)) { it / 6 } + fadeIn(tween(TAB_MS))
                             else slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(PUSH_MS, easing = PushEasing))
@@ -347,9 +348,6 @@ fun QsMusicApp() {
                                 onLogin = { nav.navigate(Routes.NETEASE_LOGIN) },
                                 onOpenList = { nav.navigate(Routes.tracks(it)) },
                                 onOpenPlaylist = { nav.navigate(Routes.playlist(it.id)) },
-                                onOpenTodayPlatformDaily = {
-                                    nav.navigate(Routes.dailyArchiveDetail(java.time.LocalDate.now().toString(), autoPlay = true))
-                                },
                             )
                         }
                         composable(Routes.LIBRARY) {
@@ -527,11 +525,36 @@ fun QsMusicApp() {
                     } }
                 }
 
+                val pageTint = app.qsmusic.core.designsystem.component.PageTint.current
+                val tintAmount by androidx.compose.animation.core.animateFloatAsState(
+                    if (pageTint != null) 1f else 0f,
+                    androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 157.91367f),
+                    label = "chromeTintAmount",
+                )
+                var lastTint by remember { mutableStateOf(androidx.compose.ui.graphics.Color.Black) }
+                androidx.compose.runtime.SideEffect { if (pageTint != null) lastTint = pageTint }
+                val tintColor by androidx.compose.animation.animateColorAsState(pageTint ?: lastTint, androidx.compose.animation.core.tween(360), label = "chromeTint")
+                val topEntry = backStack.lastOrNull()
+                val chromeOnDark = topEntry?.destination?.route == Routes.HOME ||
+                    (topEntry?.destination?.route == Routes.TRACKS &&
+                        topEntry.arguments?.getString(TrackListViewModel.LIST_ARG) == app.qsmusic.feature.home.HomeList.SmartDaily.name) ||
+                    pageTint != null
+                val chromeDark by androidx.compose.animation.core.animateFloatAsState(
+                    if (chromeOnDark) 1f else 0f,
+                    androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 157.91367f),
+                    label = "chromeDark",
+                )
+                val chromeColors = app.qsmusic.core.designsystem.theme.lerpQsColors(
+                    Qs.colors, app.qsmusic.core.designsystem.theme.DarkQsColors, chromeDark,
+                ).let { c ->
+                    c.copy(glassTint = androidx.compose.ui.graphics.lerp(c.glassTint, tintColor.copy(alpha = 0.22f), tintAmount))
+                }
+                CompositionLocalProvider(app.qsmusic.core.designsystem.component.LocalChromeOnDark provides (if (Qs.colors.isDark) 1f else chromeDark)) {
                 if (designB) {
-
                     if (navMenuOpen) {
                         Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { navMenuOpen = false } })
                     }
+                    CompositionLocalProvider(app.qsmusic.core.designsystem.theme.LocalQsColors provides chromeColors) {
                     DesignBChrome(
                         hasMiniPlayer = hasMiniPlayer,
                         menu = { mod ->
@@ -548,9 +571,9 @@ fun QsMusicApp() {
                             )
                         },
                         miniPlayer = { mod ->
-                            GlassMiniPlayer(
+                            CompositionLocalProvider(app.qsmusic.core.designsystem.theme.LocalQsColors provides chromeColors) { GlassMiniPlayer(
                                 backdrop = backdrop,
-                                state = playback,
+                                state = playbackState.value,
                                 onOpen = { navMenuOpen = false; nowPlaying.open() },
                                 onPlayPause = player::togglePlayPause,
                                 onNext = player::next,
@@ -558,7 +581,7 @@ fun QsMusicApp() {
                                 onCapsuleBounds = { nowPlaying.miniCapsule = it },
                                 onArtBounds = { nowPlaying.miniArt = it },
                                 modifier = mod,
-                            )
+                            ) }
                         },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -567,7 +590,9 @@ fun QsMusicApp() {
                             .padding(horizontal = 16.dp)
                             .padding(bottom = 8.dp),
                     )
+                    }
                 } else {
+                CompositionLocalProvider(app.qsmusic.core.designsystem.theme.LocalQsColors provides chromeColors) {
                 GlasmioChrome(
                     backdrop = backdrop,
                     minimize = minimizeState,
@@ -577,9 +602,9 @@ fun QsMusicApp() {
                     onExpand = { minimized = false },
                     onBackToTop = { scrollToTopEvents.tryEmit(Unit); minimized = false },
                     miniPlayer = { mod ->
-                        GlassMiniPlayer(
+                        CompositionLocalProvider(app.qsmusic.core.designsystem.theme.LocalQsColors provides chromeColors) { GlassMiniPlayer(
                             backdrop = backdrop,
-                            state = playback,
+                            state = playbackState.value,
                             onOpen = { nowPlaying.open() },
                             onPlayPause = player::togglePlayPause,
                             onNext = player::next,
@@ -587,7 +612,7 @@ fun QsMusicApp() {
                             onCapsuleBounds = { nowPlaying.miniCapsule = it },
                             onArtBounds = { nowPlaying.miniArt = it },
                             modifier = mod,
-                        )
+                        ) }
                     },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -597,13 +622,15 @@ fun QsMusicApp() {
                         .padding(bottom = 8.dp),
                 )
                 }
+                }
+                }
             }
         }
     } } }
     }
+    }
 }
 
-}
 private val CompactButton = 52.dp
 private val TabsHeight = NavigationBarSurfaceHeight
 private val ChromeGap = 8.dp
@@ -653,23 +680,26 @@ private fun GlasmioChrome(
         val glassLeftAlpha = ((t - 0.55f) / 0.45f).coerceIn(0f, 1f)
         val navBarAlpha = (1f - glassLeftAlpha).coerceIn(0f, 1f)
         if (navBarAlpha > 0.01f) {
-        ProvideGlasmio(backdrop) {
-            GlasmioIconProvider(resolver = resolver) {
-                GlasmioNavigationBar(
-                    items = items,
-                    selectedKey = selected,
-                    onSelected = onSelect,
-                    onReselect = onSelect,
-                    onExpand = onExpand,
-                    compactProgress = minimize,
-                    compactSize = CompactButton,
+            val platter = Modifier.liquidGlass(backdrop)
+            ProvideGlasmio(backdrop) {
+                GlasmioIconProvider(resolver = resolver) {
+                    CompositionLocalProvider(io.github.neoruaa.glasmio.ui.LocalNavigationSurfaceOverride provides platter) {
+                    GlasmioNavigationBar(
+                        items = items,
+                        selectedKey = selected,
+                        onSelected = onSelect,
+                        onReselect = onSelect,
+                        onExpand = onExpand,
+                        compactProgress = minimize,
+                        compactSize = CompactButton,
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .fillMaxWidth()
                             .graphicsLayer { alpha = navBarAlpha },
-                )
+                    )
+                    }
+                }
             }
-        }
         }
         if (glassLeftAlpha > 0.01f) {
             GlassIconButton(

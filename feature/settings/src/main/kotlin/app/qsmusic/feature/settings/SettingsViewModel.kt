@@ -122,6 +122,7 @@ class SettingsViewModel @Inject constructor(
     fun setLyricAlignment(value: LyricAlignment) = viewModelScope.launch { settingsRepository.setLyricAlignment(value) }
     fun setInlineLyric(value: Boolean) = viewModelScope.launch { settingsRepository.setInlineLyric(value) }
     fun setAnimatedArtwork(value: Boolean) = viewModelScope.launch { settingsRepository.setAnimatedArtwork(value) }
+
     val cacheUsage: StateFlow<Long> = offlineCache.usage
     val downloads: StateFlow<List<app.qsmusic.core.model.DownloadItem>> = offlineDownloads.items
     fun refreshCacheUsage() = offlineCache.refresh()
@@ -139,6 +140,8 @@ class SettingsViewModel @Inject constructor(
     fun openDownload(item: app.qsmusic.core.model.DownloadItem) = offlineDownloads.openIntent(item)
     fun setRecommendationOrder(list: List<Source>) = viewModelScope.launch { settingsRepository.setRecommendationOrder(list) }
     fun toggleRecommendation(src: Source) = viewModelScope.launch { settingsRepository.toggleRecommendation(src) }
+    fun setChartOrder(list: List<Source>) = viewModelScope.launch { settingsRepository.setChartOrder(list) }
+    fun toggleChart(src: Source) = viewModelScope.launch { settingsRepository.toggleChart(src) }
     fun setSearchPriority(list: List<Source>) = viewModelScope.launch { settingsRepository.setSearchPriority(list) }
     fun setPlaybackPriority(list: List<Source>) = viewModelScope.launch { settingsRepository.setPlaybackPriority(list) }
     private val _displayLists = MutableStateFlow<List<Playlist>>(emptyList())

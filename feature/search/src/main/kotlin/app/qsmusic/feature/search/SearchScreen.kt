@@ -86,6 +86,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -122,9 +123,7 @@ data class SearchUiState(
     val hits: List<SearchHit> = emptyList(),
     val errors: Map<Source, String> = emptyMap(),
     val searched: Boolean = false,
-
     val artists: List<ArtistProfile> = emptyList(),
-
     val history: List<String> = emptyList(),
 ) {
     val visibleAlbums get() = when (kind) {
@@ -174,7 +173,7 @@ class SearchViewModel @Inject constructor(
     val enabledSearchSources: StateFlow<Set<Source>> = settings.settings
         .map { cfg -> Source.entries.filter { cfg.isFeatureEnabled(it, PlatformFeature.Search) }.toSet() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Source.entries.toSet())
-    val currentKey: StateFlow<String?> = player.state.map { it.track?.key }
+    val currentKey: StateFlow<String?> = player.state.map { it.track?.key }.distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     private var job: Job? = null
 
@@ -281,9 +280,7 @@ fun SearchScreen(contentPadding: PaddingValues, onOpenArtist: (ArtistProfile) ->
 
     val pageBackdrop = rememberLayerBackdrop()
     BoxWithConstraints(Modifier.fillMaxSize().background(Qs.colors.background)) {
-
         val floatMaxWidth = (maxWidth - 140.dp).coerceAtLeast(160.dp)
-
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().qsBackdropSource(pageBackdrop).background(Qs.colors.background),
@@ -437,7 +434,6 @@ fun SearchScreen(contentPadding: PaddingValues, onOpenArtist: (ArtistProfile) ->
                 )
             }
         }
-
         AnimatedVisibility(
             visible = showFloatingSearch,
             enter = fadeIn() + scaleIn(initialScale = 0.8f, animationSpec = spring(dampingRatio = 0.72f, stiffness = 400f)),
@@ -457,7 +453,6 @@ fun SearchScreen(contentPadding: PaddingValues, onOpenArtist: (ArtistProfile) ->
                 onSearch = { focus.clearFocus(); vm.search(); floatingExpanded = false },
             )
         }
-
         app.qsmusic.core.designsystem.component.GlassIconButton(
             pageBackdrop, R.drawable.ic_recognize, UiText.IdentifyMusic(), onClick = onOpenRecognize,
             modifier = Modifier.align(Alignment.TopEnd).padding(top = contentPadding.calculateTopPadding() + 12.dp, end = 16.dp + 44.dp + 6.dp),

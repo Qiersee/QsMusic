@@ -8,7 +8,6 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import app.qsmusic.core.data.di.AppScope
 import app.qsmusic.core.data.kugou.KugouApi
-import app.qsmusic.core.data.netease.NeteaseApi
 import app.qsmusic.core.data.qq.QqMusicApi
 import app.qsmusic.core.data.settings.SettingsRepository
 import app.qsmusic.core.data.youtube.YouTubeStreams
@@ -53,7 +52,6 @@ import javax.inject.Singleton
 class OfflineDownloads @Inject constructor(
     @ApplicationContext private val context: Context,
     private val settings: SettingsRepository,
-    private val netease: NeteaseApi,
     private val kugou: KugouApi,
     private val qq: QqMusicApi,
     private val youtube: YouTubeStreams,
@@ -212,7 +210,6 @@ class OfflineDownloads @Inject constructor(
     }
 
     private suspend fun streamUrl(track: Track, quality: AudioQuality): Pair<String, Map<String, String>>? = when (track.source) {
-        Source.Netease -> netease.songUrl(track.id, quality.neteaseLevel)?.let { it to emptyMap() }
         Source.Kugou -> kugou.songUrl(track.id, quality)?.let { it to emptyMap() }
         Source.QQ -> qq.songUrl(track.id, quality)?.let { it to emptyMap() }
         Source.YouTube -> youtube.audioUrl(track.id)?.let { it to mapOf("User-Agent" to YouTubeStreams.UA) }
@@ -265,9 +262,8 @@ class OfflineDownloads @Inject constructor(
 
     private fun cover(track: Track): ByteArray? {
         val url = track.coverUrl ?: return null
-        val sized = if (track.source == Source.Netease) url.substringBefore("?param=") + "?param=800y800" else url
         return runCatching {
-            http.newCall(Request.Builder().url(sized).build()).execute().use { res ->
+            http.newCall(Request.Builder().url(url).build()).execute().use { res ->
                 if (!res.isSuccessful) null else res.body.bytes().takeIf { it.size in 1..(8 shl 20) }
             }
         }.getOrNull()
@@ -307,6 +303,7 @@ class OfflineDownloads @Inject constructor(
         return Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), item.format.mime ?: "audio/*")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
     }
+
 
     private fun persist() {
         val snapshot = _items.value.filter { it.status == DownloadStatus.Done || it.status == DownloadStatus.Failed }

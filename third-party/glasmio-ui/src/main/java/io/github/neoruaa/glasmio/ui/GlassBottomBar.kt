@@ -744,7 +744,9 @@ fun <T> GlasmioNavigationBar(
             pressProgress = { pressProgressState.value },
             layerBlock = pressLayerBlock,
         )
+        val surfaceOverride = LocalNavigationSurfaceOverride.current
         val navigationGlassModifier = if (sharesContactSurface) Modifier.graphicsLayer(pressLayerBlock)
+        else if (surfaceOverride != null) Modifier.graphicsLayer(pressLayerBlock).then(surfaceOverride)
         else if (morphing) morphingNavigationGlass else remember(
             backdrop,
             containerColor,
@@ -1504,3 +1506,9 @@ internal fun <T> BoxScope.MorphingSelectedNavigationItem(
         }
     }
 }
+
+/**
+ * QsMusic: when non-null, replaces the navigation bar platter's glass (settled and while morphing to compact)
+ * with the given modifier, drawn inside the platter's bounds. The selection indicator keeps Glasmio's lens.
+ */
+val LocalNavigationSurfaceOverride = androidx.compose.runtime.staticCompositionLocalOf<Modifier?> { null }

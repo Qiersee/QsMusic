@@ -8,8 +8,8 @@
     <string name="qs_saved">Gespeichert</string>
     <string name="qs_no_playable_songs">Keine abspielbaren Titel</string>
     <string name="qs_added_to_queue">Zur Warteschlange hinzugefügt</string>
-    <string name="qs_added_to_library_mix">Zum Mediathek-Mix hinzugefügt</string>
-    <string name="qs_removed_from_library_mix">Aus dem Mix entfernt</string>
+    <string name="qs_added_to_library_mix">Zum Streifzug hinzugefügt</string>
+    <string name="qs_removed_from_library_mix">Aus dem Streifzug entfernt</string>
     <string name="qs_couldn_t_load">Laden fehlgeschlagen</string>
     <string name="qs_created_playlist">„%1$s“ erstellt</string>
     <string name="qs_couldn_t_create_playlist">Erstellen fehlgeschlagen</string>
@@ -134,10 +134,15 @@
     <string name="qs_choose_artist">Künstler wählen</string>
     <string name="qs_checking_favorites">Favoriten werden geprüft</string>
     <string name="qs_couldn_t_load_swipe_left_to_retry">Ladefehler. Zum Wiederholen nach links wischen</string>
-    <string name="qs_like_songs_or_add_a_playlist_to">Erst Titel favorisieren oder eine Playlist zum Mix hinzufügen</string>
-    <string name="qs_library_mix">Mediathek-Mix</string>
+    <string name="qs_like_songs_or_add_a_playlist_to">Erst Titel favorisieren oder eine Playlist zum Streifzug hinzufügen</string>
+    <string name="qs_library_mix">Streifzug</string>
+    <string name="qs_roam_all_favorites">Streifzug durch alle Favoriten</string>
+    <string name="qs_roam_tap_to_start">Zum Starten tippen</string>
+    <string name="qs_for_you">Für dich</string>
+    <string name="qs_trending_now">Gerade angesagt</string>
     <string name="qs_recently_played">Zuletzt gehört</string>
     <string name="qs_daily_picks">Tagestipps</string>
+    <string name="qs_picks_for_you_today">Heutige Auswahl hören</string>
     <string name="qs_good_morning">Guten Morgen</string>
     <string name="qs_good_afternoon">Guten Tag</string>
     <string name="qs_good_evening">Guten Abend</string>
@@ -219,7 +224,6 @@
     <string name="qs_kugou_concept_vip">KuGou Concept · VIP</string>
     <string name="qs_kugou_concept">KuGou Concept</string>
     <string name="qs_sign_in_page_closed_unexpectedly_try_again">Anmeldeseite abgestürzt. Erneut versuchen</string>
-    <string name="qs_home_recommended_playlists">Start · Empfohlene Playlists</string>
     <string name="qs_show">Anzeigen</string>
     <string name="qs_hide">Ausblenden</string>
     <string name="qs_home_and_library_liked_songs">Start und Mediathek · Lieblingssongs</string>
@@ -361,8 +365,8 @@
     <string name="qs_remove_library_confirm">Aus Mediathek entfernen?</string>
     <string name="qs_delete_playlist_confirm">Playlist löschen?</string>
     <string name="qs_remove">Entfernen</string>
-    <string name="qs_remove_from_library_mix">Aus Mix entfernen</string>
-    <string name="qs_include_in_library_mix">In Mix aufnehmen</string>
+    <string name="qs_remove_from_library_mix">Aus Streifzug entfernen</string>
+    <string name="qs_include_in_library_mix">Zum Streifzug hinzufügen</string>
     <string name="qs_rename">Umbenennen</string>
     <string name="qs_change_cover">Cover ändern</string>
     <string name="qs_remove_from_library">Aus Mediathek entfernen</string>
@@ -396,7 +400,9 @@
     <string name="qs_wi_fi">Wi-Fi</string>
     <string name="qs_shazam">Shazam</string>
     <plurals name="qs_song_count">
-        <item quantity="one">%1$s Titel</item>
+        <item quantity="other">%1$s Titel</item>
+    </plurals>
+    <plurals name="qs_roam_song_count">
         <item quantity="other">%1$s Titel</item>
     </plurals>
     <plurals name="qs_playlist_count">

@@ -62,6 +62,7 @@ import app.qsmusic.core.model.Track
 import app.qsmusic.core.recommend.DailyArchiveSummary
 import app.qsmusic.core.recommend.RecommendationEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -84,7 +85,6 @@ class DailyArchiveListViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-
             val today = LocalDate.now().toString()
             if (recommend.getDailyPlatformArchive(today).isNullOrEmpty()) {
                 runCatching { library.todayPlatformRecommendations(refresh = false) }.getOrNull()
@@ -190,7 +190,7 @@ class DailyArchiveDetailViewModel @Inject constructor(
     private val _tracks = MutableStateFlow<List<Track>?>(recommend.getDailyPlatformArchive(date))
     private var autoPlayed = false
 
-    val state: StateFlow<DailyArchiveDetailState> = combine(_tracks, player.state.map { it.track?.key }) { list, key ->
+    val state: StateFlow<DailyArchiveDetailState> = combine(_tracks, player.state.map { it.track?.key }.distinctUntilChanged()) { list, key ->
         DailyArchiveDetailState(date, list, key)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DailyArchiveDetailState(date, _tracks.value))
 

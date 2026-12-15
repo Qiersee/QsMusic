@@ -294,7 +294,7 @@ class PlaylistViewModel @Inject constructor(
         ),
     )
 
-    val state: StateFlow<PlaylistUiState> = combine(content, player.state.map { it.track?.key }) { c, key ->
+    val state: StateFlow<PlaylistUiState> = combine(content, player.state.map { it.track?.key }.distinctUntilChanged()) { c, key ->
         c.copy(currentKey = key)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), content.value)
 
@@ -331,19 +331,24 @@ class PlaylistViewModel @Inject constructor(
         if (full != track) content.update { c -> c.copy(tracks = c.tracks?.map { if (it.key == track.key) full else it }) }
     }
 
+    private fun needsMatch(tracks: List<Track>): Boolean {
+        val allowed = player.allowedPlaybackSources()
+        return tracks.isNotEmpty() && tracks.none { it.source in allowed }
+    }
+
     fun play(tracks: List<Track>, index: Int) {
         if (tracks.isEmpty()) return
-        player.playTracks(tracks, index, ctx())
+        player.playTracks(tracks, index, ctx(), matchUnplayable = needsMatch(tracks))
     }
 
     fun play(index: Int) {
         val tracks = content.value.tracks ?: return
-        player.playTracks(tracks, index, ctx())
+        player.playTracks(tracks, index, ctx(), matchUnplayable = needsMatch(tracks))
     }
 
     fun shuffle() {
         val tracks = content.value.tracks?.takeIf { it.isNotEmpty() } ?: return
-        player.playTracks(tracks.shuffled(), 0, ctx())
+        player.playTracks(tracks.shuffled(), 0, ctx(), matchUnplayable = needsMatch(tracks))
     }
 
     fun playNext(track: Track) { player.playNext(track); content.update { it.copy(message = UiText.PlayingNext()) } }

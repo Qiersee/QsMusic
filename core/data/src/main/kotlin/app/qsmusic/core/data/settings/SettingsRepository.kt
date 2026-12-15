@@ -50,6 +50,8 @@ class SettingsRepository @Inject constructor(
     private val playbackPriorityKey = stringPreferencesKey("playback_priority")
     private val recommendationOrderKey = stringPreferencesKey("recommendation_order")
     private val hiddenRecommendationsKey = stringPreferencesKey("hidden_recommendations")
+    private val chartOrderKey = stringPreferencesKey("chart_order")
+    private val hiddenChartsKey = stringPreferencesKey("hidden_charts")
     private val hiddenPlaylistsKey = stringPreferencesKey("hidden_playlists")
     private val pinnedSourcesKey = stringPreferencesKey("pinned_sources")
     private val cacheEnabledKey = booleanPreferencesKey("cache_enabled")
@@ -63,7 +65,6 @@ class SettingsRepository @Inject constructor(
             val p = row.split('\u0001')
             if (p.size < 2 || p[0].isBlank()) null else app.qsmusic.core.model.HiddenPlaylist(p[0], p[1], p.getOrNull(2)?.takeIf { it.isNotBlank() })
         }
-
     private fun parsePriority(raw: String?, spotifyEnabled: Boolean): List<Source> =
         app.qsmusic.core.model.normalizePriority(raw?.split(",")?.mapNotNull { runCatching { Source.valueOf(it) }.getOrNull() }.orEmpty())
             .filter { it != Source.Spotify || spotifyEnabled }
@@ -82,7 +83,6 @@ class SettingsRepository @Inject constructor(
                 raw == null -> source.supportedFeatures().toSet()
                 raw == "NONE" || raw.isBlank() -> emptySet()
                 else -> {
-
                     val seen = prefs[seenKey(source)]?.split(",")?.mapNotNull { runCatching { PlatformFeature.valueOf(it) }.getOrNull() }?.toSet()
                         ?: if (source == Source.Netease || source == Source.Spotify) PlatformFeature.entries.toSet()
                         else setOf(PlatformFeature.Search, PlatformFeature.Playback, PlatformFeature.Lyrics)
@@ -108,6 +108,8 @@ class SettingsRepository @Inject constructor(
             playbackPriority = parsePriority(prefs[playbackPriorityKey], spotifyEnabled),
             recommendationOrder = parsePriority(prefs[recommendationOrderKey] ?: prefs[playbackPriorityKey], spotifyEnabled),
             hiddenRecommendations = Source.entries.filter { it.name in prefs[hiddenRecommendationsKey].orEmpty().split(",") }.toSet(),
+            chartOrder = parsePriority(prefs[chartOrderKey], spotifyEnabled),
+            hiddenCharts = Source.entries.filter { it.name in prefs[hiddenChartsKey].orEmpty().split(",") }.toSet(),
             hiddenPlaylists = parseHidden(prefs[hiddenPlaylistsKey]),
             pinnedSources = prefs[pinnedSourcesKey].orEmpty().split(",").mapNotNull { runCatching { Source.valueOf(it) }.getOrNull() }.toSet(),
             cacheEnabled = prefs[cacheEnabledKey] ?: false,
@@ -124,7 +126,7 @@ class SettingsRepository @Inject constructor(
         cacheLimitKey, cacheQualityKey, downloadFormatKey, downloadQualityKey,
         themeKey, libraryLayoutKey, tabReselectKey, navStyleKey, lyricAlignmentKey,
         wifiQualityKey, cellularQualityKey, searchPriorityKey, playbackPriorityKey,
-        recommendationOrderKey, hiddenRecommendationsKey, hiddenPlaylistsKey, pinnedSourcesKey,
+        recommendationOrderKey, hiddenRecommendationsKey, chartOrderKey, hiddenChartsKey, hiddenPlaylistsKey, pinnedSourcesKey,
     ) + Source.entries.flatMap { listOf(platformKey(it), seenKey(it)) }
 
     internal suspend fun backupPreferences(): Map<String, String> {
@@ -227,6 +229,17 @@ class SettingsRepository @Inject constructor(
         }
     }
 
+    suspend fun setChartOrder(list: List<Source>) {
+        context.dataStore.edit { it[chartOrderKey] = list.joinToString(",") { s -> s.name } }
+    }
+    suspend fun toggleChart(src: Source) {
+        context.dataStore.edit { prefs ->
+            val hidden = prefs[hiddenChartsKey].orEmpty().split(",").filter { it.isNotBlank() }.toMutableSet()
+            if (!hidden.add(src.name)) hidden.remove(src.name)
+            prefs[hiddenChartsKey] = hidden.joinToString(",")
+        }
+    }
+
     suspend fun setSearchPriority(list: List<Source>) {
         context.dataStore.edit { it[searchPriorityKey] = list.joinToString(",") { s -> s.name } }
     }
@@ -249,6 +262,7 @@ class SettingsRepository @Inject constructor(
     suspend fun setDownloadFormat(value: app.qsmusic.core.model.DownloadFormat) { context.dataStore.edit { it[downloadFormatKey] = value.name } }
     suspend fun setDownloadQuality(value: AudioQuality) { context.dataStore.edit { it[downloadQualityKey] = value.name } }
     suspend fun setDownloadDir(value: String?) { context.dataStore.edit { if (value == null) it.remove(downloadDirKey) else it[downloadDirKey] = value } }
+
     suspend fun setPinnedSources(sources: Set<Source>) {
         context.dataStore.edit { it[pinnedSourcesKey] = sources.joinToString(",") { s -> s.name } }
     }

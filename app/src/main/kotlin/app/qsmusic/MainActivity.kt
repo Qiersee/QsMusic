@@ -11,6 +11,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.qsmusic.core.designsystem.component.reapplyStatusBarIconRequests
 import app.qsmusic.core.designsystem.theme.QsMusicTheme
 import app.qsmusic.core.model.ThemeMode
 import app.qsmusic.navigation.QsMusicApp
@@ -37,6 +38,7 @@ class MainActivity : ComponentActivity() {
             }
             LaunchedEffect(barStyle) {
                 enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+                reapplyStatusBarIconRequests(window)
             }
             QsMusicTheme(settings.themeMode) {
                 QsMusicApp()

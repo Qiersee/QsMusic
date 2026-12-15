@@ -207,6 +207,7 @@ class AppleMusicApi @Inject constructor(@ApplicationContext context: Context) {
 
     suspend fun libraryPlaylistTracks(playlistId: String): List<Track> = withContext(Dispatchers.IO) {
         val rawId = playlistId.removePrefix(PLAYLIST_PREFIX)
+        if (rawId == CHART_ID) return@withContext publicChart()
         val isCatalog = rawId.startsWith(CATALOG_PREFIX)
         val id = rawId.removePrefix(CATALOG_PREFIX)
         val out = mutableListOf<Track>()
@@ -257,6 +258,7 @@ class AppleMusicApi @Inject constructor(@ApplicationContext context: Context) {
 
     private fun mediaUserToken(): String? = CookieManager.getInstance().getCookie("https://music.apple.com")
         ?.split(';')?.map { it.trim() }?.firstOrNull { it.startsWith("media-user-token=") }?.substringAfter('=')
+
 
     suspend fun lovedSongIds(ids: List<String>): Set<String> = withContext(Dispatchers.IO) {
         if (ids.isEmpty()) return@withContext emptySet()
@@ -320,6 +322,22 @@ class AppleMusicApi @Inject constructor(@ApplicationContext context: Context) {
         throw IOException("Apple Music: " + UiText.MissingAccessToken())
     }
 
+    private fun publicChart(): List<Track> {
+        val feed = json.parseToJsonElement(fetch("https://rss.marketingtools.apple.com/api/v2/$storefront/music/most-played/100/songs.json"))
+            .jsonObject["feed"] as? JsonObject ?: throw IOException("Apple Music: " + UiText.InvalidResponse())
+        val rows = (feed["results"] as? kotlinx.serialization.json.JsonArray).orEmpty().filterIsInstance<JsonObject>()
+        return rows.mapNotNull { r ->
+            val id = r.text("id") ?: return@mapNotNull null
+            val name = r.text("name") ?: return@mapNotNull null
+            val artist = r.text("artistName").orEmpty()
+            Track(
+                Source.AppleMusic, id, name,
+                listOf(Artist(r.text("artistId")?.let { "am:$it" }.orEmpty(), artist.ifBlank { UiText.UnknownArtist() })),
+                "", r.text("artworkUrl100")?.replace("100x100bb", "600x600bb"), 0,
+            )
+        }.ifEmpty { throw IOException("Apple Music: " + UiText.NoSongs()) }
+    }
+
     private fun fetch(url: String): String {
         val req = Request.Builder().url(url).header("User-Agent", UA).header("Accept-Language", "en-US,en;q=0.9").build()
         http.newCall(req).execute().use { res ->
@@ -339,5 +357,6 @@ class AppleMusicApi @Inject constructor(@ApplicationContext context: Context) {
         private const val KEY_STOREFRONT = "storefront"
         const val PLAYLIST_PREFIX = "am:"
         private const val CATALOG_PREFIX = "cat:"
+        const val CHART_ID = "chart:top"
     }
 }

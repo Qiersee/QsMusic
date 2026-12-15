@@ -1133,13 +1133,22 @@ fun HiddenPlaylistsScreen(contentPadding: PaddingValues, onBack: () -> Unit, vie
     val missing = settings.hiddenPlaylists.filterNot { p -> lists.any { it.id == p.id } }
     var leaving by remember { mutableStateOf(emptySet<String>()) }
     SettingsPage(UiText.PlaylistOrderAndVisibility(), contentPadding, onBack) {
-        SettingsGroup(title = UiText.HomeRecommendedPlaylists()) {
+        SettingsGroup(title = UiText.ForYou()) {
             SettingsReorderList(settings.recommendationOrder, { it.label }, viewModel::setRecommendationOrder,
                 leading = { PlatformLogo(it, size = 20.dp, color = Qs.colors.label) },
                 trailing = { src ->
                     val visible = src !in settings.hiddenRecommendations
                     Text(if (visible) UiText.Show() else UiText.Hide(), color = if (visible) Qs.colors.accent else Qs.colors.secondaryLabel,
                         modifier = Modifier.clickable { viewModel.toggleRecommendation(src) }.padding(8.dp))
+                })
+        }
+        SettingsGroup(title = UiText.TrendingNow()) {
+            SettingsReorderList(settings.chartOrder, { it.label }, viewModel::setChartOrder,
+                leading = { PlatformLogo(it, size = 20.dp, color = Qs.colors.label) },
+                trailing = { src ->
+                    val visible = src !in settings.hiddenCharts
+                    Text(if (visible) UiText.Show() else UiText.Hide(), color = if (visible) Qs.colors.accent else Qs.colors.secondaryLabel,
+                        modifier = Modifier.clickable { viewModel.toggleChart(src) }.padding(8.dp))
                 })
         }
         listOf(true, false).forEach { liked ->

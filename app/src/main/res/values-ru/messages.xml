@@ -8,8 +8,8 @@
     <string name="qs_saved">Сохранённые</string>
     <string name="qs_no_playable_songs">Нет доступных треков</string>
     <string name="qs_added_to_queue">Добавлено в очередь</string>
-    <string name="qs_added_to_library_mix">Добавлено в микс</string>
-    <string name="qs_removed_from_library_mix">Удалено из микса</string>
+    <string name="qs_added_to_library_mix">Добавлено в странствие</string>
+    <string name="qs_removed_from_library_mix">Удалено из странствия</string>
     <string name="qs_couldn_t_load">Ошибка загрузки</string>
     <string name="qs_created_playlist">Создано «%1$s»</string>
     <string name="qs_couldn_t_create_playlist">Ошибка создания</string>
@@ -134,10 +134,15 @@
     <string name="qs_choose_artist">Выберите исполнителя</string>
     <string name="qs_checking_favorites">Проверка избранного</string>
     <string name="qs_couldn_t_load_swipe_left_to_retry">Ошибка загрузки. Проведите влево для повтора</string>
-    <string name="qs_like_songs_or_add_a_playlist_to">Сначала добавьте треки в избранное или плейлист в микс</string>
-    <string name="qs_library_mix">Микс коллекции</string>
+    <string name="qs_like_songs_or_add_a_playlist_to">Сначала добавьте треки в избранное или плейлист в странствие</string>
+    <string name="qs_library_mix">Странствие</string>
+    <string name="qs_roam_all_favorites">Странствие по всему избранному</string>
+    <string name="qs_roam_tap_to_start">Нажмите, чтобы начать</string>
+    <string name="qs_for_you">Для вас</string>
+    <string name="qs_trending_now">Сейчас в тренде</string>
     <string name="qs_recently_played">Недавние</string>
     <string name="qs_daily_picks">Микс дня</string>
+    <string name="qs_picks_for_you_today">Слушать подборку дня</string>
     <string name="qs_good_morning">Доброе утро</string>
     <string name="qs_good_afternoon">Добрый день</string>
     <string name="qs_good_evening">Добрый вечер</string>
@@ -219,7 +224,6 @@
     <string name="qs_kugou_concept_vip">KuGou Concept · VIP</string>
     <string name="qs_kugou_concept">KuGou Concept</string>
     <string name="qs_sign_in_page_closed_unexpectedly_try_again">Страница входа закрылась. Повторите попытку</string>
-    <string name="qs_home_recommended_playlists">Главная · Рекомендации</string>
     <string name="qs_show">Показать</string>
     <string name="qs_hide">Скрыть</string>
     <string name="qs_home_and_library_liked_songs">Главная и медиатека · Любимые треки</string>
@@ -361,8 +365,8 @@
     <string name="qs_remove_library_confirm">Убрать из медиатеки?</string>
     <string name="qs_delete_playlist_confirm">Удалить плейлист?</string>
     <string name="qs_remove">Убрать</string>
-    <string name="qs_remove_from_library_mix">Убрать из микса</string>
-    <string name="qs_include_in_library_mix">Включить в микс</string>
+    <string name="qs_remove_from_library_mix">Убрать из странствия</string>
+    <string name="qs_include_in_library_mix">Добавить в странствие</string>
     <string name="qs_rename">Переименовать</string>
     <string name="qs_change_cover">Сменить обложку</string>
     <string name="qs_remove_from_library">Убрать из медиатеки</string>
@@ -396,6 +400,12 @@
     <string name="qs_wi_fi">Wi-Fi</string>
     <string name="qs_shazam">Shazam</string>
     <plurals name="qs_song_count">
+        <item quantity="one">%1$s трек</item>
+        <item quantity="few">%1$s трека</item>
+        <item quantity="many">%1$s треков</item>
+        <item quantity="other">%1$s треков</item>
+    </plurals>
+    <plurals name="qs_roam_song_count">
         <item quantity="one">%1$s трек</item>
         <item quantity="few">%1$s трека</item>
         <item quantity="many">%1$s треков</item>

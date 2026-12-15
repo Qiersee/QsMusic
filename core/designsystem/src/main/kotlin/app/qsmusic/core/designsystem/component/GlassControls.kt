@@ -54,6 +54,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -79,7 +80,10 @@ import kotlin.math.sin
 import kotlin.math.tanh
 import app.qsmusic.core.designsystem.R
 import app.qsmusic.core.designsystem.component.liquid.InteractiveHighlight
+import app.qsmusic.core.designsystem.theme.DarkQsColors
+import app.qsmusic.core.designsystem.theme.LocalQsColors
 import app.qsmusic.core.designsystem.theme.Qs
+import androidx.compose.runtime.CompositionLocalProvider
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -103,6 +107,7 @@ fun GlassButton(
     enabled: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) = GlassSurface(backdrop, { _, _ -> onClick() }, modifier, contentDescription, enabled, content = content)
+
 
 val LocalScrollToTopEvents = staticCompositionLocalOf<SharedFlow<Unit>> { MutableSharedFlow() }
 
@@ -146,7 +151,7 @@ private fun GlassSurface(
 ) {
     val glasmio = glasmioBackdropOf(backdrop)
     if (glasmio != null) {
-        GlasmioGlassSurface(glasmio, onTap, modifier, contentDescription, enabled, content)
+        GlasmioGlassSurface(glasmio, onTap, modifier, contentDescription, enabled, content = content)
         return
     }
     val colors = Qs.colors
@@ -241,6 +246,23 @@ fun ExpandableGlassSearch(
         if (expanded) runCatching { focusRequester.requestFocus() }
     }
     val colors = Qs.colors
+    val body: @Composable BoxScope.() -> Unit = {
+        ExpandableGlassSearchBody(expanded, query, onQueryChange, onExpandedChange, placeholder, tint, onSearch, focusRequester)
+    }
+    val glasmio = glasmioBackdropOf(backdrop)
+    if (glasmio != null) {
+        GlasmioGlassSurface(
+            glasmio,
+            onTap = { _, _ -> if (!expanded) onExpandedChange(true) },
+            modifier = modifier.width(width).height(44.dp),
+            contentDescription = if (expanded) null else UiText.Search(),
+            enabled = true,
+            clickable = !expanded,
+            contentAlignment = Alignment.CenterStart,
+            content = body,
+        )
+        return
+    }
     val scope = rememberCoroutineScope()
     val highlight = remember(scope) { InteractiveHighlight(scope) }
     val rimAlpha = if (colors.isDark) 0.14f else 0.45f
@@ -257,7 +279,6 @@ fun ExpandableGlassSearch(
                     blur(2f.dp.toPx())
                     lens(12f.dp.toPx(), 24f.dp.toPx())
                 },
-
                 layerBlock = if (!expanded) {
                     {
                         val w = size.width
@@ -289,7 +310,22 @@ fun ExpandableGlassSearch(
                 } else Modifier,
             ),
         contentAlignment = Alignment.CenterStart,
-    ) {
+        content = body,
+    )
+}
+
+@Composable
+private fun BoxScope.ExpandableGlassSearchBody(
+    expanded: Boolean,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onExpandedChange: (Boolean) -> Unit,
+    placeholder: String,
+    tint: Color,
+    onSearch: () -> Unit,
+    focusRequester: FocusRequester,
+) {
+    run {
         if (!expanded) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Icon(painterResource(R.drawable.ic_search), UiText.Search(), tint = tint, modifier = Modifier.size(21.dp))
@@ -374,7 +410,6 @@ data class GlassAction(
     val icon: Int,
     val contentDescription: String,
     val onClick: () -> Unit = {},
-
     val menu: (() -> List<MorphMenuItem>)? = null,
 )
 
@@ -438,13 +473,15 @@ fun GlassPage(
     val backdrop = rememberLayerBackdrop()
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val chrome by animateFloatAsState(if (titleVisible) 1f else 0f, tween(220), label = "glassPageChrome")
+    val tinted = background != Qs.colors.background && background.luminance() < 0.35f
+    if (tinted) PageTint.Register(background)
+    val barColors = if (tinted) DarkQsColors.copy(glassTint = background.copy(alpha = 0.16f)) else Qs.colors
     val inner = PaddingValues(
         top = if (fullBleed) 0.dp else statusTop + GlassPageBarHeight,
         bottom = contentPadding.calculateBottomPadding(),
     )
     Box(modifier.fillMaxSize().background(background)) {
         Box(Modifier.fillMaxSize().qsBackdropSource(backdrop).background(background)) { content(inner) }
-
         val solid = statusTop + GlassPageBarHeight
         val fadeHeight = solid + 32.dp
         val solidStop = solid / fadeHeight
@@ -469,6 +506,7 @@ fun GlassPage(
                 .height(GlassPageBarHeight)
                 .padding(horizontal = 16.dp),
         ) {
+        CompositionLocalProvider(LocalQsColors provides barColors) {
             if (title != null) {
                 Text(
                     title,
@@ -488,6 +526,7 @@ fun GlassPage(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) { actions(backdrop) }
+        }
         }
     }
 }

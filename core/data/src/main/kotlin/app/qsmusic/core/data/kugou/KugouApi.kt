@@ -314,6 +314,31 @@ class KugouApi @Inject constructor(@ApplicationContext context: Context) {
         lists.distinctBy { it.id }
     }
 
+    private fun rankTracks(rankId: String): List<Track> {
+        val out = ArrayList<Track>()
+        for (page in 1..4) {
+            val o = getJson("https://m.kugou.com/rank/info/?rankid=$rankId&page=$page&json=true").jsonObject
+            val rows = (o["songs"] as? JsonObject)?.get("list")?.arr().orEmpty().filterIsInstance<JsonObject>()
+            if (rows.isEmpty()) break
+            for (d in rows) {
+                val hash = d.str("hash")?.takeIf { it.isNotBlank() } ?: continue
+                val raw = d.str("filename") ?: continue
+                val parts = raw.split(" - ", limit = 2)
+                val singer = if (parts.size == 2) parts[0].trim() else ""
+                val title = d.str("songname")?.takeIf { it.isNotBlank() } ?: if (parts.size == 2) parts[1].trim() else raw.trim()
+                val artists = singer.split("、", "/", ",").map { it.trim() }.filter { it.isNotEmpty() }.map { Artist("", it) }
+                val cover = (d.str("album_sizable_cover") ?: (d["trans_param"] as? JsonObject)?.str("union_cover"))
+                    ?.replace("{size}", "400")?.https()
+                val dur = (d["duration"]?.jsonPrimitiveOrNull()?.longOrNull ?: 0L) * 1000L
+                out += Track(
+                    Source.Kugou, hash, title, artists.ifEmpty { listOf(Artist("", UiText.UnknownArtist())) }, "", cover, dur,
+                ).withCatalog()
+            }
+        }
+        if (out.isEmpty()) throw IOException("KuGou: " + UiText.NoSongs())
+        return out.distinctBy { it.id }
+    }
+
     private fun cloudTracks(id: String): List<Track> {
         val songs = mutableListOf<Track>()
         for (page in 0 until 50) {
@@ -362,6 +387,7 @@ class KugouApi @Inject constructor(@ApplicationContext context: Context) {
     suspend fun playlistTracks(playlistId: String): List<Track> = withContext(Dispatchers.IO) {
         val sid = playlistId.removePrefix(PLAYLIST_PREFIX)
         if (sid.startsWith("cloud:")) return@withContext cloudTracks(sid.removePrefix("cloud:"))
+        if (sid.startsWith(RANK_PREFIX)) return@withContext rankTracks(sid.removePrefix(RANK_PREFIX))
         runCatching {
             val o = getJson("https://m.kugou.com/plist/list/$sid?json=true").jsonObject
             val info = (o["list"] as? JsonObject)?.get("list")?.let { it as? JsonObject }?.get("info")?.arr().orEmpty()
@@ -494,7 +520,7 @@ class KugouApi @Inject constructor(@ApplicationContext context: Context) {
 
     companion object {
         const val PLAYLIST_PREFIX = "kg:"
-
+        const val RANK_PREFIX = "rank:"
         private const val APPID = "3116"
         private const val CLIENTVER = "11440"
         private const val AND_SALT = "LnT6xpN3khm36zse0QzvmgTZ3waWdRSA"

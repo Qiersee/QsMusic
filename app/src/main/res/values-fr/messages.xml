@@ -8,8 +8,8 @@
     <string name="qs_saved">Enregistrées</string>
     <string name="qs_no_playable_songs">Aucun titre lisible</string>
     <string name="qs_added_to_queue">Ajouté à la file</string>
-    <string name="qs_added_to_library_mix">Ajouté au mix</string>
-    <string name="qs_removed_from_library_mix">Retiré du mix</string>
+    <string name="qs_added_to_library_mix">Ajouté à Errance</string>
+    <string name="qs_removed_from_library_mix">Retiré d\'Errance</string>
     <string name="qs_couldn_t_load">Échec du chargement</string>
     <string name="qs_created_playlist">« %1$s » créée</string>
     <string name="qs_couldn_t_create_playlist">Création impossible</string>
@@ -134,10 +134,15 @@
     <string name="qs_choose_artist">Choisir un artiste</string>
     <string name="qs_checking_favorites">Vérification des favoris</string>
     <string name="qs_couldn_t_load_swipe_left_to_retry">Échec du chargement. Balayez vers la gauche pour réessayer</string>
-    <string name="qs_like_songs_or_add_a_playlist_to">Ajoutez des favoris ou une playlist au mix</string>
-    <string name="qs_library_mix">Mix perso</string>
+    <string name="qs_like_songs_or_add_a_playlist_to">Ajoutez des favoris ou une playlist à Errance</string>
+    <string name="qs_library_mix">Errance</string>
+    <string name="qs_roam_all_favorites">Errer parmi tous vos favoris</string>
+    <string name="qs_roam_tap_to_start">Touchez pour commencer</string>
+    <string name="qs_for_you">Pour vous</string>
+    <string name="qs_trending_now">Tendances</string>
     <string name="qs_recently_played">Écoutes récentes</string>
     <string name="qs_daily_picks">Sélection du jour</string>
+    <string name="qs_picks_for_you_today">Écouter la sélection du jour</string>
     <string name="qs_good_morning">Bonjour</string>
     <string name="qs_good_afternoon">Bon après-midi</string>
     <string name="qs_good_evening">Bonsoir</string>
@@ -219,7 +224,6 @@
     <string name="qs_kugou_concept_vip">KuGou Concept · VIP</string>
     <string name="qs_kugou_concept">KuGou Concept</string>
     <string name="qs_sign_in_page_closed_unexpectedly_try_again">Page de connexion fermée. Réessayez</string>
-    <string name="qs_home_recommended_playlists">Accueil · Playlists suggérées</string>
     <string name="qs_show">Afficher</string>
     <string name="qs_hide">Masquer</string>
     <string name="qs_home_and_library_liked_songs">Accueil et bibliothèque · Titres aimés</string>
@@ -361,8 +365,8 @@
     <string name="qs_remove_library_confirm">Retirer de la bibliothèque ?</string>
     <string name="qs_delete_playlist_confirm">Supprimer la playlist ?</string>
     <string name="qs_remove">Retirer</string>
-    <string name="qs_remove_from_library_mix">Retirer du mix</string>
-    <string name="qs_include_in_library_mix">Inclure dans le mix</string>
+    <string name="qs_remove_from_library_mix">Retirer d\'Errance</string>
+    <string name="qs_include_in_library_mix">Ajouter à Errance</string>
     <string name="qs_rename">Renommer</string>
     <string name="qs_change_cover">Changer la pochette</string>
     <string name="qs_remove_from_library">Retirer de la bibliothèque</string>
@@ -397,27 +401,26 @@
     <string name="qs_shazam">Shazam</string>
     <plurals name="qs_song_count">
         <item quantity="one">%1$s titre</item>
-        <item quantity="many">%1$s titres</item>
+        <item quantity="other">%1$s titres</item>
+    </plurals>
+    <plurals name="qs_roam_song_count">
+        <item quantity="one">%1$s titre</item>
         <item quantity="other">%1$s titres</item>
     </plurals>
     <plurals name="qs_playlist_count">
         <item quantity="one">%1$s playlist</item>
-        <item quantity="many">%1$s playlists</item>
         <item quantity="other">%1$s playlists</item>
     </plurals>
     <plurals name="qs_album_count">
         <item quantity="one">%1$s album</item>
-        <item quantity="many">%1$s albums</item>
         <item quantity="other">%1$s albums</item>
     </plurals>
     <plurals name="qs_day_count">
         <item quantity="one">%1$s jour</item>
-        <item quantity="many">%1$s jours</item>
         <item quantity="other">%1$s jours</item>
     </plurals>
     <plurals name="qs_play_count">
         <item quantity="one">%1$s écoute</item>
-        <item quantity="many">%1$s écoutes</item>
         <item quantity="other">%1$s écoutes</item>
     </plurals>
     <string name="qs_original_format">Original</string>

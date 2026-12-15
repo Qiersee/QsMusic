@@ -89,7 +89,6 @@ class LibraryRepository @Inject constructor(
         cache.saveLists("lists:$owner", list)
     }
     private val coverPrefs = context.getSharedPreferences("playlist_covers", Context.MODE_PRIVATE)
-
     private val orderPrefs = context.getSharedPreferences("library_order", Context.MODE_PRIVATE)
     private fun localOrder(): List<String> = orderPrefs.getString("ids", null)?.split("\n")?.filter { it.isNotBlank() }.orEmpty()
     private val coverDir: File by lazy { File(context.filesDir, "covers").apply { mkdirs() } }
@@ -109,7 +108,6 @@ class LibraryRepository @Inject constructor(
     suspend fun recommendPlaylistsByPlatform(refresh: Boolean = false): Map<Source, List<Playlist>> = kotlinx.coroutines.supervisorScope {
         val today = LocalDate.now()
         val cfg = settings.currentSettings()
-
         val owners = Source.entries.associateWith(::owner)
         val session = spotifyAuth.sessionKey
         val cached = if (refresh) emptyMap() else cachedRecommendPlaylistsByPlatform()
@@ -238,6 +236,7 @@ class LibraryRepository @Inject constructor(
         pool.distinctBy { TrackIdentity.canonicalKey(it) }.shuffled()
     }
 
+    /** Use an actual upcoming queue when available, then the platform's own daily or playlist feed. */
     suspend fun platformQueue(sources: List<Source>, seed: Track?): List<Track> = kotlinx.coroutines.supervisorScope {
         val jobs = sources.map { src -> async {
             val queue = runCatching {
@@ -300,16 +299,13 @@ class LibraryRepository @Inject constructor(
     suspend fun smartDailyRecommendations(forceRefresh: Boolean = false): List<Track> {
         val cfg = settings.currentSettings()
         val allowed = Source.entries.filter { cfg.isFeatureEnabled(it, PlatformFeature.Playback) }.toSet()
-
         val seeds = buildList {
             addAll(memory.history.value)
             cachedDailySongs()?.let { addAll(it) }
             recommend.getDailyPlatformArchive(LocalDate.now().toString())?.let { addAll(it) }
         }
-
         val liked = allLikedPlaylists().flatMap { p -> storedPlaylistTracks(p.id).orEmpty().take(80) }
         if (liked.isNotEmpty()) runCatching { recommend.ingestCandidates(liked, baselineBoost = 0.3, markLiked = true) }
-
         if (forceRefresh || recommend.cachedDailySmartPlaylist() == null) {
             val names = runCatching { recommend.topArtistNames(4) }.getOrDefault(emptyList())
             val discovered = kotlinx.coroutines.coroutineScope {
@@ -340,7 +336,6 @@ class LibraryRepository @Inject constructor(
     @Volatile private var neteaseOrdered: List<Playlist>? = null
     @Volatile private var kugouOrdered: List<Playlist>? = null
     @Volatile private var spotifyOrdered: List<Playlist>? = null
-
     @Volatile private var qqOrdered: List<Playlist>? = null
     @Volatile private var appleOrdered: List<Playlist>? = null
     @Volatile private var youtubeOrdered: List<Playlist>? = null
@@ -365,7 +360,6 @@ class LibraryRepository @Inject constructor(
         val order = localOrder()
         if (order.isEmpty()) return liked + others
         val rank = order.withIndex().associate { it.value to it.index }
-
         val (known, fresh) = others.partition { it.id in rank }
         return liked + fresh + known.sortedBy { rank.getValue(it.id) }
     }
@@ -423,7 +417,6 @@ class LibraryRepository @Inject constructor(
 
     suspend fun setPlaylistCover(playlist: Playlist, sourceUri: Uri): Playlist = withContext(Dispatchers.IO) {
         val file = File(coverDir, "${safeName(playlist.id)}_${System.currentTimeMillis()}.jpg")
-
         coverPrefs.getString(playlist.id, null)?.let { old -> runCatching { File(old).delete() } }
         context.contentResolver.openInputStream(sourceUri)?.use { input ->
             file.outputStream().use { output -> input.copyTo(output) }
@@ -493,11 +486,13 @@ class LibraryRepository @Inject constructor(
     }
 
     fun inLibrary(id: String): Boolean = mergedPlaylists()?.any { it.id == id } == true
+
     fun canAddToLibrary(playlist: Playlist): Boolean = when (playlist.source) {
         Source.Netease -> account.profile.value != null && playlist.creatorId != account.profile.value?.userId
         Source.Spotify -> spotifyAuth.loggedIn.value
         else -> false
     } && !inLibrary(playlist.id) && !playlist.id.startsWith("local:")
+
     suspend fun addPlaylistToLibrary(playlist: Playlist) {
         when (playlist.source) {
             Source.Netease -> netease.subscribePlaylist(playlist.id)
@@ -506,6 +501,8 @@ class LibraryRepository @Inject constructor(
         }
         allPlaylists(account.profile.value?.userId, refresh = true)
     }
+
+    /** Deletes an own playlist, or removes a collected one from the library. */
     suspend fun removePlaylist(playlist: Playlist) {
         when (playlist.source) {
             Source.Spotify -> {
@@ -547,6 +544,7 @@ class LibraryRepository @Inject constructor(
 
     internal fun notifyBackupRestored() { _libraryVersion.value++ }
 
+    /** Saves a new order for NetEase own playlists. */
     fun orderLocally(items: List<Playlist>, liked: Boolean) {
         val key = if (liked) "likedIds" else "ids"
         val old = orderPrefs.getString(key, null)?.split("\n").orEmpty()
@@ -564,6 +562,25 @@ class LibraryRepository @Inject constructor(
         }
     }
 
+    suspend fun charts(network: Boolean): List<Pair<Playlist, List<Track>>> = kotlinx.coroutines.supervisorScope {
+        val cfg = settings.currentSettings()
+        val defs = CHARTS.filter { p -> cfg.isFeatureEnabled(p.source, PlatformFeature.Playback) }
+        defs.map { p ->
+            async {
+                val stored = storedPlaylistTracks(p.id)
+                val list = if (network) {
+                    runCatching { playlistTracks(p.id, refresh = true) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: stored
+                } else stored
+                list?.takeIf { it.isNotEmpty() }?.let {
+                    val chart = p.copy(coverUrl = it.firstNotNullOfOrNull { t -> t.coverUrl }, trackCount = it.size)
+                    playlists[chart.id] = chart
+                    chart to it
+                }
+            }
+        }.mapNotNull { it.await() }
+    }
+
+    /** A playlist seen earlier in this session. */
     fun cachedPlaylist(id: String): Playlist? = playlists[id]?.let(::applyCustomCover)
 
     fun cachedPlaylistTracks(id: String) = tracks[bucket(id)]
@@ -636,6 +653,21 @@ class LibraryRepository @Inject constructor(
         }
         if (SpotifyApi.isSpotifyId(id)) fillSpotifyDetails(id, fresh)
         return fresh
+    }
+
+    private companion object {
+        val CHARTS = listOf(
+            Playlist(Source.Netease, "19723756", "飙升榜", null, 0, null),
+            Playlist(Source.QQ, "qq:top:26", "热歌榜", null, 0, null),
+            Playlist(Source.Kugou, "kg:rank:8888", "TOP500", null, 0, null),
+            Playlist(Source.Netease, "3778678", "热歌榜", null, 0, null),
+            Playlist(Source.QQ, "qq:top:62", "飙升榜", null, 0, null),
+            Playlist(Source.Netease, "3779629", "新歌榜", null, 0, null),
+            Playlist(Source.QQ, "qq:top:27", "新歌榜", null, 0, null),
+            Playlist(Source.Spotify, "spotify:37i9dQZEVXbMDoHdffPZTY", "Top 50 - Global", null, 0, null),
+            Playlist(Source.AppleMusic, "am:chart:top", "热门歌曲排行", null, 0, null),
+            Playlist(Source.YouTube, "yt:PL4fGSI1pDJn5kI81J1fYWK5eZRl1zJ5kM", "Top 100 Music Videos Global", null, 0, null),
+        )
     }
 
     private fun safeName(id: String): String = id.replace(Regex("[^a-zA-Z0-9_-]"), "_")

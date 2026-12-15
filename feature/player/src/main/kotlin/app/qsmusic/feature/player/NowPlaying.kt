@@ -75,6 +75,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -132,6 +133,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+
+/** Opens and closes the now-playing card. Created at the app root. */
 @Stable
 class NowPlayingController internal constructor(private val scope: CoroutineScope) {
     internal val progress = Animatable(0f)
@@ -147,6 +150,8 @@ class NowPlayingController internal constructor(private val scope: CoroutineScop
     internal var origin by mutableStateOf<Rect?>(null)
     internal var originArt by mutableStateOf<Rect?>(null)
     private var transition: Job? = null
+
+    val coversApp: Boolean get() = shown && !dragging && progress.value >= 0.999f
 
     fun open() {
         transition?.cancel()
@@ -188,8 +193,9 @@ fun NowPlayingHost(
     content: @Composable () -> Unit,
 ) {
     val preload: PlayerViewModel = hiltViewModel()
-    val preloadState by preload.state.collectAsStateWithLifecycle()
-    PreloadAlbumBackdrop(preloadState.track?.coverUrl)
+    val preloadState = preload.state.collectAsStateWithLifecycle()
+    val preloadCover by remember { derivedStateOf { preloadState.value.track?.coverUrl } }
+    PreloadAlbumBackdrop(preloadCover)
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val height = constraints.maxHeight.toFloat().coerceAtLeast(1f)
         val p = controller.progress.value.coerceIn(0f, 1f)
@@ -282,8 +288,7 @@ private fun NowPlayingSheet(
         if (l.lines.isNotEmpty() && openLyricsWhenFound) { openLyricsWhenFound = false; mode = Mode.Lyrics }
         if (l.lines.isEmpty() && mode == Mode.Lyrics && currentLyricProvider == app.qsmusic.core.data.lyrics.LyricsRepository.LyricProvider.Auto) {
             mode = Mode.Art
-    }
-
+        }
     }
     var motionTarget by remember { mutableStateOf<MotionArtworkRepository.MotionArt?>(null) }
     var motion by remember { mutableStateOf<MotionArtworkRepository.MotionArt?>(null) }
@@ -315,10 +320,8 @@ private fun NowPlayingSheet(
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (isActive) { delay(500); now = System.currentTimeMillis() } }
     BackHandler(enabled = mode != Mode.Art) { mode = Mode.Art }
-
     var goMenu by remember { mutableStateOf(false) }
     BackHandler(enabled = goMenu) { goMenu = false }
-
     val windowSize = LocalWindowInfo.current.containerSize
     PredictiveBackHandler(enabled = mode == Mode.Art && !goMenu) { events ->
         val h = windowSize.height.toFloat()
@@ -336,7 +339,6 @@ private fun NowPlayingSheet(
     }
 
     val m by animateFloatAsState(if (mode == Mode.Art) 0f else 1f, spring(dampingRatio = 0.86f, stiffness = 260f), label = "mode")
-
     val inlineLines = lyrics?.lines?.takeIf { l -> l.isNotEmpty() && !l.all { it.text.isBlank() || "纯音乐" in it.text } }
     val inlineOn = settings.inlineLyric && inlineLines != null
     val inlineSlot by animateFloatAsState(if (inlineOn) 1f else 0f, spring(dampingRatio = 0.9f, stiffness = 300f), label = "inlineSlot")
@@ -402,7 +404,6 @@ private fun NowPlayingSheet(
             else -> lerpF(mini.height / 2f, with(density) { 40.dp.toPx() }, prog)
         }
         val miniTint = Qs.colors.glassTint
-
         val motionInCover = motion?.inCover == true
         val motionA = if (motionInCover) 0f else motionShown * (1f - m) * smooth01((prog - 0.8f) / 0.2f)
         val coverMotionA = if (motionInCover) motionShown * smooth01((prog - 0.8f) / 0.2f) else 0f
@@ -410,6 +411,7 @@ private fun NowPlayingSheet(
         var controlsHeight by remember { mutableIntStateOf(0) }
         var titleHeight by remember { mutableIntStateOf(with(density) { 56.dp.toPx().roundToInt() }) }
 
+        // Artwork: big (shrinks when paused) ↔ small top-left (lyrics / queue), morphed from the mini player.
         val artTopMin = statusTop + with(density) { 60.dp.toPx() }
         val reservedControls = controlsHeight.takeIf { it > 0 }?.toFloat() ?: with(density) { 290.dp.toPx() }
         val titleGap = with(density) { 26.dp.toPx() }
@@ -443,7 +445,6 @@ private fun NowPlayingSheet(
             Modifier
                 .offset { IntOffset(sheet.left.roundToInt(), sheet.top.roundToInt()) }
                 .size(with(density) { sheet.width.toDp() }, with(density) { sheet.height.toDp() })
-
                 .graphicsLayer { alpha = smooth01(prog / 0.32f) }
                 .clip(RoundedCornerShape(with(density) { sheetRadius.toDp() }))
                 .background(Color(0xFF1C1C1E))
@@ -455,7 +456,6 @@ private fun NowPlayingSheet(
                     }
                 },
         ) {
-
             AlbumBackdrop(
                 track?.coverUrl,
                 Modifier
@@ -467,14 +467,10 @@ private fun NowPlayingSheet(
                         transformOrigin = TransformOrigin(0f, 0f)
                     },
             )
-
             Box(Modifier.fillMaxSize().background(miniTint.copy(alpha = miniTint.alpha * (1f - smooth01(prog / 0.45f)))))
-
             val mo = motion
             if (mo != null && !mo.inCover && prog > 0.01f) {
-
                 val url = mo.tallUrl ?: mo.squareUrl
-
                 val baseH = if (url == mo.tallUrl) w * 4f / 3f else w
                 val subjectTop = if (url == mo.tallUrl) 0.155f else 0f
                 val subjectBottom = if (url == mo.tallUrl) 0.67f else 1f
@@ -532,7 +528,6 @@ private fun NowPlayingSheet(
                             .fillMaxSize()
                             .background(base),
                     )
-
                     val bright = base.luminance() > 0.55f
                     if (bright) {
                         val fadeTop = titleTopArt - with(density) { 110.dp.toPx() }
@@ -604,6 +599,7 @@ private fun NowPlayingSheet(
                         .padding(top = with(density) { statusTop.toDp() } + 18.dp, start = 28.dp, end = 28.dp),
                 )
 
+                // Title: below the big artwork, or beside the small one.
                 val titleY = lerpF(bigRect.bottom + titleGap, smallRect.top + with(density) { 8.dp.toPx() }, m)
                 val titleX = lerpF(pad, smallRect.right + with(density) { 14.dp.toPx() }, m)
                 Row(
@@ -684,7 +680,6 @@ private fun NowPlayingSheet(
                             liked = t.key in likedIds,
                             modifier = starAnchor.modifier,
                             onLongClick = {
-
                                 player.prepareLikeTargets(t)
                                 starAnchor.open(
                                     player.likeSources.map { src ->
@@ -693,7 +688,6 @@ private fun NowPlayingSheet(
                                     width = 220.dp,
                                     bare = true,
                                 ) {
-
                                     androidx.compose.material3.Icon(
                                         androidx.compose.ui.res.painterResource(if (t.key in likedIds) R.drawable.ic_star else R.drawable.ic_star_outline),
                                         null, Modifier.size(23.dp), tint = Color.White,
@@ -737,7 +731,6 @@ private fun NowPlayingSheet(
                 }
 
                 if (inlineSlot > 0.01f) {
-
                     InlineLyric(
                         text = inlineText,
                         modifier = Modifier
@@ -745,7 +738,6 @@ private fun NowPlayingSheet(
                             .width(with(density) { (w - pad * 2).toDp() })
                             .height(InlineLyricHeight)
                             .graphicsLayer { alpha = inlineSlot * (1f - m * 2f).coerceIn(0f, 1f) }
-
                             .clickable(
                                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                                 indication = null,
@@ -754,6 +746,7 @@ private fun NowPlayingSheet(
                     )
                 }
 
+                // Middle: lyrics or queue (empty in artwork mode).
                 var activePane by remember { mutableStateOf(if (mode == Mode.Queue) Mode.Queue else Mode.Lyrics) }
                 if (mode != Mode.Art) activePane = mode
                 val listTop = smallRect.bottom + with(density) { 20.dp.toPx() }
@@ -783,6 +776,7 @@ private fun NowPlayingSheet(
                     }
                 }
 
+                // Bottom controls: progress + quality badge, transport, volume, lyrics / tools / queue.
                 Column(
                     Modifier
                         .align(Alignment.BottomCenter)
@@ -831,7 +825,6 @@ private fun NowPlayingSheet(
                                 color = tint,
                                 modifier = Modifier.align(Alignment.CenterStart),
                             )
-
                             Box(
                                 qualityAnchor.modifier
                                     .clip(RoundedCornerShape(50))
@@ -907,7 +900,7 @@ private fun NowPlayingSheet(
                             dimmed = lyricsDimmed,
                             onLongClick = {
                                 val t = track ?: return@ToggleGlyph
-                            lastTouch = System.currentTimeMillis()
+                                lastTouch = System.currentTimeMillis()
                                 val providers = player.availableLyricProviders()
                                 lyricSourceAnchor.open(
                                     providers.map { prov ->
@@ -943,7 +936,6 @@ private fun NowPlayingSheet(
                                 mode = if (mode == Mode.Lyrics) Mode.Art else Mode.Lyrics
                             }
                         }
-
                         ToggleGlyph(R.drawable.ic_tools, UiText.Tools(), selected = false, inner = toolsAnchor.modifier) {
                             lastTouch = System.currentTimeMillis()
                             val t = track
@@ -964,7 +956,7 @@ private fun NowPlayingSheet(
                                     checked = custom != null,
                                 ) {
                                     sheetHost.pickDuration(UiText.SleepTimer(), custom ?: 90) { player.setSleepTimer(it) }
-                            }
+                                }
                             }
                             toolsAnchor.open(
                                 buildList {
@@ -1082,7 +1074,6 @@ private fun NowPlayingSheet(
             Box(
                 Modifier
                     .offset { IntOffset(art.left.roundToInt(), art.top.roundToInt()) }
-
                     .graphicsLayer { alpha = 1f - motionA }
                     .size(with(density) { art.width.toDp() }, with(density) { art.height.toDp() })
                     .shadow(
@@ -1101,7 +1092,6 @@ private fun NowPlayingSheet(
                             u,
                             active = p.isPlaying && m < 0.5f && prog > 0.98f,
                             onFirstFrame = { motionReady = true },
-
                             modifier = Modifier
                                 .wrapContentSize(Alignment.TopStart, unbounded = true)
                                 .requiredSize(with(density) { bigSize.toDp() })
@@ -1138,7 +1128,6 @@ private fun NowPlayingSheet(
 
 @Composable
 private fun SourcePill(track: Track) {
-
     PlatformLogo(track.source, Modifier.padding(end = 10.dp), size = 22.dp, color = Color.White.copy(alpha = 0.9f))
 }
 
@@ -1174,7 +1163,6 @@ private fun GoToMenu(
     LaunchedEffect(Unit) { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
     val density = LocalDensity.current
     var menuHeight by remember { mutableIntStateOf(0) }
-
     val minTop = with(density) { 56.dp.toPx() }
     val above = bottomPx - menuHeight >= minTop
     val albumId = track.albumId
@@ -1198,7 +1186,6 @@ private fun GoToMenu(
                     transformOrigin = TransformOrigin(0.15f, if (above) 1f else 0f)
                 }
                 .shadow(24.dp, RoundedCornerShape(26.dp), clip = false, ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f))
-
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { RoundedCornerShape(26.dp) },
@@ -1340,6 +1327,7 @@ private fun smooth01(x: Float): Float {
     return t * t * (3f - 2f * t)
 }
 
+
 @Composable
 private fun LoadingStar() {
     val tint = app.qsmusic.core.designsystem.theme.Qs.colors.label
@@ -1373,7 +1361,6 @@ private fun LikeStar(player: PlayerViewModel, source: app.qsmusic.core.model.Sou
     val t = targets[source]
     val reading by player.readingLikes.collectAsState()
     val known = source in targets && source !in reading
-
     val ready by animateFloatAsState(if (known) 1f else 0f, tween(260, easing = FastOutSlowInEasing), label = "likeStarReady")
     val on = known && t != null && t.key in liked
     val dim by animateFloatAsState(if (!known || t != null) 1f else 0.32f, tween(260), label = "likeStarDim")
@@ -1507,6 +1494,7 @@ private fun Modifier.fadeHorizontalEdges(
             )
         }
 }
+
 internal fun formatTimerMinutes(m: Int): String = when {
     m < 60 -> UiText.Minutes(m)
     m % 60 == 0 -> UiText.Hours(m / 60)

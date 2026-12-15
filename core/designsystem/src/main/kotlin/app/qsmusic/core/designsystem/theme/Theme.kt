@@ -43,7 +43,7 @@ val LightQsColors = QsColors(
     separator = Color(0x4A3C3C43),
     fill = Color(0x1F787880),
     accent = Color(0xFFFA2D48),
-    glassTint = Color(0x99FFFFFF),
+    glassTint = Color(0x14FFFFFF),
 )
 
 val DarkQsColors = QsColors(
@@ -57,7 +57,7 @@ val DarkQsColors = QsColors(
     separator = Color(0x99545458),
     fill = Color(0x3D767680),
     accent = Color(0xFFFF375F),
-    glassTint = Color(0x66262628),
+    glassTint = Color(0x1A1C1C1E),
 )
 
 val LocalQsColors = staticCompositionLocalOf { LightQsColors }
@@ -111,11 +111,31 @@ fun QsMusicTheme(mode: ThemeMode, content: @Composable () -> Unit) {
     }
     CompositionLocalProvider(LocalQsColors provides colors) {
         MaterialTheme(colorScheme = scheme, typography = QsTypography) {
-
             CompositionLocalProvider(
                 androidx.compose.foundation.LocalOverscrollFactory provides app.qsmusic.core.designsystem.component.rememberElasticOverscrollFactory(),
                 content = content,
             )
         }
     }
+}
+
+fun lerpQsColors(from: QsColors, to: QsColors, fraction: Float): QsColors {
+    if (fraction <= 0f) return from
+    if (fraction >= 1f) return to
+    fun c(a: Color, b: Color) = androidx.compose.ui.graphics.lerp(a, b, fraction)
+    return QsColors(
+        isDark = if (fraction < 0.5f) from.isDark else to.isDark,
+        background = c(from.background, to.background),
+        secondaryBackground = c(from.secondaryBackground, to.secondaryBackground),
+        groupedBackground = c(from.groupedBackground, to.groupedBackground),
+        label = c(from.label, to.label),
+        secondaryLabel = c(from.secondaryLabel, to.secondaryLabel),
+        tertiaryLabel = c(from.tertiaryLabel, to.tertiaryLabel),
+        separator = c(from.separator, to.separator),
+        fill = c(from.fill, to.fill),
+        accent = c(from.accent, to.accent),
+        glassTint = c(from.glassTint, to.glassTint),
+        netease = c(from.netease, to.netease),
+        spotify = c(from.spotify, to.spotify),
+    )
 }

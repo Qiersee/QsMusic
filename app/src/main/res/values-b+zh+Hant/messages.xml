@@ -8,8 +8,8 @@
     <string name="qs_saved">已收藏</string>
     <string name="qs_no_playable_songs">沒有可播放的歌曲</string>
     <string name="qs_added_to_queue">已加入待播清單</string>
-    <string name="qs_added_to_library_mix">已加入海庫隨播</string>
-    <string name="qs_removed_from_library_mix">已移出海庫隨播</string>
+    <string name="qs_added_to_library_mix">已加入漫遊</string>
+    <string name="qs_removed_from_library_mix">已移出漫遊</string>
     <string name="qs_couldn_t_load">載入失敗</string>
     <string name="qs_created_playlist">已建立「%1$s」</string>
     <string name="qs_couldn_t_create_playlist">建立失敗</string>
@@ -134,10 +134,15 @@
     <string name="qs_choose_artist">選擇藝人</string>
     <string name="qs_checking_favorites">正在讀取收藏狀態</string>
     <string name="qs_couldn_t_load_swipe_left_to_retry">載入失敗，繼續左滑可再試</string>
-    <string name="qs_like_songs_or_add_a_playlist_to">尚無可隨播的喜愛歌曲或播放清單</string>
-    <string name="qs_library_mix">海庫隨播</string>
+    <string name="qs_like_songs_or_add_a_playlist_to">尚無可漫遊的收藏或歌單</string>
+    <string name="qs_library_mix">漫遊</string>
+    <string name="qs_roam_all_favorites">在所有平台的收藏中漫遊</string>
+    <string name="qs_roam_tap_to_start">輕觸開始</string>
+    <string name="qs_for_you">專屬於你</string>
+    <string name="qs_trending_now">時下流行</string>
     <string name="qs_recently_played">最近播放</string>
     <string name="qs_daily_picks">每日推薦</string>
+    <string name="qs_picks_for_you_today">聆聽今日精選</string>
     <string name="qs_good_morning">上午好</string>
     <string name="qs_good_afternoon">下午好</string>
     <string name="qs_good_evening">晚上好</string>
@@ -219,7 +224,6 @@
     <string name="qs_kugou_concept_vip">酷狗概念版 · VIP</string>
     <string name="qs_kugou_concept">酷狗概念版</string>
     <string name="qs_sign_in_page_closed_unexpectedly_try_again">登入頁崩潰了，請再試</string>
-    <string name="qs_home_recommended_playlists">首頁 · 平台推薦播放清單</string>
     <string name="qs_show">顯示</string>
     <string name="qs_hide">隱藏</string>
     <string name="qs_home_and_library_liked_songs">首頁與資料庫 · 已按讚的歌曲</string>
@@ -361,8 +365,8 @@
     <string name="qs_remove_library_confirm">從資料庫移除？</string>
     <string name="qs_delete_playlist_confirm">刪除播放清單？</string>
     <string name="qs_remove">移除</string>
-    <string name="qs_remove_from_library_mix">移出海庫隨播</string>
-    <string name="qs_include_in_library_mix">作為海庫隨播的庫</string>
+    <string name="qs_remove_from_library_mix">移出漫遊</string>
+    <string name="qs_include_in_library_mix">加入漫遊</string>
     <string name="qs_rename">重新命名</string>
     <string name="qs_change_cover">更換封面</string>
     <string name="qs_remove_from_library">從資料庫移除</string>
@@ -397,6 +401,9 @@
     <string name="qs_shazam">Shazam</string>
     <plurals name="qs_song_count">
         <item quantity="other">%1$s 首</item>
+    </plurals>
+    <plurals name="qs_roam_song_count">
+        <item quantity="other">%1$s 首歌</item>
     </plurals>
     <plurals name="qs_playlist_count">
         <item quantity="other">%1$s 個播放清單</item>

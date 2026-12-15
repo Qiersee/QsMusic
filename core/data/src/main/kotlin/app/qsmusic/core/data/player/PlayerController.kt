@@ -91,7 +91,6 @@ class PlayerController @Inject constructor(
                 if (pinnedChanged && it.pinnedSources.isNotEmpty()) applyPinnedNow()
             }
         }
-
         scope.launch { spotifyEngine.error.collect { e -> if (e != null) { _state.update { it.copy(error = e) }; spotifyEngine.clearError() } } }
         scope.launch { appleEngine.error.collect { e -> if (e != null) { _state.update { it.copy(error = e) }; appleEngine.clearError() } } }
         scope.launch { youtubeEngine.error.collect { e -> if (e != null) { _state.update { it.copy(error = e) }; youtubeEngine.clearError() } } }
@@ -146,21 +145,25 @@ class PlayerController @Inject constructor(
         tracks.forEach { tracksByKey[it.key] = it }
         playContext = saved.context
         c.setMediaItems(tracks.map { it.toMediaItem() }, saved.index.coerceIn(0, tracks.lastIndex), saved.positionMs.coerceAtLeast(0))
-
     }
 
-    fun playTracks(tracks: List<Track>, startIndex: Int = 0, context: PlayContext? = null, sourceOverride: Source? = null) {
-
+    fun playTracks(
+        tracks: List<Track>,
+        startIndex: Int = 0,
+        context: PlayContext? = null,
+        sourceOverride: Source? = null,
+        matchUnplayable: Boolean = false,
+    ) {
         userTriggeredSkip = false
         listOverride = sourceOverride
-
-        val playable = tracks.filter { playable(it) }
+        matchAll = matchUnplayable
+        val playable = if (matchUnplayable) tracks else tracks.filter { playable(it) }
         val start = tracks.getOrNull(startIndex)
-        if (start != null && start.source == Source.Spotify && !spotifyAuth.loggedIn.value) {
+        if (!matchUnplayable && start != null && start.source == Source.Spotify && !spotifyAuth.loggedIn.value) {
             _state.update { it.copy(error = UiText.SignInToInSettings("Spotify")) }
             return
         }
-        if (start != null && start.source == Source.AppleMusic && !appleMusic.loggedIn.value) {
+        if (!matchUnplayable && start != null && start.source == Source.AppleMusic && !appleMusic.loggedIn.value) {
             _state.update { it.copy(error = UiText.SignInToInSettings("Apple Music")) }
             return
         }
@@ -174,11 +177,14 @@ class PlayerController @Inject constructor(
                 c.shuffleModeEnabled = false
                 c.repeatMode = Player.REPEAT_MODE_OFF
             }
-
             val queue = playable.toMutableList()
             val targets = pinnedTargets()
             if (targets.isNotEmpty() && start?.source !in targets) {
                 queue.getOrNull(index)?.let { first -> matcher.find(first, targets, 5_000)?.let { m -> tracksByKey[m.key] = m; queue[index] = m } }
+                if (matchUnplayable && queue.getOrNull(index)?.let { playable(it) } != true) {
+                    _state.update { it.copy(error = UiText.CouldnTLoad()) }
+                    return@launch
+                }
             }
             c.setMediaItems(queue.map { it.toMediaItem() }, index, 0L)
             c.prepare()
@@ -188,11 +194,13 @@ class PlayerController @Inject constructor(
     }
 
     @Volatile private var listOverride: Source? = null
+    @Volatile private var matchAll = false
     private var pinJob: Job? = null
 
     fun pinnedTargets(): List<Source> {
         val allowed = allowedPlaybackSources()
         listOverride?.let { o -> if (o in allowed) return listOf(o) }
+        if (matchAll) return currentSettings.playbackPriority.filter { it in allowed }
         val pinned = currentSettings.pinnedSources
         if (pinned.isEmpty()) return emptyList()
         return currentSettings.playbackPriority.filter { it in pinned && it in allowed }
@@ -426,7 +434,6 @@ class PlayerController @Inject constructor(
             }
             lastTickPlayingAt = nowWall
         } else {
-
             val cur = lastTrack
             val unflushed = sessionListenMs - flushedListenMs
             if (cur != null && unflushed >= 15_000L) {
