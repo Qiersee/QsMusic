@@ -59,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -122,7 +123,6 @@ import kotlin.math.roundToInt
 internal fun Cover(track: Track, size: Dp, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize().background(Color(0xFF2C2C2E))) {
         track.coverUrl?.let {
-
             val px = with(LocalDensity.current) { size.roundToPx() }.coerceAtLeast(64)
             val context = LocalContext.current
             AsyncImage(
@@ -135,13 +135,13 @@ internal fun Cover(track: Track, size: Dp, modifier: Modifier = Modifier) {
     }
 }
 
+/** Small glass circle button next to the title. */
 @Composable
 internal fun GlassCircle(icon: Int, label: String, size: Dp, inner: Modifier = Modifier, onClick: () -> Unit) {
     val glassInteraction = remember { MutableInteractionSource() }
     val pressedNow by glassInteraction.collectIsPressedAsState()
     val pressScale by animateFloatAsState(if (pressedNow) 0.86f else 1f, spring(dampingRatio = 0.6f, stiffness = 700f), label = "glassCirclePress")
     Box(
-
         Modifier
             .size(width = 28.dp, height = 48.dp)
             .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
@@ -150,7 +150,6 @@ internal fun GlassCircle(icon: Int, label: String, size: Dp, inner: Modifier = M
         contentAlignment = Alignment.CenterEnd,
     ) {
         Box(
-
             inner.size(20.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -159,6 +158,7 @@ internal fun GlassCircle(icon: Int, label: String, size: Dp, inner: Modifier = M
     }
 }
 
+/** Previous / play / next: play ↔ pause cross-scales. */
 @Composable
 internal fun TransportButton(
     icon: Int,
@@ -201,6 +201,7 @@ internal fun TransportButton(
     }
 }
 
+/** The three small icons at the bottom; a translucent circle marks the selected one. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ToggleGlyph(
@@ -213,7 +214,6 @@ internal fun ToggleGlyph(
     onClick: () -> Unit,
 ) {
     val bg by animateFloatAsState(if (selected) 1f else 0f, spring(stiffness = 500f), label = "glyph")
-
     val dim by animateFloatAsState(if (dimmed) 0.34f else 1f, tween(280), label = "glyphDim")
     val haptic = LocalHapticFeedback.current
     Box(
@@ -245,6 +245,10 @@ internal fun ToggleGlyph(
     }
 }
 
+/**
+ * Apple-style slider: a thin 6dp bar that thickens to 12dp while held. Dragging is relative
+ * (not jump-to-finger) and only commits on release.
+ */
 @Composable
 internal fun AppleScrubber(
     value: Float,
@@ -254,9 +258,7 @@ internal fun AppleScrubber(
 ) {
     var dragValue by remember { mutableStateOf<Float?>(null) }
     var active by remember { mutableStateOf(false) }
-
     val latestValue by rememberUpdatedState(value)
-
     var pending by remember { mutableStateOf<Float?>(null) }
     pending?.let { pv -> if (dragValue == null && abs(value - pv) < 0.015f) SideEffect { pending = null } }
     LaunchedEffect(pending) { if (pending != null) { kotlinx.coroutines.delay(1500); pending = null } }
@@ -311,6 +313,7 @@ internal fun AppleScrubber(
     }
 }
 
+/** System media volume; follows the hardware volume keys. */
 @Composable
 internal fun VolumeScrubber(enabled: Boolean) {
     val context = LocalContext.current
@@ -338,6 +341,7 @@ internal fun VolumeScrubber(enabled: Boolean) {
     }
 }
 
+/** A row in the lyrics: a sung line, or the "three dots" of an intro / long interlude. */
 private data class LyricItem(val atMs: Long, val line: LyricLine?, val untilMs: Long)
 
 private fun lyricItems(l: Lyrics): List<LyricItem> {
@@ -354,10 +358,15 @@ private fun lyricItems(l: Lyrics): List<LyricItem> {
     return out
 }
 
+/**
+ * Apple Music lyrics: big, bold, left-aligned. The current line is bright; others dim and blur
+ * with distance. A line change gives the current line a small springy nudge. While the user
+ * scrolls, blur turns off; 3 s after they stop it snaps back. Tap a line to seek.
+ */
 @Composable
 internal fun AppleLyrics(
     lyrics: Lyrics?,
-    positionMs: Long,
+    positionProvider: () -> Long,
     showTranslation: Boolean,
     bottomInset: Dp,
     onRetry: () -> Unit,
@@ -412,7 +421,9 @@ internal fun AppleLyrics(
         }
         aligns to showFlags
     }
-    val current = items.indexOfLast { it.atMs <= positionMs }
+    val current by remember(items, positionProvider) {
+        derivedStateOf { items.indexOfLast { it.atMs <= positionProvider() } }
+    }
     val list = rememberLazyListState()
     var browsing by remember(lyrics) { mutableStateOf(false) }
     val motion = rememberMotionEnabled()
@@ -429,7 +440,6 @@ internal fun AppleLyrics(
                 travel.snapTo(0f); list.scrollToItem(current)
             } else coroutineScope {
                 launch {
-
                     travel.animateTo(1f, tween(150, easing = CubicBezierEasing(.16f, 1f, .3f, 1f)))
                     travel.animateTo(0f, spring(dampingRatio = .64f, stiffness = 150f))
                 }
@@ -458,13 +468,12 @@ internal fun AppleLyrics(
                 )
                 val blur by animateFloatAsState(if (free || on) 0f else min(d, 5) * 1.2f, tween(420), label = "lyBlur")
                 val scale by animateFloatAsState(if (on || !motion) 1f else 0.97f, spring(dampingRatio = 0.7f, stiffness = 240f), label = "lyScale")
-
                 val lineLift by animateFloatAsState(
                     if (on && motion) -3f else 0f,
                     spring(dampingRatio = 0.76f, stiffness = 260f),
                     label = "lyLift",
                 )
-
+                // Shared travel keeps adjacent rows ordered even when the last row enters mid-scroll.
                 val lag = if (free || !motion || current < 0) 0f else
                     (i - current).coerceIn(0, 6) * 2f * travel.value.coerceIn(0f, 1f)
                 val lineAlign = lineAlignments[i]
@@ -503,7 +512,7 @@ internal fun AppleLyrics(
                             this.alpha = alpha
                             scaleX = scale * (1f + .006f * energy)
                             scaleY = scale * (1f + .022f * energy)
-
+                            // The leading edge leads by a fraction of a degree; the trailing settles behind it.
                             rotationZ = .32f * energy * dir
                             translationX = -2.dp.toPx() * energy * dir
                             translationY = (lag + lineLift).dp.toPx()
@@ -526,9 +535,8 @@ internal fun AppleLyrics(
                                     modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp),
                                 )
                             }
-
                             if (line.words.isNotEmpty() && (on || i == current - 1)) {
-                                WordSyncedLine(line, positionMs, active = on, motion = motion, alignment = lineAlign)
+                                WordSyncedLine(line, positionProvider, active = on, motion = motion, alignment = lineAlign)
                             } else {
                                 Text(
                                     AnnotatedString(line.text),
@@ -554,10 +562,7 @@ internal fun AppleLyrics(
                             }
                         }
                     } else {
-                        val fraction = if (on && item.untilMs > item.atMs) {
-                            ((positionMs - item.atMs).toFloat() / (item.untilMs - item.atMs)).coerceIn(0f, 1f)
-                        } else 0f
-                        BreathingDots(fraction, on, pivotX)
+                        LiveBreathingDots(item.atMs, item.untilMs, positionProvider, on, pivotX)
                     }
                 }
             }
@@ -565,16 +570,37 @@ internal fun AppleLyrics(
     }
 }
 
+private val WordLyricStyle = TextStyle(
+    color = Color.White,
+    fontSize = 29.sp,
+    lineHeight = 36.sp,
+    fontWeight = FontWeight.Bold,
+)
+
+@Composable
+private fun LiveBreathingDots(
+    atMs: Long,
+    untilMs: Long,
+    positionProvider: () -> Long,
+    active: Boolean,
+    pivotX: Float,
+) {
+    val fraction = if (active && untilMs > atMs) {
+        ((positionProvider() - atMs).toFloat() / (untilMs - atMs)).coerceIn(0f, 1f)
+    } else 0f
+    BreathingDots(fraction, active, pivotX)
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WordSyncedLine(
     line: LyricLine,
-    positionMs: Long,
+    positionProvider: () -> Long,
     active: Boolean,
     motion: Boolean,
     alignment: LyricAlignment = LyricAlignment.Start,
 ) {
-
+    val positionMs = if (active) positionProvider() else 0L
     val monoRef = remember(line.startMs) { LongArray(1) { Long.MIN_VALUE } }
     val monoPos = if (active) {
         val prev = monoRef[0]
@@ -605,15 +631,12 @@ private fun WordSyncedLine(
                 animationSpec = spring(dampingRatio = 0.88f, stiffness = 280f),
                 label = "wordLift",
             )
+            val wordAlpha = if (active) (0.34f + 0.66f * eased) else 1f
             Text(
                 word.text,
-                style = TextStyle(
-                    color = Color.White.copy(alpha = if (active) (0.34f + 0.66f * eased) else 1f),
-                    fontSize = 29.sp,
-                    lineHeight = 36.sp,
-                    fontWeight = FontWeight.Bold,
-                ),
+                style = WordLyricStyle,
                 modifier = Modifier.graphicsLayer {
+                    alpha = wordAlpha
                     translationY = -2.8.dp.toPx() * lift
                 },
             )
@@ -621,6 +644,7 @@ private fun WordSyncedLine(
     }
 }
 
+/** Fades lyrics out at the top and above the controls (DstIn in an offscreen layer). */
 private fun Modifier.fadeEdges(bottomInset: Dp): Modifier = this.drawWithContent {
     drawContent()
     val end = (1f - bottomInset.toPx() / size.height).coerceIn(0.3f, 1f)
@@ -633,6 +657,7 @@ private fun Modifier.fadeEdges(bottomInset: Dp): Modifier = this.drawWithContent
     )
 }
 
+/** Intro / interlude dots: light up one by one and breathe with the beat. */
 @Composable
 private fun BreathingDots(fraction: Float, on: Boolean, pivotX: Float = 0f) {
     val motion = rememberMotionEnabled()
@@ -660,6 +685,7 @@ private fun BreathingDots(fraction: Float, on: Boolean, pivotX: Float = 0f) {
     }
 }
 
+/** Up next: shuffle / repeat toggles, then the queue; long-press the handle to reorder. */
 @Composable
 internal fun AppleQueue(p: PlaybackState, player: PlayerViewModel) {
     val haptic = LocalHapticFeedback.current

@@ -47,16 +47,19 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+/** False while the full-screen player covers the app, so hidden animations can pause. */
 val LocalMusicMotionActive = staticCompositionLocalOf { true }
 
 private data class ArtLayer(val key: String, val image: ImageBitmap, val color: Color, val weight: Float)
 
+/** One scene shared by every backdrop, so track changes cross-fade instead of cutting. */
 private object AlbumScene {
     var layers by mutableStateOf<List<ArtLayer>>(emptyList())
     var changedAt by mutableLongStateOf(0L)
@@ -92,6 +95,7 @@ private object AlbumScene {
     }
 }
 
+/** Follows the system "animator duration scale", so reduced-motion users get a still background. */
 @Composable
 fun rememberMotionEnabled(): Boolean {
     val context = LocalContext.current
@@ -123,29 +127,37 @@ private fun rememberCoverBitmap(url: String?): Pair<String, ImageBitmap>? {
     return loaded?.takeIf { it.first == url }
 }
 
+/**
+ * Apple Music's moving background: the cover, enlarged, saturated and heavily blurred,
+ * drawn as a few slowly drifting and rotating layers.
+ */
 @Composable
-fun AlbumBackdrop(coverUrl: String?, modifier: Modifier = Modifier) {
+fun AlbumBackdrop(coverUrl: String?, modifier: Modifier = Modifier, isPlaying: Boolean = true) {
     val motion = rememberMotionEnabled()
     val loaded = rememberCoverBitmap(coverUrl)
     LaunchedEffect(loaded) { loaded?.let { (u, bmp) -> AlbumScene.publish(u, bmp) } }
 
     var frame by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-
     var reactLevel by remember { mutableFloatStateOf(0f) }
     var reactPulse by remember { mutableFloatStateOf(0f) }
     val active = LocalMusicMotionActive.current
-    LaunchedEffect(motion, active) {
-        if (motion && active) {
-            while (isActive) {
-                withFrameNanos {
-                    frame = SystemClock.elapsedRealtime()
-                    val targetL = AudioLevelMeter.level
-                    val targetP = AudioLevelMeter.pulse
-                    reactLevel += (targetL - reactLevel) * 0.22f
-                    reactPulse += (targetP - reactPulse) * 0.30f
-                    AudioLevelMeter.decay()
-                }
+    val sceneChangedAt = AlbumScene.changedAt
+    LaunchedEffect(motion, active, isPlaying, sceneChangedAt) {
+        if (!motion || !active) return@LaunchedEffect
+        while (isActive) {
+            val now = SystemClock.elapsedRealtime()
+            frame = now
+            val targetL = if (isPlaying) AudioLevelMeter.level else 0f
+            val targetP = if (isPlaying) AudioLevelMeter.pulse else 0f
+            reactLevel += (targetL - reactLevel) * 0.28f
+            reactPulse += (targetP - reactPulse) * 0.36f
+            if (isPlaying) AudioLevelMeter.decay()
+            if (!isPlaying && AlbumScene.blend(now) >= 0.999f && reactLevel < 0.002f && reactPulse < 0.002f) {
+                reactLevel = 0f
+                reactPulse = 0f
+                break
             }
+            delay(33L)
         }
     }
     val filter = remember {
@@ -154,8 +166,8 @@ fun AlbumBackdrop(coverUrl: String?, modifier: Modifier = Modifier) {
             for (row in 0..2) for (column in 0..4) this[row, column] *= .72f
         })
     }
+    val blendPaint = remember { Paint().apply { blendMode = BlendMode.Plus } }
     BoxWithConstraints(modifier) {
-
         Canvas(
             Modifier
                 .size(maxWidth / 4, maxHeight / 4)
@@ -167,30 +179,41 @@ fun AlbumBackdrop(coverUrl: String?, modifier: Modifier = Modifier) {
             val now = frame
             val p = if (motion) AlbumScene.blend(now) else 1f
             val layers = AlbumScene.layers
-            if (layers.isEmpty()) drawRect(Color(0xFF30303B))
+            if (layers.isEmpty()) {
+                drawRect(Color(0xFF30303B))
+                return@Canvas
+            }
             val seconds = if (motion) now / 1000.0 else 0.0
-            layers.forEachIndexed { i, layer ->
-                val weight = if (i == layers.lastIndex) p else layer.weight * (1f - p)
-                if (weight > .001f) {
-                    drawContext.canvas.saveLayer(Rect(Offset.Zero, size), Paint().apply { alpha = weight; blendMode = BlendMode.Plus })
-                    drawRect(lerp(layer.color, Color.Black, (.55f - reactPulse * .06f).coerceIn(.42f, .55f)))
-                    drawAlbum(layer.image, seconds, filter, reactLevel, reactPulse)
-                    drawContext.canvas.restore()
+            if (layers.size == 1 || p >= 0.999f) {
+                val layer = layers.last()
+                drawRect(lerp(layer.color, Color.Black, (.55f - reactPulse * .06f).coerceIn(.42f, .55f)))
+                drawAlbum(layer.image, seconds, filter, reactLevel, reactPulse)
+            } else {
+                layers.forEachIndexed { i, layer ->
+                    val weight = if (i == layers.lastIndex) p else layer.weight * (1f - p)
+                    if (weight > .001f) {
+                        blendPaint.alpha = weight
+                        drawContext.canvas.saveLayer(Rect(Offset.Zero, size), blendPaint)
+                        drawRect(lerp(layer.color, Color.Black, (.55f - reactPulse * .06f).coerceIn(.42f, .55f)))
+                        drawAlbum(layer.image, seconds, filter, reactLevel, reactPulse)
+                        drawContext.canvas.restore()
+                    }
                 }
             }
         }
-        Canvas(Modifier.fillMaxSize()) {
-
-            val lift = (reactPulse * 0.065f + reactLevel * 0.025f).coerceIn(0f, 0.08f)
-            drawRect(
-                Brush.verticalGradient(
-                    listOf(
-                        Color.Black.copy(alpha = (.14f - lift * 0.7f).coerceAtLeast(0.06f)),
-                        Color.Black.copy(alpha = (.30f - lift).coerceAtLeast(0.20f)),
-                        Color.Black.copy(alpha = (.50f - lift * 0.8f).coerceAtLeast(0.40f)),
-                    ),
+        val liftStep = ((reactPulse * 0.065f + reactLevel * 0.025f).coerceIn(0f, 0.08f) * 200f).roundToInt()
+        val scrimBrush = remember(liftStep) {
+            val lift = liftStep / 200f
+            Brush.verticalGradient(
+                listOf(
+                    Color.Black.copy(alpha = (.14f - lift * 0.7f).coerceAtLeast(0.06f)),
+                    Color.Black.copy(alpha = (.30f - lift).coerceAtLeast(0.20f)),
+                    Color.Black.copy(alpha = (.50f - lift * 0.8f).coerceAtLeast(0.40f)),
                 ),
             )
+        }
+        Canvas(Modifier.fillMaxSize()) {
+            drawRect(scrimBrush)
         }
     }
 }

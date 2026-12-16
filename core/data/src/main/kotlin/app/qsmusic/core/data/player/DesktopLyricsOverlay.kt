@@ -27,9 +27,12 @@ import app.qsmusic.core.model.Track
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -106,17 +109,25 @@ class DesktopLyricsOverlay @Inject constructor(
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun start() {
         if (watchJob?.isActive == true) return
         watchJob = scope.launch {
             launch {
-                combine(
-                    player.state.map { it.track?.let { t -> Triple(t.key, t.title, t) } }.distinctUntilChanged { a, b -> a?.first == b?.first && a?.second == b?.second },
-                    settings.settings.map { it.desktopLyrics }.distinctUntilChanged(),
-                    lyricsRepo.preferredProviders,
-                    lyricsRepo.customVersion,
-                ) { trackTriple, enabled, _, _ ->
-                    if (!enabled) null else trackTriple?.third
+                settings.settings.map { it.desktopLyrics }.distinctUntilChanged().flatMapLatest { enabled ->
+                    if (!enabled) {
+                        lyricsJob?.cancel()
+                        currentTrackKey = null
+                        currentLyrics = Lyrics.Empty
+                        emptyFlow()
+                    } else {
+                        combine(
+                            player.state.map { it.track?.let { t -> Triple(t.key, t.title, t) } }
+                                .distinctUntilChanged { a, b -> a?.first == b?.first && a?.second == b?.second },
+                            lyricsRepo.preferredProviders,
+                            lyricsRepo.customVersion,
+                        ) { trackTriple, _, _ -> trackTriple?.third }
+                    }
                 }.collect { track ->
                     lyricsJob?.cancel()
                     if (track == null) {
@@ -135,28 +146,35 @@ class DesktopLyricsOverlay @Inject constructor(
                 }
             }
 
-            combine(
-                settings.settings.map {
-                    OverlayStyle(
-                        enabled = it.desktopLyrics,
-                        locked = it.desktopLyricsLocked,
-                        showTranslation = it.showTranslation,
-                        color = it.floatingLyricColor,
-                        bgAlpha = it.floatingLyricBgAlpha,
-                        widthFrac = it.floatingLyricWidthFrac,
-                        fontSp = it.floatingLyricFontSp,
-                        paddingV = it.floatingLyricPaddingV,
-                        align = it.floatingLyricAlign,
-                        shadow = it.floatingLyricShadow,
-                        shadowColor = it.floatingLyricShadowColor,
-                        stroke = it.floatingLyricStroke,
-                        strokeColor = it.floatingLyricStrokeColor,
-                    )
-                }.distinctUntilChanged(),
-                player.state,
-                lyricsRepo.offsets,
-            ) { style, state, offsets ->
-                OverlayTick(style, state.track, state.positionMs, state.isPlaying, offsets[state.track?.key] ?: 0L)
+            settings.settings.map { it.desktopLyrics }.distinctUntilChanged().flatMapLatest { enabled ->
+                if (!enabled) {
+                    detach()
+                    emptyFlow()
+                } else {
+                    combine(
+                        settings.settings.map {
+                            OverlayStyle(
+                                enabled = it.desktopLyrics,
+                                locked = it.desktopLyricsLocked,
+                                showTranslation = it.showTranslation,
+                                color = it.floatingLyricColor,
+                                bgAlpha = it.floatingLyricBgAlpha,
+                                widthFrac = it.floatingLyricWidthFrac,
+                                fontSp = it.floatingLyricFontSp,
+                                paddingV = it.floatingLyricPaddingV,
+                                align = it.floatingLyricAlign,
+                                shadow = it.floatingLyricShadow,
+                                shadowColor = it.floatingLyricShadowColor,
+                                stroke = it.floatingLyricStroke,
+                                strokeColor = it.floatingLyricStrokeColor,
+                            )
+                        }.distinctUntilChanged(),
+                        player.state,
+                        lyricsRepo.offsets,
+                    ) { style, state, offsets ->
+                        OverlayTick(style, state.track, state.positionMs, state.isPlaying, offsets[state.track?.key] ?: 0L)
+                    }
+                }
             }.collect { tick ->
                 val canDraw = tick.style.enabled && hasOverlayPermission() && tick.track != null
                 if (!canDraw) {

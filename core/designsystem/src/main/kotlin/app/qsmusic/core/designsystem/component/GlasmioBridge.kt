@@ -216,7 +216,7 @@ private fun List<MorphMenuItem>.toGlasmio(tint: androidx.compose.ui.graphics.Col
             onClick = item.onClick,
             subtitle = null,
             icon = icon,
-            checked = if (radio) item.checked else null,
+            checked = if (radio && (item.checked || icon == null)) item.checked else null,
             keepOpen = item.keepOpen,
             trailing = item.trailing,
         )

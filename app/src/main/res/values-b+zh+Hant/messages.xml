@@ -449,7 +449,7 @@
     <string name="qs_caching_progress">正在快取 %1$s%%</string>
     <string name="qs_cached">已快取</string>
     <string name="qs_remove_from_cache">從快取中移除</string>
-    <string name="qs_cache_this_song">快取這首歌</string>
+    <string name="qs_cache_this_song">快取</string>
     <string name="qs_default_folder">音樂/QsMusic</string>
     <string name="qs_internal_storage">內部儲存空間</string>
     <string name="qs_cache_and_downloads">快取與下載</string>

@@ -449,7 +449,7 @@
     <string name="qs_caching_progress">正在缓存 %1$s%%</string>
     <string name="qs_cached">已缓存</string>
     <string name="qs_remove_from_cache">从缓存中移除</string>
-    <string name="qs_cache_this_song">缓存这首歌</string>
+    <string name="qs_cache_this_song">缓存</string>
     <string name="qs_default_folder">音乐/QsMusic</string>
     <string name="qs_internal_storage">内部存储</string>
     <string name="qs_cache_and_downloads">缓存与下载</string>

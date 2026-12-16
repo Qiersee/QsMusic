@@ -310,17 +310,33 @@ private fun NowPlayingSheet(
     }
     val motionShown = motionFade.value
 
-    // Frame-accurate position, so the lyrics move smoothly between player updates.
     val latest by rememberUpdatedState(p)
-    var position by remember { mutableLongStateOf(p.positionNow()) }
-    LaunchedEffect(Unit) { while (isActive) withFrameNanos { position = latest.positionNow() } }
+    val positionState = remember { mutableLongStateOf(p.positionNow()) }
+    LaunchedEffect(p.isPlaying, mode, p.positionMs, p.sampledAt) {
+        positionState.longValue = latest.positionNow()
+        if (!p.isPlaying) return@LaunchedEffect
+        val stepMs = if (mode == Mode.Lyrics) 33L else 250L
+        while (isActive) {
+            delay(stepMs)
+            positionState.longValue = latest.positionNow()
+        }
+    }
     val lyricOffsets by player.lyricOffsets.collectAsStateWithLifecycle()
     val lyricOffsetMs = track?.let { lyricOffsets[it.key] } ?: 0L
-    val lyricPosition = (position + lyricOffsetMs).coerceAtLeast(0L)
+    val positionProvider = remember(positionState) { { positionState.longValue } }
+    val lyricPositionProvider = remember(positionState, lyricOffsetMs) { { (positionState.longValue + lyricOffsetMs).coerceAtLeast(0L) } }
 
     var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (isActive) { delay(500); now = System.currentTimeMillis() } }
+    var controlsAutoHidden by remember { mutableStateOf(false) }
+    LaunchedEffect(mode, p.isPlaying, lastTouch) {
+        if (mode != Mode.Lyrics || !p.isPlaying) {
+            controlsAutoHidden = false
+        } else {
+            controlsAutoHidden = false
+            delay(5_000L)
+            controlsAutoHidden = true
+        }
+    }
     BackHandler(enabled = mode != Mode.Art) { mode = Mode.Art }
     var goMenu by remember { mutableStateOf(false) }
     BackHandler(enabled = goMenu) { goMenu = false }
@@ -345,9 +361,8 @@ private fun NowPlayingSheet(
     val inlineLines = lyrics?.lines?.takeIf { l -> l.isNotEmpty() && !l.all { it.text.isBlank() || "纯音乐" in it.text } }
     val inlineOn = settings.inlineLyric && inlineLines != null
     val inlineSlot by animateFloatAsState(if (inlineOn) 1f else 0f, spring(dampingRatio = 0.9f, stiffness = 300f), label = "inlineSlot")
-    val inlineText = inlineLines?.let { l -> lyrics?.indexAt(lyricPosition)?.takeIf { it in l.indices }?.let { l[it].text } }.orEmpty()
     val pausedShrink by animateFloatAsState(if (p.isPlaying || p.loading) 1f else 0.84f, spring(dampingRatio = 0.62f, stiffness = 220f), label = "shrink")
-    val controlsShown = mode != Mode.Lyrics || !p.isPlaying || now - lastTouch < 5000
+    val controlsShown = !controlsAutoHidden
     val controlsAlpha by animateFloatAsState(if (controlsShown) 1f else 0f, tween(if (controlsShown) 220 else 600), label = "controls")
 
     val statusTop = WindowInsets.statusBars.getTop(density).toFloat()
@@ -443,7 +458,16 @@ private fun NowPlayingSheet(
         val artRadius = lerpF(with(density) { 7.dp.toPx() }, with(density) { lerpF(12f, 8f, m).dp.toPx() }, prog)
 
         val menuBackdrop = rememberLayerBackdrop()
-        Box(Modifier.fillMaxSize().layerBackdrop(menuBackdrop)) {
+        var captureMenuBackdrop by remember { mutableStateOf(false) }
+        LaunchedEffect(goMenu, showToolsSheet) {
+            if (goMenu || showToolsSheet) {
+                captureMenuBackdrop = true
+            } else if (captureMenuBackdrop) {
+                delay(450L)
+                captureMenuBackdrop = false
+            }
+        }
+        Box(Modifier.fillMaxSize().then(if (captureMenuBackdrop) Modifier.layerBackdrop(menuBackdrop) else Modifier)) {
         // —— the card ——
         Box(
             Modifier
@@ -462,7 +486,8 @@ private fun NowPlayingSheet(
         ) {
             AlbumBackdrop(
                 track?.coverUrl,
-                Modifier
+                isPlaying = p.isPlaying,
+                modifier = Modifier
                     .wrapContentSize(Alignment.TopStart, unbounded = true)
                     .requiredSize(with(density) { w.toDp() }, with(density) { h.toDp() })
                     .graphicsLayer {
@@ -722,18 +747,20 @@ private fun NowPlayingSheet(
                 }
 
                 if (inlineSlot > 0.01f) {
-                    InlineLyric(
-                        text = inlineText,
+                    val inlineText by remember(lyrics, inlineLines, lyricPositionProvider) {
+                        derivedStateOf {
+                            inlineLines?.let { l -> lyrics?.indexAt(lyricPositionProvider())?.takeIf { it in l.indices }?.let { l[it].text } }.orEmpty()
+                        }
+                    }
+                    LiveInlineLyric(
+                        textProvider = { inlineText },
+                        enabled = m < 0.5f,
+                        onOpenLyrics = { mode = Mode.Lyrics; lastTouch = System.currentTimeMillis() },
                         modifier = Modifier
                             .offset { IntOffset(pad.roundToInt(), (bigRect.bottom + titleGap + titleHeight + 14.dp.toPx()).roundToInt()) }
                             .width(with(density) { (w - pad * 2).toDp() })
                             .height(InlineLyricHeight)
-                            .graphicsLayer { alpha = inlineSlot * (1f - m * 2f).coerceIn(0f, 1f) }
-                            .clickable(
-                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                indication = null,
-                                enabled = m < 0.5f && inlineText.isNotBlank(),
-                            ) { mode = Mode.Lyrics; lastTouch = System.currentTimeMillis() },
+                            .graphicsLayer { alpha = inlineSlot * (1f - m * 2f).coerceIn(0f, 1f) },
                     )
                 }
 
@@ -753,7 +780,7 @@ private fun NowPlayingSheet(
                             when (pane) {
                                 Mode.Lyrics -> AppleLyrics(
                                     lyrics = lyrics,
-                                    positionMs = lyricPosition,
+                                    positionProvider = lyricPositionProvider,
                                     showTranslation = settings.showTranslation,
                                     bottomInset = with(density) { controlsHeight.toDp() } * controlsAlpha,
                                     alignment = settings.lyricAlignment,
@@ -801,55 +828,17 @@ private fun NowPlayingSheet(
                         app.qsmusic.core.model.Source.YouTube -> "Opus"
                         else -> currentQuality.badge
                     }
-                    AppleScrubber(
-                        value = if (duration > 0) position.toFloat() / duration else 0f,
-                        onCommit = { f -> player.seekTo((f * duration).toLong()); lastTouch = System.currentTimeMillis() },
+                    LivePlaybackScrubber(
+                        durationMs = duration,
+                        positionProvider = positionProvider,
                         enabled = controlsShown,
-                    ) { f, active ->
-                        Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
-                            val pos = (f * duration).toLong()
-                            val tint = Color.White.copy(alpha = if (active) 0.95f else 0.72f)
-                            Text(
-                                formatTime(pos),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = tint,
-                                modifier = Modifier.align(Alignment.CenterStart),
-                            )
-                            Box(
-                                qualityAnchor.modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .clickable(interactionSource = null, indication = null) {
-                                        lastTouch = System.currentTimeMillis()
-                                        qualityAnchor.open(
-                                            app.qsmusic.core.model.AudioQuality.entries.map { q ->
-                                                MorphMenuItem(q.label, checked = q == currentQuality) { player.switchQuality(q) }
-                                            },
-                                            width = 170.dp,
-                                            bare = true,
-                                        ) {
-                                            Box(
-                                                Modifier.fillMaxSize(),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Text(qualityLabel, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.88f))
-                                            }
-                                        }
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 2.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(qualityLabel, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.88f))
-                            }
-                            Text(
-                                "−" + formatTime((duration - pos).coerceAtLeast(0)),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = tint,
-                                modifier = Modifier.align(Alignment.CenterEnd),
-                            )
-                        }
-                    }
+                        qualityLabel = qualityLabel,
+                        qualityAnchor = qualityAnchor,
+                        currentQuality = currentQuality,
+                        onCommit = { f -> player.seekTo((f * duration).toLong()); lastTouch = System.currentTimeMillis() },
+                        onTouch = { lastTouch = System.currentTimeMillis() },
+                        onSwitchQuality = { player.switchQuality(it) },
+                    )
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 18.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -1008,6 +997,89 @@ private fun NowPlayingSheet(
             onDismiss = { showToolsSheet = false },
             onOpenManualLyrics = { showManualLyrics = true },
         )
+    }
+}
+
+@Composable
+private fun LiveInlineLyric(
+    textProvider: () -> String,
+    enabled: Boolean,
+    onOpenLyrics: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val text = textProvider()
+    InlineLyric(
+        text = text,
+        modifier = modifier.clickable(
+            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+            indication = null,
+            enabled = enabled && text.isNotBlank(),
+            onClick = onOpenLyrics,
+        ),
+    )
+}
+
+@Composable
+private fun LivePlaybackScrubber(
+    durationMs: Long,
+    positionProvider: () -> Long,
+    enabled: Boolean,
+    qualityLabel: String,
+    qualityAnchor: app.qsmusic.core.designsystem.component.MorphAnchor,
+    currentQuality: app.qsmusic.core.model.AudioQuality,
+    onCommit: (Float) -> Unit,
+    onTouch: () -> Unit,
+    onSwitchQuality: (app.qsmusic.core.model.AudioQuality) -> Unit,
+) {
+    val posNow = positionProvider()
+    AppleScrubber(
+        value = if (durationMs > 0) posNow.toFloat() / durationMs else 0f,
+        onCommit = onCommit,
+        enabled = enabled,
+    ) { f, active ->
+        Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+            val pos = (f * durationMs).toLong()
+            val tint = Color.White.copy(alpha = if (active) 0.95f else 0.72f)
+            Text(
+                formatTime(pos),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = tint,
+                modifier = Modifier.align(Alignment.CenterStart),
+            )
+            Box(
+                qualityAnchor.modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(interactionSource = null, indication = null) {
+                        onTouch()
+                        qualityAnchor.open(
+                            app.qsmusic.core.model.AudioQuality.entries.map { q ->
+                                MorphMenuItem(q.label, checked = q == currentQuality) { onSwitchQuality(q) }
+                            },
+                            width = 170.dp,
+                            bare = true,
+                        ) {
+                            Box(
+                                Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(qualityLabel, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.88f))
+                            }
+                        }
+                    }
+                    .padding(horizontal = 10.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(qualityLabel, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.88f))
+            }
+            Text(
+                "−" + formatTime((durationMs - pos).coerceAtLeast(0)),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = tint,
+                modifier = Modifier.align(Alignment.CenterEnd),
+            )
+        }
     }
 }
 

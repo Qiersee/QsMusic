@@ -1,4 +1,3 @@
-// Modified by QsMusic: keepOpen / trailing items, no empty icon column, fixed submenu title weight. Adjusted menu width, text size and trailing content. See build.gradle.kts.
 package io.github.neoruaa.glasmio.ui
 
 import io.github.neoruaa.glasmio.core.*
@@ -93,9 +92,7 @@ data class GlasmioCascadingMenuItem(
     val subtitle: String? = null,
     val icon: (@Composable () -> Unit)? = null,
     val checked: Boolean?,
-    /** QsMusic: run [onClick] without closing the menu (rows toggled one by one). */
     val keepOpen: Boolean = false,
-    /** QsMusic: custom trailing content for rows without children. */
     val trailing: (@Composable () -> Unit)? = null,
 ) {
     // Keep the published constructor, copy and their default-argument JVM entry points.
@@ -124,13 +121,14 @@ data class GlasmioCascadingMenuItem(
     ) = GlasmioCascadingMenuItem(title, systemName, destructive, separatorBefore, children, enabled, onClick, subtitle, icon, checked, keepOpen, trailing)
 }
 
-internal data class MenuItemColumns(val checks: Boolean, val icons: Boolean)
+internal data class MenuItemColumns(val checks: Boolean, val icons: Boolean, val sharedSlot: Boolean = false)
 
 internal fun menuItemColumns(items: List<GlasmioCascadingMenuItem>, header: GlasmioCascadingMenuItem? = null): MenuItemColumns {
     val checks = header?.checked != null || items.any { it.checked != null }
-    // QsMusic: no icon column when no row has an icon (upstream always reserved 32dp without a check column).
     val icons = header?.icon != null || header?.systemName != null || items.any { it.icon != null || it.systemName != null }
-    return MenuItemColumns(checks, icons)
+    val hasBothOnSameRow = (header?.checked != null && (header.icon != null || header.systemName != null)) ||
+        items.any { it.checked != null && (it.icon != null || it.systemName != null) }
+    return MenuItemColumns(checks, icons, sharedSlot = checks && icons && !hasBothOnSameRow)
 }
 
 /** Prefer the original row. A unique title also survives callers rebuilding their entry objects. */
@@ -244,7 +242,7 @@ fun GlasmioCascadingMenu(
     val textMeasurer = rememberTextMeasurer()
     val windowWidth = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
     val columns = menuItemColumns(items)
-    val extraCheckWidth = if (columns.checks && columns.icons) 26.dp else 0.dp
+    val extraCheckWidth = if (columns.checks && columns.icons && !columns.sharedSlot) 26.dp else 0.dp
     val menuWidth = if (headerActions.isEmpty()) {
         val longestRowWidth = items.maxOfOrNull {
             textMeasurer.measure(it.title, style = IosTypography.body.copy(fontSize = 15.sp), maxLines = if ('\n' in it.title) 2 else 1).size.width
@@ -430,7 +428,6 @@ fun GlasmioCascadingMenu(
                                 checked = selected.checked,
                                 iconTint = if (selected.destructive) colors.destructive else if (useAccentIcons) colors.accent else colors.content,
                                 destructive = selected.destructive,
-
                                 backdrop = childBackdrop,
                                 enabled = selected.enabled,
                                 trailing = {

@@ -87,6 +87,7 @@ import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -136,7 +137,7 @@ internal fun PlayerToolsSheet(
     val onSurfaceMuted = onSurface.copy(alpha = 0.62f)
     val groupBg = onSurface.copy(alpha = if (isLightSurface) 0.065f else 0.085f)
     val hairline = onSurface.copy(alpha = if (isLightSurface) 0.09f else 0.10f)
-    val borderTint = onSurface.copy(alpha = 0.14f)
+    val borderTint = onSurface.copy(alpha = 0.05f)
 
     val cacheProgress by player.cacheProgress.collectAsStateWithLifecycle()
     val cacheVersion by player.cacheVersion.collectAsStateWithLifecycle()
@@ -222,12 +223,13 @@ internal fun PlayerToolsSheet(
                         vibrancy()
                         blur(36.dp.toPx())
                     },
+                    highlight = { Highlight.Default.copy(alpha = 0.14f) },
                     onDrawSurface = {
                         drawRect(baseTint.copy(alpha = 0.86f))
                     },
                 )
                 .clip(shape)
-                .border(0.6.dp, borderTint, shape)
+                .border(0.5.dp, borderTint, shape)
                 .nestedScroll(nestedDismiss)
                 .navigationBarsPadding(),
         ) {
@@ -607,7 +609,7 @@ private fun ToolsPinCheck(player: PlayerViewModel, source: Source?) {
     val s by player.settings.collectAsStateWithLifecycle()
     val checked = if (source == null) s.pinnedSources.isEmpty() else source in s.pinnedSources
     if (checked) {
-        Icon(painterResource(R.drawable.ic_check), null, Modifier.size(16.dp), tint = Qs.colors.accent)
+        Icon(painterResource(R.drawable.ic_check), null, Modifier.size(16.dp), tint = Qs.colors.label)
     }
 }
 

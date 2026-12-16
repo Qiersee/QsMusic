@@ -455,7 +455,7 @@
     <string name="qs_caching_progress">Caching %1$s%%</string>
     <string name="qs_cached">Cached</string>
     <string name="qs_remove_from_cache">Remove from Cache</string>
-    <string name="qs_cache_this_song">Cache This Song</string>
+    <string name="qs_cache_this_song">Cache</string>
     <string name="qs_default_folder">Music/QsMusic</string>
     <string name="qs_internal_storage">Internal storage</string>
     <string name="qs_cache_and_downloads">Cache &amp; Downloads</string>

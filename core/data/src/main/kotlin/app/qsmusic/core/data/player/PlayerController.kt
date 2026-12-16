@@ -102,6 +102,7 @@ class PlayerController @Inject constructor(
 
     private var controller: MediaController? = null
     private val tracksByKey = mutableMapOf<String, Track>()
+    private var cachedQueue: List<Track> = emptyList()
     private var ticker: Job? = null
     private var playContext: PlayContext? = null
     private var restored = false
@@ -124,7 +125,15 @@ class PlayerController @Inject constructor(
     private var fadeJob: Job? = null
 
     private val listener = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) = publish()
+        override fun onEvents(player: Player, events: Player.Events) {
+            val timelineChanged = events.containsAny(
+                Player.EVENT_TIMELINE_CHANGED,
+                Player.EVENT_MEDIA_ITEM_TRANSITION,
+                Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
+            )
+            publish(rebuildQueue = timelineChanged)
+            if (player.isPlaying) ensureTicker() else stopTicker()
+        }
 
         override fun onPlayerError(error: PlaybackException) {
             val track = _state.value.track
@@ -166,7 +175,7 @@ class PlayerController @Inject constructor(
         val c = MediaController.Builder(context, token).buildAsync().await()
         c.addListener(listener)
         controller = c
-        startTicker()
+        if (c.isPlaying) ensureTicker()
         return c
     }
 
@@ -187,8 +196,11 @@ class PlayerController @Inject constructor(
 
     fun updateTrackMetadata(updated: Track) {
         tracksByKey[updated.key] = updated
+        if (cachedQueue.any { it.key == updated.key }) {
+            cachedQueue = cachedQueue.map { if (it.key == updated.key) updated else it }
+        }
         if (_state.value.track?.key == updated.key) {
-            _state.update { it.copy(track = updated) }
+            _state.update { it.copy(track = updated, queue = cachedQueue) }
         }
     }
 
@@ -496,19 +508,37 @@ class PlayerController @Inject constructor(
         scope.launch { block(controller()) }
     }
 
-    private fun startTicker() {
-        ticker?.cancel()
+    private fun ensureTicker() {
+        if (ticker?.isActive == true) return
         ticker = scope.launch {
             while (isActive) {
-                if (controller?.isPlaying == true) publish()
                 delay(500)
+                if (controller?.isPlaying == true) {
+                    publish(rebuildQueue = false)
+                } else {
+                    break
+                }
             }
         }
     }
 
-    private fun publish() {
+    private fun stopTicker() {
+        ticker?.cancel()
+        ticker = null
+    }
+
+    private fun publish(rebuildQueue: Boolean = true) {
         val c = controller ?: return
         val key = c.currentMediaItem?.mediaId
+        val count = c.mediaItemCount
+        val queue = if (rebuildQueue || cachedQueue.size != count) {
+            (0 until count).mapNotNull { i ->
+                val item = c.getMediaItemAt(i)
+                tracksByKey[item.mediaId] ?: item.toFallbackTrack()
+            }.also { cachedQueue = it }
+        } else {
+            cachedQueue
+        }
         _state.update {
             it.copy(
                 track = key?.let(tracksByKey::get) ?: c.currentMediaItem?.toFallbackTrack(),
@@ -519,10 +549,7 @@ class PlayerController @Inject constructor(
                 durationMs = c.duration.takeIf { d -> d > 0 } ?: (key?.let(tracksByKey::get)?.durationMs ?: 0),
                 hasNext = c.hasNextMediaItem(),
                 hasPrevious = c.hasPreviousMediaItem(),
-                queue = (0 until c.mediaItemCount).mapNotNull { i ->
-                    val item = c.getMediaItemAt(i)
-                    tracksByKey[item.mediaId] ?: item.toFallbackTrack()
-                },
+                queue = queue,
                 index = c.currentMediaItemIndex,
                 shuffle = c.shuffleModeEnabled,
                 repeatMode = when (c.repeatMode) {
