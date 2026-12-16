@@ -494,4 +494,11 @@
     <string name="qs_open">Открыть</string>
     <string name="qs_delete_file">Удалить файл</string>
     <string name="qs_on">Вкл.</string>
+    <string name="qs_logs">Журнал</string>
+    <string name="qs_enable_logging">Записывать журнал</string>
+    <string name="qs_export_logs">Экспорт журнала</string>
+    <string name="qs_share_logs">Поделиться журналом</string>
+    <string name="qs_clear_logs">Очистить журнал</string>
+    <string name="qs_logs_exported">Журнал экспортирован</string>
+    <string name="qs_no_logs_yet">Записей пока нет</string>
 </resources>

@@ -26,18 +26,26 @@ class StreamResolver(
         val id = uri.lastPathSegment ?: throw IOException(UiText.InvalidSongUrl())
         val quality = uri.getQueryParameter("q")?.let { runCatching { app.qsmusic.core.model.AudioQuality.valueOf(it) }.getOrNull() }
             ?: runBlocking { settings.currentQuality() }
-        val url = when (uri.host) {
-            Source.Netease.name.lowercase() -> runBlocking {
-                netease.songUrl(id, quality.neteaseLevel)
-            } ?: throw IOException("NetEase: " + UiText.NoStreamAvailableCheckYourSignIn())
-            Source.Kugou.name.lowercase() -> runBlocking {
-                kugou.songUrl(id, quality)
-            } ?: throw IOException("KuGou: " + UiText.NoStreamAvailableCheckYourSignIn())
-            Source.QQ.name.lowercase() -> runBlocking {
-                qq.songUrl(id, quality)
-            } ?: throw IOException("QQ Music: " + UiText.NoStreamAvailableCheckYourSignIn())
-            else -> throw IOException(UiText.PlaybackUnavailableFromThisSource())
+        val url = try {
+            when (uri.host) {
+                Source.Netease.name.lowercase() -> runBlocking {
+                    netease.songUrl(id, quality.neteaseLevel)
+                } ?: throw IOException("NetEase: " + UiText.NoStreamAvailableCheckYourSignIn())
+                Source.Kugou.name.lowercase() -> runBlocking {
+                    kugou.songUrl(id, quality)
+                } ?: throw IOException("KuGou: " + UiText.NoStreamAvailableCheckYourSignIn())
+                Source.QQ.name.lowercase() -> runBlocking {
+                    qq.songUrl(id, quality)
+                } ?: throw IOException("QQ Music: " + UiText.NoStreamAvailableCheckYourSignIn())
+                else -> throw IOException(UiText.PlaybackUnavailableFromThisSource())
+            }
+        } catch (e: Throwable) {
+            app.qsmusic.core.data.log.AppLogger.e("StreamResolver", "Failed to resolve ${uri.host}/$id quality=$quality", e)
+            throw e
         }
+        val scheme = runCatching { Uri.parse(url).scheme }.getOrNull()
+        val host = runCatching { Uri.parse(url).host }.getOrNull()
+        app.qsmusic.core.data.log.AppLogger.i("StreamResolver", "Resolved ${uri.host}/$id quality=$quality -> $scheme://$host")
         return dataSpec.withUri(Uri.parse(url))
     }
 

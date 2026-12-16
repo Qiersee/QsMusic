@@ -62,7 +62,13 @@ class PlaybackService : MediaSessionService() {
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
-        val http = OkHttpDataSource.Factory(OkHttpClient())
+        app.qsmusic.core.data.log.AppLogger.i("PlaybackService", "onCreate")
+        val httpClient = OkHttpClient.Builder()
+            .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+        val http = OkHttpDataSource.Factory(httpClient)
             .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36")
         val resolving = ResolvingDataSource.Factory(
             DefaultDataSource.Factory(this, http),

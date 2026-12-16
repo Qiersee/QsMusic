@@ -470,6 +470,13 @@ internal fun Application.installLocalizedText() {
             UiText.AlbumCount -> resources.getQuantityString(R.plurals.qs_album_count, (args.first() as Number).toInt(), *args)
             UiText.DayCount -> resources.getQuantityString(R.plurals.qs_day_count, (args.first() as Number).toInt(), *args)
             UiText.PlayCount -> resources.getQuantityString(R.plurals.qs_play_count, (args.first() as Number).toInt(), *args)
+            UiText.Logs -> getString(R.string.qs_logs)
+            UiText.EnableLogging -> getString(R.string.qs_enable_logging)
+            UiText.ExportLogs -> getString(R.string.qs_export_logs)
+            UiText.ShareLogs -> getString(R.string.qs_share_logs)
+            UiText.ClearLogs -> getString(R.string.qs_clear_logs)
+            UiText.LogsExported -> getString(R.string.qs_logs_exported)
+            UiText.NoLogsYet -> getString(R.string.qs_no_logs_yet)
         }
     }
 }

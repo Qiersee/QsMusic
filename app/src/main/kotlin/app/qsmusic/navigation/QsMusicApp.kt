@@ -150,6 +150,7 @@ private object Routes {
     const val DOWNLOADS = "downloads"
     const val SETTINGS_PRIORITY = "settings/priority"
     const val SETTINGS_HIDDEN = "settings/hidden"
+    const val SETTINGS_LOGS = "settings/logs"
     const val SETTINGS_ACCOUNT = "settings/netease"
     const val STATS = "stats"
     const val DAILY_ARCHIVES = "daily/archives"
@@ -442,6 +443,7 @@ fun QsMusicApp() {
                                 onOpenOffline = { nav.navigate(Routes.SETTINGS_OFFLINE) },
                                 onOpenPriority = { nav.navigate(Routes.SETTINGS_PRIORITY) },
                                 onOpenHidden = { nav.navigate(Routes.SETTINGS_HIDDEN) },
+                                onOpenLogs = { nav.navigate(Routes.SETTINGS_LOGS) },
                                 onOpenAccount = { nav.navigate(Routes.SETTINGS_ACCOUNT) },
                                 onLogin = { nav.navigate(Routes.NETEASE_LOGIN) },
                                 onSpotifyLogin = { nav.navigate(Routes.SPOTIFY_LOGIN) },
@@ -463,6 +465,7 @@ fun QsMusicApp() {
                         composable(Routes.DOWNLOADS) { app.qsmusic.feature.settings.DownloadsScreen(contentPadding, onBack = back) }
                         composable(Routes.SETTINGS_PRIORITY) { app.qsmusic.feature.settings.PrioritySettingsScreen(contentPadding, onBack = back) }
                         composable(Routes.SETTINGS_HIDDEN) { app.qsmusic.feature.settings.HiddenPlaylistsScreen(contentPadding, onBack = back) }
+                        composable(Routes.SETTINGS_LOGS) { app.qsmusic.feature.settings.LogSettingsScreen(contentPadding, onBack = back) }
                         composable(Routes.SETTINGS_ACCOUNT) {
                             NeteaseAccountScreen(contentPadding, onBack = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.Netease)) })
                         }

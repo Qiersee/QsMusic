@@ -482,4 +482,11 @@
     <string name="qs_open">Ouvrir</string>
     <string name="qs_delete_file">Supprimer le fichier</string>
     <string name="qs_on">Activé</string>
+    <string name="qs_logs">Journaux</string>
+    <string name="qs_enable_logging">Enregistrer les journaux</string>
+    <string name="qs_export_logs">Exporter les journaux</string>
+    <string name="qs_share_logs">Partager les journaux</string>
+    <string name="qs_clear_logs">Effacer les journaux</string>
+    <string name="qs_logs_exported">Journaux exportés</string>
+    <string name="qs_no_logs_yet">Aucun journal</string>
 </resources>

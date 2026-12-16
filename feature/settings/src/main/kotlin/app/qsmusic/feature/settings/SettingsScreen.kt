@@ -379,6 +379,7 @@ fun SettingsScreen(
     onOpenOffline: () -> Unit = {},
     onOpenPriority: () -> Unit = {},
     onOpenHidden: () -> Unit = {},
+    onOpenLogs: () -> Unit = {},
     onOpenAccount: () -> Unit,
     onLogin: () -> Unit,
     onSpotifyLogin: () -> Unit = {},
@@ -440,6 +441,8 @@ fun SettingsScreen(
             SettingsRow(UiText.ServicePriority(), icon = R.drawable.ic_reorder, iconColor = SystemGray, value = settings.playbackPriority.firstOrNull { settings.isPlatformEnabled(it) }?.label, onClick = onOpenPriority)
             SettingsDivider()
             SettingsRow(UiText.PlaylistOrderAndVisibility(), icon = R.drawable.ic_eye_off, iconColor = SystemGray, value = (settings.hiddenPlaylists.size + settings.hiddenRecommendations.size).takeIf { it > 0 }?.toString(), onClick = onOpenHidden)
+            SettingsDivider()
+            SettingsRow(UiText.Logs(), icon = R.drawable.ic_list, iconColor = SystemGray, onClick = onOpenLogs)
         }
         BackupControls()
         SettingsGroup(title = UiText.Accounts()) {

@@ -482,4 +482,11 @@
     <string name="qs_open">Abrir</string>
     <string name="qs_delete_file">Eliminar archivo</string>
     <string name="qs_on">Activado</string>
+    <string name="qs_logs">Registros</string>
+    <string name="qs_enable_logging">Guardar registros</string>
+    <string name="qs_export_logs">Exportar registros</string>
+    <string name="qs_share_logs">Compartir registros</string>
+    <string name="qs_clear_logs">Borrar registros</string>
+    <string name="qs_logs_exported">Registros exportados</string>
+    <string name="qs_no_logs_yet">Sin registros</string>
 </resources>

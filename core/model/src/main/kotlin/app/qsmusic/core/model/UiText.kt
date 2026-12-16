@@ -464,7 +464,14 @@ enum class UiText(private val fallback: String) {
     PlaylistCount("@1 个歌单"),
     AlbumCount("@1 张专辑"),
     DayCount("@1 天"),
-    PlayCount("@1 次播放");
+    PlayCount("@1 次播放"),
+    Logs("日志"),
+    EnableLogging("记录运行日志"),
+    ExportLogs("导出日志"),
+    ShareLogs("分享日志"),
+    ClearLogs("清除日志"),
+    LogsExported("日志已导出"),
+    NoLogsYet("暂无日志");
 
     operator fun invoke(vararg args: Any?): String =
         resolve?.invoke(this, args) ?: args.foldIndexed(fallback) { i, text, arg -> text.replace("@${i + 1}", arg.toString()) }

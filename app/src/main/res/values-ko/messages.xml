@@ -476,4 +476,11 @@
     <string name="qs_open">열기</string>
     <string name="qs_delete_file">파일 삭제</string>
     <string name="qs_on">켬</string>
+    <string name="qs_logs">로그</string>
+    <string name="qs_enable_logging">로그 기록</string>
+    <string name="qs_export_logs">로그 내보내기</string>
+    <string name="qs_share_logs">로그 공유</string>
+    <string name="qs_clear_logs">로그 지우기</string>
+    <string name="qs_logs_exported">로그를 내보냈습니다</string>
+    <string name="qs_no_logs_yet">기록된 로그가 없습니다</string>
 </resources>

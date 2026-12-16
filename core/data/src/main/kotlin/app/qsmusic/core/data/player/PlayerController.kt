@@ -91,9 +91,9 @@ class PlayerController @Inject constructor(
                 if (pinnedChanged && it.pinnedSources.isNotEmpty()) applyPinnedNow()
             }
         }
-        scope.launch { spotifyEngine.error.collect { e -> if (e != null) { _state.update { it.copy(error = e) }; spotifyEngine.clearError() } } }
-        scope.launch { appleEngine.error.collect { e -> if (e != null) { _state.update { it.copy(error = e) }; appleEngine.clearError() } } }
-        scope.launch { youtubeEngine.error.collect { e -> if (e != null) { _state.update { it.copy(error = e) }; youtubeEngine.clearError() } } }
+        scope.launch { spotifyEngine.error.collect { e -> if (e != null) { app.qsmusic.core.data.log.AppLogger.e("Spotify", e); _state.update { it.copy(error = e) }; spotifyEngine.clearError() } } }
+        scope.launch { appleEngine.error.collect { e -> if (e != null) { app.qsmusic.core.data.log.AppLogger.e("AppleMusic", e); _state.update { it.copy(error = e) }; appleEngine.clearError() } } }
+        scope.launch { youtubeEngine.error.collect { e -> if (e != null) { app.qsmusic.core.data.log.AppLogger.e("YouTube", e); _state.update { it.copy(error = e) }; youtubeEngine.clearError() } } }
     }
 
     private var controller: MediaController? = null
@@ -118,7 +118,36 @@ class PlayerController @Inject constructor(
         override fun onEvents(player: Player, events: Player.Events) = publish()
 
         override fun onPlayerError(error: PlaybackException) {
-            _state.update { it.copy(error = error.cause?.message ?: error.message ?: UiText.PlaybackFailed()) }
+            val track = _state.value.track
+            app.qsmusic.core.data.log.AppLogger.e(
+                "Player",
+                "Playback error code=${error.errorCodeName} track=${track?.source}:${track?.id} title=${track?.title}",
+                error,
+            )
+            _state.update { it.copy(error = formatPlaybackError(error)) }
+        }
+    }
+
+    private fun formatPlaybackError(error: PlaybackException): String {
+        var cur: Throwable? = error.cause ?: error
+        val seen = HashSet<Throwable>()
+        while (cur != null && seen.add(cur)) {
+            if (cur is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
+                return "${UiText.PlaybackFailed()} (HTTP ${cur.responseCode})"
+            }
+            val next = cur.cause
+            if (next == null) break
+            cur = next
+        }
+        val root = cur ?: error
+        return when (root) {
+            is java.net.UnknownHostException,
+            is java.net.ConnectException,
+            is java.net.SocketTimeoutException,
+            is javax.net.ssl.SSLException -> "${UiText.ConnectionFailed()} (${root.javaClass.simpleName})"
+            else -> root.message?.takeIf { it.isNotBlank() && !it.startsWith("java.") }
+                ?: error.cause?.message?.takeIf { it.isNotBlank() && !it.startsWith("java.") }
+                ?: UiText.PlaybackFailed()
         }
     }
 
