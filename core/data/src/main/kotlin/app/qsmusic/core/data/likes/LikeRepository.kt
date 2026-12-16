@@ -41,7 +41,6 @@ class LikeRepository @Inject constructor(
     private val recommend: RecommendationEngine,
     @AppScope private val scope: CoroutineScope,
 ) {
-
     val likeSources = listOf(Source.Netease, Source.Spotify, Source.AppleMusic, Source.YouTube)
 
     fun canLike(source: Source) = source in likeSources
@@ -121,7 +120,7 @@ class LikeRepository @Inject constructor(
                             replace(src, keys)
                         }
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    catch (_: Exception) {   }
+                    catch (_: Exception) { /* Network errors leave the last account snapshot intact. */ }
                     finally { _reading.update { it - src } }
                 }
             }
@@ -156,7 +155,7 @@ class LikeRepository @Inject constructor(
                         Source.Spotify -> spotify.likeTrack(track.id, like)
                         Source.AppleMusic -> apple.loveSong(track.id, like)
                         Source.YouTube -> youtube.likeSong(track.id, like)
-                        Source.Kugou, Source.QQ -> Unit
+                        Source.Kugou, Source.QQ, Source.Bilibili, Source.Local -> Unit
                     }
                 }.onSuccess {
                     if (owner != library.owner(track.source)) return@launch
@@ -168,6 +167,39 @@ class LikeRepository @Inject constructor(
                     _liked.update { if (like) it - key else it + key }
                     _error.value = e.message
                 }
+            }
+        }
+    }
+
+    suspend fun unlike(track: Track) {
+        if (!canLike(track.source)) return
+        val owner = library.owner(track.source)
+        if (owner.endsWith(":guest")) throw java.io.IOException(UiText.SignInTo(track.source.label))
+        val key = track.key
+        _liked.update { it - key }
+        locks.getValue(track.source).withLock {
+            if (library.owner(track.source) != owner) return
+            try {
+                when (track.source) {
+                    Source.Netease -> {
+                        val likedPid = account.profile.value?.userId?.let { uid ->
+                            runCatching { library.likedPlaylist(uid)?.id }.getOrNull()
+                        }
+                        netease.likeSong(track.id, false, likedPid)
+                    }
+                    Source.Spotify -> spotify.likeTrack(track.id, false)
+                    Source.AppleMusic -> apple.loveSong(track.id, false)
+                    Source.YouTube -> youtube.likeSong(track.id, false)
+                    Source.Kugou, Source.QQ, Source.Bilibili, Source.Local -> Unit
+                }
+                if (owner != library.owner(track.source)) return
+                cache.changeLikes(owner, mapOf(key to false))
+                _liked.update { it - key }
+                library.updateLikedTracks(track, false)
+                recommend.recordExplicitFeedback(track, BehaviorType.ExplicitUnlike)
+            } catch (e: Throwable) {
+                _liked.update { it + key }
+                throw e
             }
         }
     }

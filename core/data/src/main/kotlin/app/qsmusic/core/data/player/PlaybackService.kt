@@ -33,19 +33,22 @@ import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import okhttp3.OkHttpClient
 
+/** Foreground media service: owns the ExoPlayer and exposes it to the UI and the system. */
 @AndroidEntryPoint
 class PlaybackService : MediaSessionService() {
 
     @Inject lateinit var netease: NeteaseApi
     @Inject lateinit var kugou: app.qsmusic.core.data.kugou.KugouApi
     @Inject lateinit var qq: app.qsmusic.core.data.qq.QqMusicApi
+    @Inject lateinit var bilibili: app.qsmusic.core.data.bilibili.BilibiliApi
     @Inject lateinit var spotify: SpotifyEngine
     @Inject lateinit var appleMusic: app.qsmusic.core.data.applemusic.AppleMusicEngine
     @Inject lateinit var youtube: app.qsmusic.core.data.youtube.YouTubeEngine
     @Inject lateinit var youtubeStreams: app.qsmusic.core.data.youtube.YouTubeStreams
     @Inject lateinit var settings: app.qsmusic.core.data.settings.SettingsRepository
-
     @Inject lateinit var offline: app.qsmusic.core.data.offline.OfflineCache
+    @Inject lateinit var desktopLyrics: DesktopLyricsOverlay
+
     private var externalSync: ExternalSync? = null
 
     private var session: MediaSession? = null
@@ -63,6 +66,13 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         app.qsmusic.core.data.log.AppLogger.i("PlaybackService", "onCreate")
+        AudioEffectsEngine.init(this)
+        desktopLyrics.start()
+        scope.launch {
+            settings.settings.collect { s ->
+                AudioEffectsEngine.updateSettings(s.eqEnabled, s.eqBands, s.loudnessNormalization)
+            }
+        }
         val httpClient = OkHttpClient.Builder()
             .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
@@ -72,11 +82,11 @@ class PlaybackService : MediaSessionService() {
             .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36")
         val resolving = ResolvingDataSource.Factory(
             DefaultDataSource.Factory(this, http),
-            StreamResolver(netease, kugou, qq, settings),
+            StreamResolver(netease, kugou, qq, bilibili, settings),
         )
-
         offline.attach(resolving)
         val dataSource = offline.Factory(resolving)
+
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -89,7 +99,7 @@ class PlaybackService : MediaSessionService() {
                 enableAudioTrackPlaybackParams: Boolean,
             ): AudioSink? = runCatching<AudioSink?> {
                 DefaultAudioSink.Builder(context)
-                    .setAudioProcessors(arrayOf(AudioLevelMeter.createProcessor()))
+                    .setAudioProcessors(arrayOf(AudioEffectsEngine.createProcessor(), AudioLevelMeter.createProcessor()))
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
                     .build()
@@ -99,9 +109,8 @@ class PlaybackService : MediaSessionService() {
         }
 
         val player = ExoPlayer.Builder(this, renderersFactory)
-
             .setMediaSourceFactory(DefaultMediaSourceFactory(SourceSwitchingDataSource.Factory(dataSource, youtubeStreams)))
-            .setAudioAttributes(audioAttributes,   true)
+            .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
@@ -140,7 +149,6 @@ class PlaybackService : MediaSessionService() {
             override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) = refreshLikeButton()
         })
         likeJob = scope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) { likes.liked.collect { refreshLikeButton() } }
-
         val engines = listOf(
             ExternalEngine(
                 Source.Spotify, spotify.playback, { spotify.wantedTrackId },
@@ -158,7 +166,6 @@ class PlaybackService : MediaSessionService() {
                 Source.YouTube, youtube.playback, { youtube.wantedTrackId },
                 play = youtube::play, resume = youtube::resume,
                 pause = youtube::pause, seek = youtube::seek, stop = youtube::stop,
-
                 native = { id -> youtubeStreams.mode(id) ?: true },
                 modeChanges = youtubeStreams.modes,
             ),
@@ -211,6 +218,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        desktopLyrics.stop()
         likeJob?.cancel(); likeJob = null
         externalSync?.stop(); externalSync = null
         session?.run {

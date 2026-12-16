@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -50,6 +52,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -302,6 +305,23 @@ private fun Hero(
 
     Box(Modifier.fillMaxWidth().aspectRatio(0.86f).background(palette.background)) {
         profile?.coverUrl?.let { url ->
+            val bleedHeight = 180.dp
+            AsyncImage(
+                model = remember(url, widthPx) { ImageRequest.Builder(context).data(sizedCover(url, widthPx)).size(widthPx).crossfade(400).build() },
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .requiredHeight(bleedHeight)
+                    .align(Alignment.TopCenter)
+                    .offset(y = -bleedHeight)
+                    .graphicsLayer {
+                        scaleY = -1.12f
+                        scaleX = 1.08f
+                    }
+                    .blur(20.dp),
+            )
             AsyncImage(
                 model = remember(url, widthPx) { ImageRequest.Builder(context).data(sizedCover(url, widthPx)).size(widthPx).crossfade(400).build() },
                 contentDescription = null,

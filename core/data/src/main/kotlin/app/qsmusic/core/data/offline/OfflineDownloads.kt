@@ -55,6 +55,7 @@ class OfflineDownloads @Inject constructor(
     private val kugou: KugouApi,
     private val qq: QqMusicApi,
     private val youtube: YouTubeStreams,
+    private val bilibili: app.qsmusic.core.data.bilibili.BilibiliApi,
     @AppScope private val scope: CoroutineScope,
 ) {
     private val http = OkHttpClient.Builder().readTimeout(30, TimeUnit.SECONDS).build()
@@ -213,6 +214,9 @@ class OfflineDownloads @Inject constructor(
         Source.Kugou -> kugou.songUrl(track.id, quality)?.let { it to emptyMap() }
         Source.QQ -> qq.songUrl(track.id, quality)?.let { it to emptyMap() }
         Source.YouTube -> youtube.audioUrl(track.id)?.let { it to mapOf("User-Agent" to YouTubeStreams.UA) }
+        Source.Bilibili -> bilibili.songUrl(track.id, quality)?.let {
+            it to mapOf("Referer" to app.qsmusic.core.data.bilibili.BilibiliApi.REFERER, "User-Agent" to app.qsmusic.core.data.bilibili.BilibiliApi.UA)
+        }
         else -> null
     }
 

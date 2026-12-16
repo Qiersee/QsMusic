@@ -1,7 +1,6 @@
 package app.qsmusic.core.data.lyrics
 
 import android.content.Context
-import app.qsmusic.core.model.UiText
 import app.qsmusic.core.data.kugou.KugouApi
 import app.qsmusic.core.data.netease.NeteaseApi
 import app.qsmusic.core.data.qq.QqMusicApi
@@ -11,8 +10,11 @@ import app.qsmusic.core.model.LyricsParser
 import app.qsmusic.core.model.PlatformFeature
 import app.qsmusic.core.model.Source
 import app.qsmusic.core.model.Track
+import app.qsmusic.core.model.supportedFeatures
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,25 +44,93 @@ class LyricsRepository @Inject constructor(
     private val qq: QqMusicApi,
     private val settings: SettingsRepository,
 ) {
-    enum class LyricProvider(val source: Source?, private val title: UiText?) {
-        Auto(null, UiText.Automatic),
-        Netease(Source.Netease, UiText.NetEaseMusic),
-        QQ(Source.QQ, UiText.QqMusic),
-        Kugou(Source.Kugou, UiText.KugouMusic),
-        Lrclib(null, null);
-
-        val label: String get() = title?.invoke() ?: "LRCLIB"
+    enum class LyricProvider(val source: Source?, val label: String) {
+        Auto(null, "自动"),
+        Netease(Source.Netease, "网易云音乐"),
+        QQ(Source.QQ, "QQ音乐"),
+        Kugou(Source.Kugou, "酷狗音乐"),
+        Lrclib(null, "LRCLIB"),
     }
 
-    private val cache = ConcurrentHashMap<Pair<String, LyricProvider>, Lyrics>()
+    private val cache = ConcurrentHashMap<String, Lyrics>()
     private val offsetPrefs = context.getSharedPreferences("lyric_offsets", Context.MODE_PRIVATE)
     private val providerPrefs = context.getSharedPreferences("lyric_providers", Context.MODE_PRIVATE)
+    private val customPrefs = context.getSharedPreferences("custom_lyrics", Context.MODE_PRIVATE)
     private val _offsets = MutableStateFlow(loadOffsets())
-
     private val _preferredProviders = MutableStateFlow(loadProviders())
+    private val _customVersion = MutableStateFlow(0)
     val offsets: StateFlow<Map<String, Long>> = _offsets.asStateFlow()
-
     val preferredProviders: StateFlow<Map<String, LyricProvider>> = _preferredProviders.asStateFlow()
+    /** Bumps whenever custom lyrics are saved or cleared so PlayerViewModel reloads live. */
+    val customVersion: StateFlow<Int> = _customVersion.asStateFlow()
+
+    data class LyricSearchCandidate(
+        val source: Source,
+        val id: String,
+        val title: String,
+        val artist: String,
+        val album: String,
+        val durationMs: Long,
+    )
+
+    fun hasCustomLyrics(trackKey: String): Boolean = !customPrefs.getString(trackKey, null).isNullOrBlank()
+
+    fun getCustomLrcText(trackKey: String): String = customPrefs.getString(trackKey, null).orEmpty()
+
+    fun saveCustomLrc(trackKey: String, rawLrc: String): Lyrics {
+        val text = rawLrc.trim()
+        cache.remove(trackKey)
+        if (text.isBlank()) {
+            customPrefs.edit().remove(trackKey).apply()
+            _customVersion.update { it + 1 }
+            return Lyrics.Empty
+        }
+        customPrefs.edit().putString(trackKey, text).apply()
+        val parsed = LyricsParser.fromNetease(text, null, null)
+        if (parsed.lines.isNotEmpty()) cache[trackKey] = parsed
+        _customVersion.update { it + 1 }
+        return parsed
+    }
+
+    fun clearCustomLyrics(trackKey: String) {
+        cache.remove(trackKey)
+        customPrefs.edit().remove(trackKey).apply()
+        _customVersion.update { it + 1 }
+    }
+
+    suspend fun searchCandidates(query: String): List<LyricSearchCandidate> = coroutineScope {
+        val q = query.trim()
+        if (q.isBlank()) return@coroutineScope emptyList()
+        val nJob = async { runCatching { netease.searchSongs(q, limit = 8) }.getOrDefault(emptyList()) }
+        val qJob = async { runCatching { qq.searchSongs(q, 8) }.getOrDefault(emptyList()) }
+        val kJob = async { runCatching { kugou.searchSongs(q, 8) }.getOrDefault(emptyList()) }
+        (nJob.await() + qJob.await() + kJob.await()).map { t ->
+            LyricSearchCandidate(t.source, t.id, t.title, t.artistText, t.album, t.durationMs)
+        }
+    }
+
+    suspend fun applyCandidate(trackKey: String, candidate: LyricSearchCandidate): Lyrics {
+        val raw = when (candidate.source) {
+            Source.Netease -> {
+                val r = runCatching { netease.lyrics(candidate.id) }.getOrNull()
+                if (r != null) {
+                    val parsed = LyricsParser.fromNetease(r.lrc, r.yrc, r.translation)
+                    val lrc = r.lrc?.takeIf { it.isNotBlank() } ?: r.yrc.orEmpty()
+                    if (lrc.isNotBlank()) {
+                        customPrefs.edit().putString(trackKey, lrc).apply()
+                        if (parsed.lines.isNotEmpty()) cache[trackKey] = parsed.copy(source = Source.Netease)
+                        _customVersion.update { it + 1 }
+                        return parsed.copy(source = Source.Netease)
+                    }
+                }
+                ""
+            }
+            Source.QQ -> runCatching { qq.lyrics(candidate.id).first.orEmpty() }.getOrDefault("")
+            Source.Kugou -> runCatching { kugou.lyrics(candidate.id, candidate.title, candidate.durationMs).orEmpty() }.getOrDefault("")
+            else -> ""
+        }
+        return if (raw.isNotBlank()) saveCustomLrc(trackKey, raw).copy(source = candidate.source) else Lyrics.Empty
+    }
 
     private fun loadProviders(): Map<String, LyricProvider> =
         providerPrefs.all.mapNotNull { (k, v) ->
@@ -68,7 +138,7 @@ class LyricsRepository @Inject constructor(
         }.toMap()
 
     fun setProvider(trackKey: String, provider: LyricProvider) {
-        cache.remove(trackKey to provider)
+        cache.remove(trackKey)
         if (provider == LyricProvider.Auto) {
             providerPrefs.edit().remove(trackKey).apply()
             _preferredProviders.update { it - trackKey }
@@ -82,6 +152,7 @@ class LyricsRepository @Inject constructor(
         cache.clear()
         _offsets.value = loadOffsets()
         _preferredProviders.value = loadProviders()
+        _customVersion.update { it + 1 }
     }
 
     private fun loadOffsets(): Map<String, Long> =
@@ -110,19 +181,23 @@ class LyricsRepository @Inject constructor(
 
     suspend fun lyricsFor(track: Track): Lyrics {
         val cfg = settings.currentSettings()
-        if (!cfg.isFeatureEnabled(track.source, PlatformFeature.Lyrics)) return Lyrics.Empty
-        val preferred = _preferredProviders.value[track.key]?.takeIf { provider ->
-            provider.source?.let { cfg.isFeatureEnabled(it, PlatformFeature.Lyrics) } != false
-        } ?: LyricProvider.Auto
-        val key = track.key to preferred
-        cache[key]?.takeIf { result ->
-            result.source?.let { cfg.isFeatureEnabled(it, PlatformFeature.Lyrics) } != false
-        }?.let { return it }
+        if (PlatformFeature.Lyrics in track.source.supportedFeatures() &&
+            !cfg.isFeatureEnabled(track.source, PlatformFeature.Lyrics)
+        ) return Lyrics.Empty
+        cache[track.key]?.let { return it }
+        customPrefs.getString(track.key, null)?.takeIf { it.isNotBlank() }?.let { raw ->
+            val parsed = LyricsParser.fromNetease(raw, null, null)
+            if (parsed.lines.isNotEmpty()) {
+                cache[track.key] = parsed
+                return parsed
+            }
+        }
+        val preferred = _preferredProviders.value[track.key] ?: LyricProvider.Auto
         if (preferred != LyricProvider.Auto) {
             val picked = runCatching { fetchFromProvider(track, preferred) }.getOrDefault(Lyrics.Empty)
             if (picked.lines.isNotEmpty()) {
                 val tagged = picked.copy(source = preferred.source)
-                cache[key] = tagged
+                cache[track.key] = tagged
                 return tagged
             }
             return Lyrics.Empty
@@ -139,7 +214,7 @@ class LyricsRepository @Inject constructor(
             val l = runCatching { step() }.getOrDefault(Lyrics.Empty)
             if (l.lines.isNotEmpty()) {
                 val tagged = l.copy(source = src)
-                cache[key] = tagged
+                cache[track.key] = tagged
                 return tagged
             }
         }
@@ -160,11 +235,12 @@ class LyricsRepository @Inject constructor(
         Source.Kugou -> borrow(track, { kugou.searchSongs(it, 10) }) { t -> kugou.lyrics(t.id, t.title, t.durationMs)?.let { LyricsParser.fromNetease(it, null, null) } ?: Lyrics.Empty }
         else -> Lyrics.Empty
     }
+
     private suspend fun own(track: Track): Lyrics = when (track.source) {
         Source.Netease -> netease.lyrics(track.id).let { LyricsParser.fromNetease(it.lrc, it.yrc, it.translation) }
         Source.Kugou -> kugou.lyrics(track.id, track.title, track.durationMs)?.let { LyricsParser.fromNetease(it, null, null) } ?: Lyrics.Empty
         Source.QQ -> qq.lyrics(track.id).let { (lrc, trans) -> if (lrc != null) LyricsParser.fromNetease(lrc, null, trans) else Lyrics.Empty }
-        Source.Spotify, Source.AppleMusic, Source.YouTube -> Lyrics.Empty
+        Source.Spotify, Source.AppleMusic, Source.YouTube, Source.Bilibili, Source.Local -> Lyrics.Empty
     }
 
     private suspend fun borrow(track: Track, search: suspend (String) -> List<Track>, lyricsOf: suspend (Track) -> Lyrics): Lyrics {
@@ -185,7 +261,6 @@ class LyricsRepository @Inject constructor(
     private suspend fun fetchLrclib(track: Track): Lyrics = withContext(Dispatchers.IO) {
         val artist = track.artists.firstOrNull()?.name.orEmpty()
         val title = cleanTitle(track.title).ifBlank { track.title }
-
         val exact = runCatching {
             val url = "https://lrclib.net/api/get".toHttpUrl().newBuilder()
                 .addQueryParameter("track_name", title)
@@ -217,7 +292,6 @@ class LyricsRepository @Inject constructor(
                     .minByOrNull { obj ->
                         val dur = obj["duration"]?.let { (it as? JsonPrimitive)?.doubleOrNull } ?: targetSec
                         val diff = if (targetSec > 0) abs(dur - targetSec) else 0.0
-
                         diff + if (obj.str("syncedLyrics").isNullOrBlank()) 100.0 else 0.0
                     }
                 best?.toLyrics() ?: Lyrics.Empty

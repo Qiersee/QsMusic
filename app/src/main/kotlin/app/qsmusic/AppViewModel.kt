@@ -31,7 +31,8 @@ import javax.inject.Inject
 
 @HiltViewModel
 class AppViewModel @Inject constructor(
-    settings: SettingsRepository,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
+    private val settingsRepo: SettingsRepository,
     private val downloads: OfflineDownloads,
     private val likes: LikeRepository,
     private val library: LibraryRepository,
@@ -41,12 +42,31 @@ class AppViewModel @Inject constructor(
     private val appleMusic: AppleMusicApi,
     private val youtubeMusic: YouTubeMusicApi,
 ) : ViewModel(), TrackActions {
-    val settings: StateFlow<AppSettings> = settings.settings
+    val settings: StateFlow<AppSettings> = settingsRepo.settings
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
+
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
     fun consumeMessage() { _message.value = null }
+
+    private val _updateBanner = MutableStateFlow<app.qsmusic.core.data.update.ReleaseInfo?>(null)
+    val updateBanner: StateFlow<app.qsmusic.core.data.update.ReleaseInfo?> = _updateBanner.asStateFlow()
+    fun dismissUpdateBanner() { _updateBanner.value = null }
+
+    init {
+        viewModelScope.launch {
+            val cfg = runCatching { settingsRepo.currentSettings() }.getOrDefault(AppSettings())
+            if (!cfg.autoCheckUpdates) return@launch
+            val currentVer = runCatching {
+                appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName.orEmpty()
+            }.getOrDefault("")
+            val found = runCatching { app.qsmusic.core.data.update.UpdateChecker.checkForUpdate(currentVer) }.getOrNull()
+            if (found != null) _updateBanner.value = found
+        }
+    }
+
     override fun canDownload(track: Track) = downloads.canDownload(track)
+
     override fun downloadSources(track: Track?): List<Source> {
         val cfg = settings.value
         val enabled = cfg.playbackPriority.filter { it.supportsOffline && cfg.isFeatureEnabled(it, PlatformFeature.Playback) }
@@ -55,14 +75,16 @@ class AppViewModel @Inject constructor(
             listOf(cur) + enabled.filter { it != cur }
         } else {
             enabled
-}
+        }
     }
+
     override fun download(tracks: List<Track>, format: DownloadFormat?) {
         val ok = tracks.filter(downloads::canDownload)
         if (ok.isEmpty()) { _message.value = UiText.CanTDownloadFromThisPlatform(); return }
         val added = downloads.enqueue(ok, format)
         _message.value = if (added > 0) UiText.AddedToDownloads(added) else UiText.AlreadyDownloading()
     }
+
     override fun downloadFrom(tracks: List<Track>, target: Source?) {
         if (tracks.isEmpty()) return
         val fallbackTargets = downloadSources(null)
@@ -88,30 +110,37 @@ class AppViewModel @Inject constructor(
                 if (pick != null) resolved += pick else missing++
             }
             if (resolved.isEmpty()) {
-                _message.value = if (target != null) UiText.NoMatchOn(target.label) else UiText.CanTDownloadFromThisPlatform()
+                _message.value = if (target != null) "${target.label} 上未找到可下载的对应歌曲" else UiText.CanTDownloadFromThisPlatform()
             } else {
                 val added = downloads.enqueue(resolved, format = null)
                 _message.value = when {
-                    added > 0 && missing > 0 -> "${UiText.AddedToDownloads(added)} · ${UiText.UnmatchedCount(missing)}"
+                    added > 0 && missing > 0 -> "${UiText.AddedToDownloads(added)}（$missing 首未匹配）"
                     added > 0 -> UiText.AddedToDownloads(added)
                     else -> UiText.AlreadyDownloading()
                 }
             }
         }
     }
+
     private fun loggedIn(source: Source) = when (source) {
         Source.Netease -> account.profile.value != null
         Source.Spotify -> spotifyAuth.loggedIn.value
         Source.AppleMusic -> appleMusic.loggedIn.value
         Source.YouTube -> youtubeMusic.loggedIn.value
-        Source.Kugou, Source.QQ -> false
+        Source.Kugou, Source.QQ, Source.Bilibili, Source.Local -> false
     }
+
     override fun likeTargets(): List<Source> {
         val s = settings.value
         return likes.likeSources.filter { loggedIn(it) && s.isPlatformEnabled(it) }
     }
+
     override fun ownPlaylists(source: Source): List<Playlist> =
-        library.cachedPlaylists().orEmpty().filter { it.source == source && !it.subscribed && !it.isLiked }
+        library.cachedPlaylists().orEmpty().filter {
+            !it.subscribed && !it.isLiked &&
+                (it.source == source || app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(it.id))
+        }
+
     override fun likeAll(tracks: List<Track>, target: Source) {
         if (tracks.isEmpty()) return
         _message.value = UiText.AddingToFavorites(target.label)
@@ -128,19 +157,21 @@ class AppViewModel @Inject constructor(
             else UiText.FavoritedCountMissing(done, target.label, missing)
         }
     }
+
     override fun addAllToPlaylist(tracks: List<Track>, playlist: Playlist) {
         if (tracks.isEmpty()) return
+        val isLocal = app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(playlist.id)
         viewModelScope.launch {
             var done = 0
             var missing = 0
             for (track in tracks) {
-                val found = if (track.source == playlist.source) track
+                val found = if (isLocal || track.source == playlist.source) track
                 else runCatching { matcher.find(track, listOf(playlist.source)) }.getOrNull()
                 if (found == null) { missing++; continue }
                 if (runCatching { library.addToPlaylist(playlist.id, found) }.isSuccess) done++ else missing++
             }
-            _message.value = UiText.TracksAdded(done, playlist.name) +
-                if (missing == 0) "" else " · ${UiText.UnmatchedCount(missing)}"
+            _message.value = if (missing == 0) "已添加 $done 首到「${playlist.name}」"
+            else "已添加 $done 首到「${playlist.name}」（$missing 首未匹配）"
         }
     }
 }

@@ -14,7 +14,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import app.qsmusic.core.designsystem.component.liquidGlass
 import app.qsmusic.core.designsystem.component.liquid.LiquidTabMenu
@@ -61,7 +65,6 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.composable as navComposable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
@@ -146,6 +149,8 @@ private object Routes {
     const val SETTINGS = "settings"
     const val SETTINGS_APPEARANCE = "settings/appearance"
     const val SETTINGS_PLAYBACK = "settings/playback"
+    const val SETTINGS_FLOATING_LYRICS = "settings/floating_lyrics"
+    const val SETTINGS_EQ = "settings/eq"
     const val SETTINGS_OFFLINE = "settings/offline"
     const val DOWNLOADS = "downloads"
     const val SETTINGS_PRIORITY = "settings/priority"
@@ -169,6 +174,8 @@ private object Routes {
     const val APPLE_ACCOUNT = "apple/account"
     const val YOUTUBE_LOGIN = "youtube/login"
     const val YOUTUBE_ACCOUNT = "youtube/account"
+    const val BILIBILI_SETTINGS = "bilibili/settings"
+    const val BILIBILI_LOGIN = "bilibili/login"
     const val PLATFORM_FEATURES_ARG = "source"
     const val PLATFORM_FEATURES = "settings/platform/{$PLATFORM_FEATURES_ARG}"
     fun platformFeatures(source: Source) = "settings/platform/${source.name}"
@@ -178,6 +185,8 @@ private object Routes {
     fun artist(id: String) = "artist/${Uri.encode(id)}"
     const val ARTIST_SONGS = "artist/{${ArtistViewModel.ARTIST_ID_ARG}}/songs"
     fun artistSongs(id: String) = "artist/${Uri.encode(id)}/songs"
+    const val BILI_UP = "bili/up/{${app.qsmusic.feature.artist.BiliUpViewModel.UID_ARG}}?name={${app.qsmusic.feature.artist.BiliUpViewModel.NAME_ARG}}"
+    fun biliUp(uid: String, name: String = "") = "bili/up/${Uri.encode(uid)}?name=${Uri.encode(name)}"
     const val ALBUM = "album/{${AlbumViewModel.ALBUM_ID_ARG}}"
     fun album(id: String) = "album/${Uri.encode(id)}"
     const val TRACKS = "tracks/{${TrackListViewModel.LIST_ARG}}"
@@ -235,27 +244,23 @@ fun QsMusicApp() {
         }
     }
 
+    // The highlighted tab is the one the current page was opened from.
     val backStack by nav.currentBackStack.collectAsState()
-    val entry by nav.currentBackStackEntryAsState()
-    val currentTab = remember(entry) {
-        // openTab keeps Home and at most one other top-level destination.
-        TopLevel.entries.firstOrNull { it.route == entry?.destination?.route }
-            ?: TopLevel.entries.firstOrNull { tab ->
-                tab != TopLevel.Home && entry != null &&
-                    runCatching { nav.getBackStackEntry(tab.route) }.isSuccess
-            } ?: TopLevel.Home
-    }
+    val currentTab = backStack.lastOrNull { entry -> TopLevel.entries.any { it.route == entry.destination.route } }
+        ?.let { entry -> TopLevel.entries.first { it.route == entry.destination.route } }
+        ?: TopLevel.Home
 
     val appVm = hiltViewModel<AppViewModel>()
     val appSettings by appVm.settings.collectAsState()
     val appMessage by appVm.message.collectAsState()
+    val updateBanner by appVm.updateBanner.collectAsState()
     val appContext = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(appMessage) {
         appMessage?.let { android.widget.Toast.makeText(appContext, it, android.widget.Toast.LENGTH_SHORT).show(); appVm.consumeMessage() }
     }
     val scrollToTopEvents = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     val selectTab: (TopLevel) -> Unit = { tab ->
-        val onRoot = entry?.destination?.route == tab.route
+        val onRoot = backStack.lastOrNull()?.destination?.route == tab.route
         when {
             tab != currentTab -> nav.openTab(tab)
             onRoot -> Unit
@@ -296,12 +301,27 @@ fun QsMusicApp() {
     val contentPadding = PaddingValues(top = top, bottom = bottomChrome + 32.dp)
     val back: () -> Unit = { nav.popBackStack() }
 
+    val openArtist: (app.qsmusic.core.model.Artist) -> Unit = { a ->
+        if (a.id.startsWith(app.qsmusic.core.data.bilibili.BilibiliApi.UP_PREFIX)) {
+            nav.navigate(Routes.biliUp(a.id.removePrefix(app.qsmusic.core.data.bilibili.BilibiliApi.UP_PREFIX), a.name))
+        } else {
+            nav.navigate(Routes.artist(a.id))
+        }
+    }
+    val openArtistId: (String) -> Unit = { id ->
+        if (id.startsWith(app.qsmusic.core.data.bilibili.BilibiliApi.UP_PREFIX)) {
+            nav.navigate(Routes.biliUp(id.removePrefix(app.qsmusic.core.data.bilibili.BilibiliApi.UP_PREFIX)))
+        } else {
+            nav.navigate(Routes.artist(id))
+        }
+    }
+
     run {
     CompositionLocalProvider(app.qsmusic.core.designsystem.component.LocalTrackActions provides appVm) {
     MorphMenuHost { SheetHost { ContextMenuHost {
         NowPlayingHost(
             nowPlaying,
-            onOpenArtist = { nav.navigate(Routes.artist(it.id)) },
+            onOpenArtist = openArtist,
             onOpenAlbum = { nav.navigate(Routes.album(it)) },
         ) {
             Box(Modifier.fillMaxSize().background(Qs.colors.background)) {
@@ -360,7 +380,7 @@ fun QsMusicApp() {
                                 onOpenDailyArchives = { nav.navigate(Routes.DAILY_ARCHIVES) },
                             )
                         }
-                        composable(Routes.SEARCH) { SearchScreen(contentPadding, onOpenAlbum = { nav.navigate(Routes.album(it)) }, onOpenArtist = { nav.navigate(Routes.artist(it.id)) }, onOpenRecognize = { nav.navigate(Routes.RECOGNIZE) }) }
+                        composable(Routes.SEARCH) { SearchScreen(contentPadding, onOpenAlbum = { nav.navigate(Routes.album(it)) }, onOpenArtist = { openArtistId(it.id) }, onOpenRecognize = { nav.navigate(Routes.RECOGNIZE) }) }
                         composable(Routes.RECOGNIZE) { app.qsmusic.feature.search.RecognizeScreen(contentPadding, onBack = back) }
                         composable(Routes.ME) {
                             MeScreen(
@@ -417,6 +437,15 @@ fun QsMusicApp() {
                             ArtistSongsScreen(contentPadding, onBack = back)
                         }
                         composable(
+                            Routes.BILI_UP,
+                            arguments = listOf(
+                                navArgument(app.qsmusic.feature.artist.BiliUpViewModel.UID_ARG) { type = NavType.StringType },
+                                navArgument(app.qsmusic.feature.artist.BiliUpViewModel.NAME_ARG) { type = NavType.StringType; defaultValue = "" },
+                            ),
+                        ) {
+                            app.qsmusic.feature.artist.BiliUpScreen(contentPadding, onBack = back)
+                        }
+                        composable(
                             Routes.ALBUM,
                             arguments = listOf(navArgument(AlbumViewModel.ALBUM_ID_ARG) { type = NavType.StringType }),
                         ) {
@@ -440,6 +469,7 @@ fun QsMusicApp() {
                                 onBack = back,
                                 onOpenAppearance = { nav.navigate(Routes.SETTINGS_APPEARANCE) },
                                 onOpenPlayback = { nav.navigate(Routes.SETTINGS_PLAYBACK) },
+                                onOpenFloatingLyrics = { nav.navigate(Routes.SETTINGS_FLOATING_LYRICS) },
                                 onOpenOffline = { nav.navigate(Routes.SETTINGS_OFFLINE) },
                                 onOpenPriority = { nav.navigate(Routes.SETTINGS_PRIORITY) },
                                 onOpenHidden = { nav.navigate(Routes.SETTINGS_HIDDEN) },
@@ -456,11 +486,18 @@ fun QsMusicApp() {
                                 onOpenApple = { nav.navigate(Routes.APPLE_ACCOUNT) },
                                 onOpenYouTube = { nav.navigate(Routes.YOUTUBE_ACCOUNT) },
                                 onYouTubeLogin = { nav.navigate(Routes.YOUTUBE_LOGIN) },
+                                onOpenBilibili = { nav.navigate(Routes.BILIBILI_SETTINGS) },
                                 onOpenAbout = { nav.navigate(Routes.ABOUT) },
                             )
                         }
                         composable(Routes.SETTINGS_APPEARANCE) { AppearanceSettingsScreen(contentPadding, onBack = back) }
-                        composable(Routes.SETTINGS_PLAYBACK) { PlaybackSettingsScreen(contentPadding, onBack = back) }
+                        composable(Routes.SETTINGS_PLAYBACK) {
+                            PlaybackSettingsScreen(contentPadding, onBack = back, onOpenEq = { nav.navigate(Routes.SETTINGS_EQ) })
+                        }
+                        composable(Routes.SETTINGS_FLOATING_LYRICS) {
+                            app.qsmusic.feature.settings.FloatingLyricsScreen(contentPadding, onBack = back)
+                        }
+                        composable(Routes.SETTINGS_EQ) { app.qsmusic.feature.settings.EqualizerScreen(contentPadding, onBack = back) }
                         composable(Routes.SETTINGS_OFFLINE) { app.qsmusic.feature.settings.OfflineSettingsScreen(contentPadding, onBack = back, onOpenDownloads = { nav.navigate(Routes.DOWNLOADS) }) }
                         composable(Routes.DOWNLOADS) { app.qsmusic.feature.settings.DownloadsScreen(contentPadding, onBack = back) }
                         composable(Routes.SETTINGS_PRIORITY) { app.qsmusic.feature.settings.PrioritySettingsScreen(contentPadding, onBack = back) }
@@ -503,6 +540,21 @@ fun QsMusicApp() {
                         }
                         composable(Routes.YOUTUBE_ACCOUNT) {
                             app.qsmusic.feature.settings.YouTubeAccountScreen(contentPadding, onBack = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.YouTube)) })
+                        }
+                        composable(Routes.BILIBILI_SETTINGS) {
+                            app.qsmusic.feature.settings.BilibiliSettingsScreen(
+                                contentPadding,
+                                onBack = back,
+                                onOpenLogin = { nav.navigate(Routes.BILIBILI_LOGIN) },
+                                onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.Bilibili)) },
+                            )
+                        }
+                        composable(Routes.BILIBILI_LOGIN) {
+                            app.qsmusic.feature.settings.BilibiliLoginScreen(
+                                contentPadding,
+                                onBack = back,
+                                onLoggedIn = back,
+                            )
                         }
                         composable(Routes.QQ_LOGIN) {
                             QqLoginScreen(contentPadding, onBack = back, onLoggedIn = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.QQ)) })
@@ -600,6 +652,7 @@ fun QsMusicApp() {
                     backdrop = backdrop,
                     minimize = minimizeState,
                     hasMiniPlayer = hasMiniPlayer,
+                    navBarMaterial = appSettings.navBarMaterial,
                     selected = currentTab,
                     onSelect = selectTab,
                     onExpand = { minimized = false },
@@ -626,11 +679,102 @@ fun QsMusicApp() {
                 )
                 }
                 }
+                UpdateBannerOverlay(
+                    release = updateBanner,
+                    backdrop = backdrop,
+                    onDismiss = appVm::dismissUpdateBanner,
+                    onOpen = { rel ->
+                        appVm.dismissUpdateBanner()
+                        runCatching {
+                            appContext.startActivity(
+                                android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(rel.url))
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(top = 12.dp, end = 16.dp),
+                )
                 }
             }
         }
     } } }
     }
+    }
+}
+
+@Composable
+private fun UpdateBannerOverlay(
+    release: app.qsmusic.core.data.update.ReleaseInfo?,
+    backdrop: com.kyant.backdrop.Backdrop,
+    onDismiss: () -> Unit,
+    onOpen: (app.qsmusic.core.data.update.ReleaseInfo) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var latest by remember { mutableStateOf(release) }
+    if (release != null) latest = release
+    LaunchedEffect(release) {
+        if (release != null) {
+            kotlinx.coroutines.delay(5_000L)
+            onDismiss()
+        }
+    }
+    androidx.compose.animation.AnimatedVisibility(
+        visible = release != null,
+        enter = androidx.compose.animation.slideInHorizontally(
+            animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
+            initialOffsetX = { it + 80 },
+        ) + androidx.compose.animation.fadeIn(tween(220)) + androidx.compose.animation.scaleIn(
+            initialScale = 0.90f,
+            animationSpec = spring(dampingRatio = 0.80f, stiffness = 400f),
+        ),
+        exit = androidx.compose.animation.slideOutHorizontally(
+            animationSpec = spring(dampingRatio = 0.94f, stiffness = 480f),
+            targetOffsetX = { it + 80 },
+        ) + androidx.compose.animation.fadeOut(tween(150)),
+        modifier = modifier,
+    ) {
+        val rel = latest ?: return@AnimatedVisibility
+        androidx.compose.foundation.layout.Row(
+            modifier = Modifier
+                .liquidGlass(backdrop)
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                .padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .clickable(onClick = onDismiss),
+                contentAlignment = Alignment.Center,
+            ) {
+                androidx.compose.material3.Icon(
+                    painter = androidx.compose.ui.res.painterResource(R.drawable.ic_close),
+                    contentDescription = "关闭",
+                    tint = Qs.colors.secondaryLabel,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+            androidx.compose.foundation.layout.Spacer(Modifier.width(4.dp))
+            Box(
+                modifier = Modifier
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                    .clickable { onOpen(rel) }
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+            ) {
+                androidx.compose.material3.Text(
+                    text = "检测到新版本 →",
+                    style = androidx.compose.material3.MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                    ),
+                    color = Qs.colors.label,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 
@@ -645,6 +789,7 @@ private fun GlasmioChrome(
     backdrop: com.kyant.backdrop.Backdrop,
     minimize: State<Float>,
     hasMiniPlayer: Boolean,
+    navBarMaterial: app.qsmusic.core.model.NavBarMaterial,
     selected: TopLevel,
     onSelect: (TopLevel) -> Unit,
     onExpand: () -> Unit,
@@ -683,23 +828,34 @@ private fun GlasmioChrome(
         val glassLeftAlpha = ((t - 0.55f) / 0.45f).coerceIn(0f, 1f)
         val navBarAlpha = (1f - glassLeftAlpha).coerceIn(0f, 1f)
         if (navBarAlpha > 0.01f) {
-            val platter = Modifier.liquidGlass(backdrop)
+            val platter: Modifier? = if (navBarMaterial == app.qsmusic.core.model.NavBarMaterial.Frosted) {
+                Modifier.liquidGlass(backdrop)
+            } else {
+                null
+            }
             ProvideGlasmio(backdrop) {
                 GlasmioIconProvider(resolver = resolver) {
-                    CompositionLocalProvider(io.github.neoruaa.glasmio.ui.LocalNavigationSurfaceOverride provides platter) {
-                    GlasmioNavigationBar(
-                        items = items,
-                        selectedKey = selected,
-                        onSelected = onSelect,
-                        onReselect = onSelect,
-                        onExpand = onExpand,
-                        compactProgress = minimize,
-                        compactSize = CompactButton,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .fillMaxWidth()
-                            .graphicsLayer { alpha = navBarAlpha },
-                    )
+                    val renderNavBar: @Composable () -> Unit = {
+                        GlasmioNavigationBar(
+                            items = items,
+                            selectedKey = selected,
+                            onSelected = onSelect,
+                            onReselect = onSelect,
+                            onExpand = onExpand,
+                            compactProgress = minimize,
+                            compactSize = CompactButton,
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth()
+                                .graphicsLayer { alpha = navBarAlpha },
+                        )
+                    }
+                    if (platter != null) {
+                        CompositionLocalProvider(io.github.neoruaa.glasmio.ui.LocalNavigationSurfaceOverride provides platter) {
+                            renderNavBar()
+                        }
+                    } else {
+                        renderNavBar()
                     }
                 }
             }

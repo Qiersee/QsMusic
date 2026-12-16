@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.qsmusic.core.model.AppSettings
@@ -41,6 +42,7 @@ class SettingsRepository @Inject constructor(
     private val libraryLayoutKey = stringPreferencesKey("library_layout")
     private val tabReselectKey = stringPreferencesKey("tab_reselect")
     private val navStyleKey = stringPreferencesKey("nav_style")
+    private val navBarMaterialKey = stringPreferencesKey("nav_bar_material")
     private val lyricAlignmentKey = stringPreferencesKey("lyric_alignment")
     private val inlineLyricKey = booleanPreferencesKey("inline_lyric")
     private val animatedArtworkKey = booleanPreferencesKey("animated_artwork")
@@ -60,6 +62,30 @@ class SettingsRepository @Inject constructor(
     private val downloadFormatKey = stringPreferencesKey("download_format")
     private val downloadQualityKey = stringPreferencesKey("download_quality")
     private val downloadDirKey = stringPreferencesKey("download_dir")
+    private val biliSponsorBlockKey = booleanPreferencesKey("bili_sponsor_block")
+    private val biliReportHistoryKey = booleanPreferencesKey("bili_report_history")
+    private val loudnessNormKey = booleanPreferencesKey("loudness_normalization")
+    private val fadeDurationSecKey = intPreferencesKey("fade_duration_sec")
+    private val eqEnabledKey = booleanPreferencesKey("eq_enabled")
+    private val eqPresetKey = stringPreferencesKey("eq_preset")
+    private val eqBandsKey = stringPreferencesKey("eq_bands")
+    private val desktopLyricsKey = booleanPreferencesKey("desktop_lyrics")
+    private val desktopLyricsLockedKey = booleanPreferencesKey("desktop_lyrics_locked")
+    private val floatingLyricColorKey = intPreferencesKey("floating_lyric_color")
+    private val floatingLyricBgAlphaKey = androidx.datastore.preferences.core.floatPreferencesKey("floating_lyric_bg_alpha")
+    private val floatingLyricWidthFracKey = androidx.datastore.preferences.core.floatPreferencesKey("floating_lyric_width_frac")
+    private val floatingLyricFontSpKey = androidx.datastore.preferences.core.floatPreferencesKey("floating_lyric_font_sp")
+    private val floatingLyricPaddingVKey = intPreferencesKey("floating_lyric_padding_v")
+    private val floatingLyricAlignKey = stringPreferencesKey("floating_lyric_align")
+    private val floatingLyricShadowKey = booleanPreferencesKey("floating_lyric_shadow")
+    private val floatingLyricShadowColorKey = intPreferencesKey("floating_lyric_shadow_color")
+    private val floatingLyricStrokeKey = booleanPreferencesKey("floating_lyric_stroke")
+    private val floatingLyricStrokeColorKey = intPreferencesKey("floating_lyric_stroke_color")
+    private val autoCheckUpdatesKey = booleanPreferencesKey("auto_check_updates")
+    private fun parseEqBands(raw: String?): List<Float> {
+        val parsed = raw?.split(",")?.mapNotNull { it.toFloatOrNull()?.coerceIn(-12f, 12f) }.orEmpty()
+        return if (parsed.size == 10) parsed else List(10) { 0f }
+    }
     private fun parseHidden(raw: String?): List<app.qsmusic.core.model.HiddenPlaylist> =
         raw.orEmpty().split('\u0002').mapNotNull { row ->
             val p = row.split('\u0001')
@@ -98,6 +124,7 @@ class SettingsRepository @Inject constructor(
             libraryLayout = prefs[libraryLayoutKey]?.let { runCatching { LibraryLayout.valueOf(it) }.getOrNull() } ?: LibraryLayout.Grid,
             tabReselect = prefs[tabReselectKey]?.let { runCatching { TabReselect.valueOf(it) }.getOrNull() } ?: TabReselect.Root,
             navStyle = prefs[navStyleKey]?.let { runCatching { NavStyle.valueOf(it) }.getOrNull() } ?: NavStyle.Default,
+            navBarMaterial = prefs[navBarMaterialKey]?.let { runCatching { app.qsmusic.core.model.NavBarMaterial.valueOf(it) }.getOrNull() } ?: app.qsmusic.core.model.NavBarMaterial.Frosted,
             lyricAlignment = prefs[lyricAlignmentKey]?.let { runCatching { LyricAlignment.valueOf(it) }.getOrNull() } ?: LyricAlignment.Start,
             inlineLyric = prefs[inlineLyricKey] ?: true,
             animatedArtwork = prefs[animatedArtworkKey] ?: true,
@@ -118,13 +145,33 @@ class SettingsRepository @Inject constructor(
             downloadFormat = prefs[downloadFormatKey]?.let { runCatching { app.qsmusic.core.model.DownloadFormat.valueOf(it) }.getOrNull() } ?: app.qsmusic.core.model.DownloadFormat.Mp3,
             downloadQuality = prefs[downloadQualityKey]?.let { runCatching { AudioQuality.valueOf(it) }.getOrNull() } ?: AudioQuality.Lossless,
             downloadDir = prefs[downloadDirKey]?.takeIf { it.isNotBlank() },
+            biliSponsorBlock = prefs[biliSponsorBlockKey] ?: false,
+            biliReportHistory = prefs[biliReportHistoryKey] ?: false,
+            loudnessNormalization = prefs[loudnessNormKey] ?: false,
+            fadeDurationSec = (prefs[fadeDurationSecKey] ?: 0).coerceIn(0, 6),
+            eqEnabled = prefs[eqEnabledKey] ?: false,
+            eqPreset = prefs[eqPresetKey] ?: "Flat",
+            eqBands = parseEqBands(prefs[eqBandsKey]),
+            desktopLyrics = prefs[desktopLyricsKey] ?: false,
+            desktopLyricsLocked = prefs[desktopLyricsLockedKey] ?: false,
+            floatingLyricColor = prefs[floatingLyricColorKey] ?: 0xFFFFFFFF.toInt(),
+            floatingLyricBgAlpha = (prefs[floatingLyricBgAlphaKey] ?: 0.68f).coerceIn(0f, 1f),
+            floatingLyricWidthFrac = (prefs[floatingLyricWidthFracKey] ?: 0.84f).coerceIn(0.45f, 0.98f),
+            floatingLyricFontSp = (prefs[floatingLyricFontSpKey] ?: 15f).coerceIn(11f, 24f),
+            floatingLyricPaddingV = (prefs[floatingLyricPaddingVKey] ?: 8).coerceIn(2, 22),
+            floatingLyricAlign = prefs[floatingLyricAlignKey]?.let { runCatching { LyricAlignment.valueOf(it) }.getOrNull() } ?: LyricAlignment.Center,
+            floatingLyricShadow = prefs[floatingLyricShadowKey] ?: true,
+            floatingLyricShadowColor = prefs[floatingLyricShadowColorKey] ?: 0xB8000000.toInt(),
+            floatingLyricStroke = prefs[floatingLyricStrokeKey] ?: false,
+            floatingLyricStrokeColor = prefs[floatingLyricStrokeColorKey] ?: 0xFF000000.toInt(),
+            autoCheckUpdates = prefs[autoCheckUpdatesKey] ?: true,
         )
     }
 
     private val backupBooleans = listOf(cacheEnabledKey, lyricsKey, translationKey, inlineLyricKey, animatedArtworkKey)
     private val backupStrings = listOf(
         cacheLimitKey, cacheQualityKey, downloadFormatKey, downloadQualityKey,
-        themeKey, libraryLayoutKey, tabReselectKey, navStyleKey, lyricAlignmentKey,
+        themeKey, libraryLayoutKey, tabReselectKey, navStyleKey, navBarMaterialKey, lyricAlignmentKey,
         wifiQualityKey, cellularQualityKey, searchPriorityKey, playbackPriorityKey,
         recommendationOrderKey, hiddenRecommendationsKey, chartOrderKey, hiddenChartsKey, hiddenPlaylistsKey, pinnedSourcesKey,
     ) + Source.entries.flatMap { listOf(platformKey(it), seenKey(it)) }
@@ -206,6 +253,10 @@ class SettingsRepository @Inject constructor(
         context.dataStore.edit { it[navStyleKey] = value.name }
     }
 
+    suspend fun setNavBarMaterial(value: app.qsmusic.core.model.NavBarMaterial) {
+        context.dataStore.edit { it[navBarMaterialKey] = value.name }
+    }
+
     suspend fun setLyricAlignment(value: LyricAlignment) {
         context.dataStore.edit { it[lyricAlignmentKey] = value.name }
     }
@@ -262,6 +313,46 @@ class SettingsRepository @Inject constructor(
     suspend fun setDownloadFormat(value: app.qsmusic.core.model.DownloadFormat) { context.dataStore.edit { it[downloadFormatKey] = value.name } }
     suspend fun setDownloadQuality(value: AudioQuality) { context.dataStore.edit { it[downloadQualityKey] = value.name } }
     suspend fun setDownloadDir(value: String?) { context.dataStore.edit { if (value == null) it.remove(downloadDirKey) else it[downloadDirKey] = value } }
+    suspend fun setBiliSponsorBlock(value: Boolean) { context.dataStore.edit { it[biliSponsorBlockKey] = value } }
+    suspend fun setBiliReportHistory(value: Boolean) { context.dataStore.edit { it[biliReportHistoryKey] = value } }
+    suspend fun setLoudnessNormalization(value: Boolean) { context.dataStore.edit { it[loudnessNormKey] = value } }
+    suspend fun setFadeDurationSec(value: Int) { context.dataStore.edit { it[fadeDurationSecKey] = value.coerceIn(0, 6) } }
+    suspend fun setEqEnabled(value: Boolean) { context.dataStore.edit { it[eqEnabledKey] = value } }
+    suspend fun setEqPresetAndBands(preset: String, bands: List<Float>) {
+        val safe = (bands + List(10) { 0f }).take(10).map { it.coerceIn(-12f, 12f) }
+        context.dataStore.edit {
+            it[eqPresetKey] = preset
+            it[eqBandsKey] = safe.joinToString(",")
+        }
+    }
+    suspend fun setDesktopLyrics(value: Boolean) { context.dataStore.edit { it[desktopLyricsKey] = value } }
+    suspend fun setDesktopLyricsLocked(value: Boolean) { context.dataStore.edit { it[desktopLyricsLockedKey] = value } }
+    suspend fun setFloatingLyricColor(argb: Int) { context.dataStore.edit { it[floatingLyricColorKey] = argb } }
+    suspend fun setFloatingLyricBgAlpha(alpha: Float) { context.dataStore.edit { it[floatingLyricBgAlphaKey] = alpha.coerceIn(0f, 1f) } }
+    suspend fun setFloatingLyricWidthFrac(frac: Float) { context.dataStore.edit { it[floatingLyricWidthFracKey] = frac.coerceIn(0.45f, 0.98f) } }
+    suspend fun setFloatingLyricFontSp(sp: Float) { context.dataStore.edit { it[floatingLyricFontSpKey] = sp.coerceIn(11f, 24f) } }
+    suspend fun setFloatingLyricPaddingV(dp: Int) { context.dataStore.edit { it[floatingLyricPaddingVKey] = dp.coerceIn(2, 22) } }
+    suspend fun setFloatingLyricAlign(align: LyricAlignment) { context.dataStore.edit { it[floatingLyricAlignKey] = align.name } }
+    suspend fun setFloatingLyricShadow(enabled: Boolean) { context.dataStore.edit { it[floatingLyricShadowKey] = enabled } }
+    suspend fun setFloatingLyricShadowColor(argb: Int) { context.dataStore.edit { it[floatingLyricShadowColorKey] = argb } }
+    suspend fun setFloatingLyricStroke(enabled: Boolean) { context.dataStore.edit { it[floatingLyricStrokeKey] = enabled } }
+    suspend fun setFloatingLyricStrokeColor(argb: Int) { context.dataStore.edit { it[floatingLyricStrokeColorKey] = argb } }
+    suspend fun setAutoCheckUpdates(value: Boolean) { context.dataStore.edit { it[autoCheckUpdatesKey] = value } }
+    suspend fun resetFloatingLyrics() {
+        context.dataStore.edit {
+            it[desktopLyricsLockedKey] = false
+            it[floatingLyricColorKey] = 0xFFFFFFFF.toInt()
+            it[floatingLyricBgAlphaKey] = 0.68f
+            it[floatingLyricWidthFracKey] = 0.84f
+            it[floatingLyricFontSpKey] = 15f
+            it[floatingLyricPaddingVKey] = 8
+            it[floatingLyricAlignKey] = LyricAlignment.Center.name
+            it[floatingLyricShadowKey] = true
+            it[floatingLyricShadowColorKey] = 0xB8000000.toInt()
+            it[floatingLyricStrokeKey] = false
+            it[floatingLyricStrokeColorKey] = 0xFF000000.toInt()
+        }
+    }
 
     suspend fun setPinnedSources(sources: Set<Source>) {
         context.dataStore.edit { it[pinnedSourcesKey] = sources.joinToString(",") { s -> s.name } }

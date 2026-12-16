@@ -21,6 +21,7 @@ class TrackMatcher @Inject constructor(
     private val qq: QqMusicApi,
     private val apple: app.qsmusic.core.data.applemusic.AppleMusicApi,
     private val youtube: app.qsmusic.core.data.youtube.YouTubeMusicApi,
+    private val bilibili: app.qsmusic.core.data.bilibili.BilibiliApi,
 ) {
     private val cache = ConcurrentHashMap<String, Track>()
     private val misses = ConcurrentHashMap.newKeySet<String>()
@@ -49,6 +50,8 @@ class TrackMatcher @Inject constructor(
                 Source.QQ -> qq.searchSongs(q, 10)
                 Source.AppleMusic -> apple.searchSongs(q)
                 Source.YouTube -> youtube.searchSongs(q)
+                Source.Bilibili -> bilibili.searchSongs(q, 10)
+                Source.Local -> emptyList()
             }
             hits.firstOrNull { it.sameSongAs(track, 6_000) }?.let { return it }
         }

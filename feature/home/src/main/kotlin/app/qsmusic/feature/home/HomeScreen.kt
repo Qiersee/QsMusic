@@ -312,6 +312,8 @@ private fun platformFullName(source: Source): String = when (source) {
     Source.Kugou -> UiText.KugouMusic()
     Source.AppleMusic -> "Apple Music"
     Source.YouTube -> "YouTube Music"
+    Source.Bilibili -> UiText.Bilibili()
+    Source.Local -> UiText.LocalMusic()
 }
 
 @Composable

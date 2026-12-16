@@ -41,6 +41,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** UI-side handle to [PlaybackService]. Keeps a [PlaybackState] flow up to date. */
 @Singleton
 class PlayerController @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -55,6 +56,9 @@ class PlayerController @Inject constructor(
     private val settings: SettingsRepository,
     private val recommend: RecommendationEngine,
     private val matcher: app.qsmusic.core.data.search.TrackMatcher,
+    private val bilibili: app.qsmusic.core.data.bilibili.BilibiliApi,
+    private val bilibiliEnricher: app.qsmusic.core.data.bilibili.BilibiliMetadataEnricher,
+    private val sponsorBlock: app.qsmusic.core.data.bilibili.BilibiliSponsorBlock,
 ) {
     @Volatile private var currentSettings = AppSettings()
 
@@ -113,6 +117,11 @@ class PlayerController @Inject constructor(
     private var flushedListenMs = 0L
     private var lastTickPlayingAt = 0L
     private var userTriggeredSkip = false
+    @Volatile private var activeSkipSegments: List<app.qsmusic.core.data.bilibili.SkipSegment> = emptyList()
+    private val skippedSegmentStarts = HashSet<Long>()
+    private var biliHistoryReported = false
+    private val multiPartChecked = HashSet<String>()
+    private var fadeJob: Job? = null
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = publish()
@@ -176,6 +185,13 @@ class PlayerController @Inject constructor(
         c.setMediaItems(tracks.map { it.toMediaItem() }, saved.index.coerceIn(0, tracks.lastIndex), saved.positionMs.coerceAtLeast(0))
     }
 
+    fun updateTrackMetadata(updated: Track) {
+        tracksByKey[updated.key] = updated
+        if (_state.value.track?.key == updated.key) {
+            _state.update { it.copy(track = updated) }
+        }
+    }
+
     fun playTracks(
         tracks: List<Track>,
         startIndex: Int = 0,
@@ -197,6 +213,12 @@ class PlayerController @Inject constructor(
             return
         }
         if (playable.isEmpty()) return
+        if (start != null && start.source == Source.Bilibili && !start.isEnriched) {
+            scope.launch {
+                val enriched = runCatching { bilibiliEnricher.enrich(start) }.getOrDefault(start)
+                if (enriched != start) updateTrackMetadata(enriched)
+            }
+        }
         scope.launch {
             val c = controller()
             playable.forEach { tracksByKey[it.key] = it }
@@ -292,7 +314,68 @@ class PlayerController @Inject constructor(
         }
     }
 
-    fun togglePlayPause() = withController { if (it.isPlaying) it.pause() else it.play() }
+    fun togglePlayPause() = withController { c ->
+        val fade = currentSettings.fadeDurationSec > 0
+        fadeJob?.cancel()
+        if (c.isPlaying) {
+            if (!fade) {
+                c.pause()
+            } else {
+                fadeJob = scope.launch {
+                    for (step in 4 downTo 0) {
+                        c.volume = step / 4f
+                        delay(45)
+                    }
+                    c.pause()
+                    c.volume = 1f
+                }
+            }
+        } else {
+            if (!fade) {
+                c.volume = 1f
+                c.play()
+            } else {
+                c.volume = 0.05f
+                c.play()
+                fadeJob = scope.launch {
+                    for (step in 1..5) {
+                        c.volume = step / 5f
+                        delay(45)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Whether the current Bilibili video has more parts immediately following in the queue. */
+    fun hasMoreBiliParts(): Boolean {
+        val s = _state.value
+        val cur = s.track ?: return false
+        if (cur.source != Source.Bilibili) return false
+        val bv = cur.id.substringBefore('#')
+        val next = s.queue.getOrNull(s.index + 1) ?: return false
+        return next.source == Source.Bilibili && next.id.substringBefore('#') == bv
+    }
+
+    /** Skips all remaining parts of the current multi-P Bilibili video in the queue. */
+    fun skipRemainingBiliParts() = withController { c ->
+        val s = _state.value
+        val cur = s.track ?: return@withController
+        if (cur.source != Source.Bilibili) return@withController
+        val bv = cur.id.substringBefore('#')
+        var target = s.index + 1
+        while (target < s.queue.size) {
+            val t = s.queue[target]
+            if (t.source == Source.Bilibili && t.id.substringBefore('#') == bv) target++ else break
+        }
+        userTriggeredSkip = true
+        if (target < c.mediaItemCount) {
+            c.seekTo(target, 0L)
+            c.play()
+        } else {
+            c.pause()
+        }
+    }
     fun next() = withController { userTriggeredSkip = true; it.seekToNextMediaItem() }
     fun previous() = withController { it.seekToPrevious() }
     fun seekTo(positionMs: Long) = withController { it.seekTo(positionMs) }
@@ -400,6 +483,7 @@ class PlayerController @Inject constructor(
 
     fun toggleShuffle() = withController { it.shuffleModeEnabled = !it.shuffleModeEnabled }
 
+    /** Off → repeat all → repeat one → off. */
     fun cycleRepeat() = withController {
         it.repeatMode = when (it.repeatMode) {
             Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
@@ -509,6 +593,31 @@ class PlayerController @Inject constructor(
                 if (totalListenMs >= 15_000L) prevCompletedTrack = prev
             }
             lastKey = key; lastTrack = track; lastDurationMs = s.durationMs; lastContext = playContext; lastPositionMs = 0
+            AudioEffectsEngine.setTrack(key, track?.source)
+            activeSkipSegments = emptyList()
+            skippedSegmentStarts.clear()
+            biliHistoryReported = false
+            if (fadeJob?.isActive != true) c.volume = 1f
+
+            if (track != null && track.source == Source.Bilibili) {
+                if (currentSettings.biliSponsorBlock) {
+                    scope.launch {
+                        val segs = sponsorBlock.segments(track.id)
+                        if (_state.value.track?.key == track.key) activeSkipSegments = segs
+                    }
+                }
+                if ('#' !in track.id && multiPartChecked.add(track.id)) {
+                    val idxNow = c.currentMediaItemIndex
+                    scope.launch {
+                        val parts = runCatching { bilibili.expandParts(track.id) }.getOrDefault(emptyList())
+                        if (parts.size > 1 && c.currentMediaItemIndex == idxNow && c.currentMediaItem?.mediaId == track.key) {
+                            val rest = parts.drop(1)
+                            rest.forEach { tracksByKey[it.key] = it }
+                            c.addMediaItems(idxNow + 1, rest.map { it.toMediaItem() })
+                        }
+                    }
+                }
+            }
             ensurePinnedAhead(c)
             if (track != null && c.playWhenReady) memory.record(track)
             saveSession(force = true)
@@ -516,6 +625,34 @@ class PlayerController @Inject constructor(
             if (s.durationMs > 0L) lastDurationMs = s.durationMs
             if (s.positionMs > lastPositionMs) lastPositionMs = s.positionMs
             if (c.playWhenReady && lastPositionMs < 1500 && memory.history.value.firstOrNull()?.key != key) memory.record(track)
+            if (s.isPlaying) {
+                if (currentSettings.biliSponsorBlock && track.source == Source.Bilibili && activeSkipSegments.isNotEmpty()) {
+                    val seg = activeSkipSegments.firstOrNull {
+                        s.positionMs in it.startMs until (it.endMs - 600L) && it.startMs !in skippedSegmentStarts
+                    }
+                    if (seg != null) {
+                        skippedSegmentStarts += seg.startMs
+                        c.seekTo(seg.endMs)
+                        _state.update { it.copy(error = "已跳过非音乐片段") }
+                    }
+                }
+                if (currentSettings.biliReportHistory && track.source == Source.Bilibili && !biliHistoryReported && sessionListenMs >= 15_000L) {
+                    biliHistoryReported = true
+                    val sec = (s.positionMs / 1000L).toInt().coerceAtLeast(15)
+                    scope.launch { bilibili.reportHistory(track.id, sec) }
+                }
+                val fadeSec = currentSettings.fadeDurationSec
+                if (fadeSec > 0 && fadeJob?.isActive != true && s.durationMs > 12_000L) {
+                    val fadeMs = fadeSec * 1000L
+                    val remaining = (s.durationMs - s.positionMs).coerceAtLeast(0L)
+                    val targetVol = when {
+                        remaining in 1..fadeMs -> (remaining.toFloat() / fadeMs).coerceIn(0.08f, 1f)
+                        s.positionMs in 0 until (fadeMs / 2) -> (s.positionMs.toFloat() / (fadeMs / 2f)).coerceIn(0.25f, 1f)
+                        else -> 1f
+                    }
+                    if (kotlin.math.abs(c.volume - targetVol) > 0.03f) c.volume = targetVol
+                }
+            }
             saveSession(force = !s.isPlaying)
         }
     }
@@ -545,6 +682,7 @@ class PlayerController @Inject constructor(
             )
             .build()
 
+    /** Rebuilds a track after process death, when only the session's metadata is left. */
     private fun MediaItem.toFallbackTrack(): Track? {
         val (sourceName, id) = mediaId.split(':', limit = 2).takeIf { it.size == 2 } ?: return null
         val source = Source.entries.firstOrNull { it.name.lowercase() == sourceName } ?: return null

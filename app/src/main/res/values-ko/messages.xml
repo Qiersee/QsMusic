@@ -483,4 +483,6 @@
     <string name="qs_clear_logs">로그 지우기</string>
     <string name="qs_logs_exported">로그를 내보냈습니다</string>
     <string name="qs_no_logs_yet">기록된 로그가 없습니다</string>
+    <string name="qs_bilibili">Bilibili</string>
+    <string name="qs_local_music">로컬 음악</string>
 </resources>

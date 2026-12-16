@@ -31,6 +31,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -71,7 +72,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -141,6 +141,7 @@ class NowPlayingController internal constructor(private val scope: CoroutineScop
     var shown by mutableStateOf(false)
         private set
 
+    /** Where the mini player capsule and its artwork are on screen: start and end of the morph. */
     var miniCapsule by mutableStateOf<Rect?>(null)
     var miniArt by mutableStateOf<Rect?>(null)
 
@@ -157,7 +158,7 @@ class NowPlayingController internal constructor(private val scope: CoroutineScop
         transition?.cancel()
         if (!shown) { origin = miniCapsule; originArt = miniArt }
         shown = true; closeFrom = null; drag = 0f
-
+        // Wait for the sheet's first frame, otherwise the opening frames get dropped.
         transition = scope.launch {
             withFrameNanos { }
             progress.animateTo(1f, spring(dampingRatio = 0.88f, stiffness = 190f))
@@ -185,6 +186,7 @@ fun rememberNowPlayingController(): NowPlayingController {
     return remember { NowPlayingController(scope) }
 }
 
+/** App root: [content] is the whole app; it shrinks into a rounded card behind the open player. */
 @Composable
 fun NowPlayingHost(
     controller: NowPlayingController,
@@ -261,12 +263,13 @@ private fun NowPlayingSheet(
     }
     val settings by player.settings.collectAsStateWithLifecycle()
     val lyricProviders by player.lyricProviders.collectAsStateWithLifecycle()
+    val customLyricsVersion by player.customLyricsVersion.collectAsStateWithLifecycle()
+    var showManualLyrics by remember { mutableStateOf(false) }
+    var showToolsSheet by remember { mutableStateOf(false) }
     var enriched by remember(p.track) { mutableStateOf<Track?>(null) }
     LaunchedEffect(p.track) { p.track?.let { enriched = player.catalogTrack(it) } }
     val track = enriched ?: p.track
-    val currentLyricProvider = track?.let { lyricProviders[it.key] }?.takeIf { provider ->
-        provider.source?.let { settings.isFeatureEnabled(it, app.qsmusic.core.model.PlatformFeature.Lyrics) } != false
-    } ?: app.qsmusic.core.data.lyrics.LyricsRepository.LyricProvider.Auto
+    val currentLyricProvider = track?.let { lyricProviders[it.key] } ?: app.qsmusic.core.data.lyrics.LyricsRepository.LyricProvider.Auto
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -274,13 +277,11 @@ private fun NowPlayingSheet(
     var mode by remember { mutableStateOf(if (settings.showLyricsByDefault) Mode.Lyrics else Mode.Art) }
     var lyrics by remember(track?.key) { mutableStateOf<Lyrics?>(null) }
     var lyricsAttempt by remember(track?.key) { mutableIntStateOf(0) }
-    LaunchedEffect(track?.key, lyricsAttempt, currentLyricProvider, settings.platformFeatures) {
+    LaunchedEffect(track?.key, track?.title, lyricsAttempt, currentLyricProvider, customLyricsVersion) {
         val t = track ?: return@LaunchedEffect
         lyrics = null
-        val result = player.lyricsFor(t)
-        if (isActive) lyrics = result
+        lyrics = player.lyricsFor(t)
     }
-
     val noLyrics = lyrics?.lines?.isEmpty() == true
     var openLyricsWhenFound by remember(track?.key) { mutableStateOf(false) }
     LaunchedEffect(lyrics) {
@@ -309,6 +310,7 @@ private fun NowPlayingSheet(
     }
     val motionShown = motionFade.value
 
+    // Frame-accurate position, so the lyrics move smoothly between player updates.
     val latest by rememberUpdatedState(p)
     var position by remember { mutableLongStateOf(p.positionNow()) }
     LaunchedEffect(Unit) { while (isActive) withFrameNanos { position = latest.positionNow() } }
@@ -323,7 +325,8 @@ private fun NowPlayingSheet(
     var goMenu by remember { mutableStateOf(false) }
     BackHandler(enabled = goMenu) { goMenu = false }
     val windowSize = LocalWindowInfo.current.containerSize
-    PredictiveBackHandler(enabled = mode == Mode.Art && !goMenu) { events ->
+    val overlayOpen = showToolsSheet || showManualLyrics || goMenu
+    PredictiveBackHandler(enabled = mode == Mode.Art && !overlayOpen) { events ->
         val h = windowSize.height.toFloat()
         try {
             events.collect { e -> controller.dragging = true; controller.drag = e.progress * h * 0.3f }
@@ -348,8 +351,9 @@ private fun NowPlayingSheet(
     val controlsAlpha by animateFloatAsState(if (controlsShown) 1f else 0f, tween(if (controlsShown) 220 else 600), label = "controls")
 
     val statusTop = WindowInsets.statusBars.getTop(density).toFloat()
-
-    val dismissDrag = Modifier.pointerInput(mode) {
+    // Drag down to dismiss. In lyrics / queue mode only the header drags; when tools/lyrics sheets are open, let them handle gestures.
+    val dismissDrag = Modifier.pointerInput(mode, overlayOpen) {
+        if (overlayOpen) return@pointerInput
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             if (controller.progress.value < 0.98f) return@awaitEachGesture
@@ -440,7 +444,7 @@ private fun NowPlayingSheet(
 
         val menuBackdrop = rememberLayerBackdrop()
         Box(Modifier.fillMaxSize().layerBackdrop(menuBackdrop)) {
-
+        // —— the card ——
         Box(
             Modifier
                 .offset { IntOffset(sheet.left.roundToInt(), sheet.top.roundToInt()) }
@@ -449,7 +453,7 @@ private fun NowPlayingSheet(
                 .clip(RoundedCornerShape(with(density) { sheetRadius.toDp() }))
                 .background(Color(0xFF1C1C1E))
                 .pointerInput(Unit) {
-
+                    // Any touch brings the auto-hidden controls back.
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                         lastTouch = System.currentTimeMillis()
@@ -553,7 +557,7 @@ private fun NowPlayingSheet(
                     )
                 }
             }
-
+            // Lay out at the final size while the card is still growing, so nothing reflows.
             Box(
                 Modifier
                     .wrapContentSize(Alignment.TopStart, unbounded = true)
@@ -569,7 +573,7 @@ private fun NowPlayingSheet(
                         renderEffect = if (blur > .1f) BlurEffect(blur, blur) else null
                     },
             ) {
-
+                // Grabber
                 Box(
                     Modifier
                         .align(Alignment.TopCenter)
@@ -658,7 +662,7 @@ private fun NowPlayingSheet(
                             color = Color.White,
                             fontSize = lerpF(21f, 17f, m).sp,
                             fontWeight = FontWeight.SemiBold,
-                            scrollPx = { titleScroll.value },
+                            scrollPx = titleScroll.value,
                             overflows = titleOverflows,
                             gap = marqueeGap,
                             onMeasureWidth = { titleTextW = it },
@@ -668,7 +672,7 @@ private fun NowPlayingSheet(
                             color = Color.White.copy(alpha = 0.80f),
                             fontSize = lerpF(20f, 16f, m).sp,
                             fontWeight = FontWeight.Normal,
-                            scrollPx = { artistScroll.value },
+                            scrollPx = artistScroll.value,
                             overflows = artistOverflows,
                             gap = marqueeGap,
                             onMeasureWidth = { artistTextW = it },
@@ -701,24 +705,11 @@ private fun NowPlayingSheet(
                         moreAnchor.open(
                             buildList {
                                 val own = player.ownPlaylists(t.source)
-                                if (own.isNotEmpty()) add(MorphMenuItem(UiText.AddToPlaylist(), R.drawable.ic_plus, children = own.take(10).map { pl -> MorphMenuItem(pl.name) { player.addToPlaylist(pl, t) } }))
+                                if (own.isNotEmpty()) add(MorphMenuItem(UiText.AddToPlaylist(), R.drawable.ic_plus, children = own.take(12).map { pl -> MorphMenuItem(pl.name) { player.addToPlaylist(pl, t) } }))
                                 player.removablePlaylist(t)?.let { pl -> add(MorphMenuItem(UiText.RemoveFromPlaylist(), R.drawable.ic_trash, destructive = true) { player.removeFromPlaylist(pl, t) }) }
                                 add(MorphMenuItem(UiText.PlayNext(), R.drawable.ic_play_next) { player.playNext(t) })
                                 add(MorphMenuItem(UiText.AddToQueue(), R.drawable.ic_queue) { player.enqueue(t) })
-                                t.albumId?.let { id -> add(MorphMenuItem(UiText.GoToAlbum(), R.drawable.ic_album) { controller.closeThen { onOpenAlbum(id) } }) }
-                                val validArtists = t.artists.filter { it.id.isNotBlank() }
-                                when {
-                                    validArtists.size == 1 -> add(MorphMenuItem(UiText.GoToArtist(), R.drawable.ic_mic) { controller.closeThen { onOpenArtist(validArtists[0]) } })
-                                    validArtists.size > 1 -> add(
-                                        MorphMenuItem(
-                                            UiText.GoToArtist(),
-                                            R.drawable.ic_mic,
-                                            children = validArtists.map { a -> MorphMenuItem(a.name) { controller.closeThen { onOpenArtist(a) } } },
-                                        ),
-                                    )
-                                }
                                 trackActions?.let { a -> if (a.canDownload(t)) add(MorphMenuItem(UiText.Download(), R.drawable.ic_download) { a.download(listOf(t)) }) }
-                                if (t.coverUrl != null) add(MorphMenuItem(UiText.DownloadAlbumCover(), R.drawable.ic_download_cover) { player.saveCover(t) })
                                 add(MorphMenuItem(UiText.Share(), R.drawable.ic_share) {
                                     val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, player.shareText(t))
                                     context.startActivity(android.content.Intent.createChooser(send, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -828,8 +819,6 @@ private fun NowPlayingSheet(
                             Box(
                                 qualityAnchor.modifier
                                     .clip(RoundedCornerShape(50))
-                                    .background(Color.White.copy(alpha = 0.14f))
-                                    .border(0.5.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(50))
                                     .clickable(interactionSource = null, indication = null) {
                                         lastTouch = System.currentTimeMillis()
                                         qualityAnchor.open(
@@ -840,11 +829,7 @@ private fun NowPlayingSheet(
                                             bare = true,
                                         ) {
                                             Box(
-                                                Modifier
-                                                    .fillMaxSize()
-                                                    .clip(RoundedCornerShape(50))
-                                                    .background(Color.White.copy(alpha = 0.14f))
-                                                    .border(0.5.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(50)),
+                                                Modifier.fillMaxSize(),
                                                 contentAlignment = Alignment.Center,
                                             ) {
                                                 Text(qualityLabel, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.88f))
@@ -907,8 +892,10 @@ private fun NowPlayingSheet(
                                         MorphMenuItem(prov.label, checked = prov == currentLyricProvider) {
                                             player.setLyricProvider(t.key, prov)
                                         }
+                                    } + MorphMenuItem("手动匹配 / 粘贴歌词…", R.drawable.ic_search) {
+                                        showManualLyrics = true
                                     },
-                                    width = 190.dp,
+                                    width = 216.dp,
                                     bare = true,
                                 ) {
                                     Box(
@@ -936,131 +923,9 @@ private fun NowPlayingSheet(
                                 mode = if (mode == Mode.Lyrics) Mode.Art else Mode.Lyrics
                             }
                         }
-                        ToggleGlyph(R.drawable.ic_tools, UiText.Tools(), selected = false, inner = toolsAnchor.modifier) {
+                        ToggleGlyph(R.drawable.ic_tools, UiText.Tools(), selected = showToolsSheet, inner = toolsAnchor.modifier) {
                             lastTouch = System.currentTimeMillis()
-                            val t = track
-                            val timerChoices = listOf(
-                                null to UiText.Off(),
-                                15 to UiText.Minutes(15),
-                                30 to UiText.Minutes(30),
-                                45 to UiText.Minutes(45),
-                                60 to UiText.Minutes(60),
-                                0 to UiText.EndOfSong(),
-                            ).map { (mins, label) ->
-                                val isChecked = sleepTimer == mins
-                                MorphMenuItem(label, checked = isChecked) { player.setSleepTimer(mins) }
-                            } + run {
-                                val custom = sleepTimer?.takeIf { it !in listOf(0, 15, 30, 45, 60) }
-                                MorphMenuItem(
-                                    if (custom != null) UiText.CustomTimer() + " · " + formatTimerMinutes(custom) else UiText.CustomTimer() + "…",
-                                    checked = custom != null,
-                                ) {
-                                    sheetHost.pickDuration(UiText.SleepTimer(), custom ?: 90) { player.setSleepTimer(it) }
-                                }
-                            }
-                            toolsAnchor.open(
-                                buildList {
-                                    add(
-                                        MorphMenuItem(
-                                            if (sleepTimer != null) UiText.SleepTimer() + " · " + (if (sleepTimer == 0) UiText.EndOfSong() else formatTimerMinutes(sleepTimer!!)) else UiText.SleepTimer(),
-                                            R.drawable.ic_history,
-                                            children = timerChoices,
-                                        ),
-                                    )
-                                    if (t != null) {
-                                        add(
-                                            MorphMenuItem(
-                                                if (lyricOffsetMs != 0L) UiText.LyricsTiming() + " · " + formatLyricOffset(lyricOffsetMs) else UiText.LyricsTiming(),
-                                                R.drawable.ic_lyrics,
-                                                children = listOf(
-                                                    MorphMenuItem(UiText.CurrentOffset(), keepOpen = true, trailing = { LyricOffsetBadge(player, t.key) }) {},
-                                                    MorphMenuItem(UiText.EarlierS(String.format("%.1f", 0.1)), keepOpen = true) { player.adjustLyricOffset(t.key, 100L) },
-                                                    MorphMenuItem(UiText.LaterS(String.format("%.1f", 0.1)), keepOpen = true) { player.adjustLyricOffset(t.key, -100L) },
-                                                    MorphMenuItem(UiText.EarlierS(String.format("%.1f", 0.5)), keepOpen = true) { player.adjustLyricOffset(t.key, 500L) },
-                                                    MorphMenuItem(UiText.LaterS(String.format("%.1f", 0.5)), keepOpen = true) { player.adjustLyricOffset(t.key, -500L) },
-                                                    MorphMenuItem(UiText.ResetTiming(), keepOpen = true) { player.resetLyricOffset(t.key) },
-                                                ),
-                                            ),
-                                        )
-                                    }
-                                    val pinnable = player.pinnableSources()
-                                    if (pinnable.size > 1) {
-                                        add(
-                                            MorphMenuItem(
-                                                UiText.PinSources(),
-                                                R.drawable.ic_reorder,
-                                                trailing = if (settings.pinnedSources.isNotEmpty()) {
-                                                    {
-                                                        androidx.compose.material3.Icon(
-                                                            androidx.compose.ui.res.painterResource(R.drawable.ic_check),
-                                                            null,
-                                                            Modifier.size(16.dp),
-                                                            tint = Qs.colors.label,
-                                                        )
-                                                    }
-                                                } else null,
-                                                children = listOf(
-                                                    MorphMenuItem(UiText.UnpinAll(), keepOpen = true, trailing = { PinCheck(player, null) }) { player.clearPinnedSources() },
-                                                ) + pinnable.map { src ->
-                                                    MorphMenuItem(src.label, keepOpen = true, trailing = { PinCheck(player, src) }) { player.togglePinnedSource(src) }
-                                                },
-                                            ),
-                                        )
-                                    }
-                                    if (t != null) {
-                                        val otherSources = player.otherSourcesOf(t.source)
-                                            .filter { settings.isFeatureEnabled(it, app.qsmusic.core.model.PlatformFeature.Playback) }
-                                        if (otherSources.isNotEmpty()) {
-                                            add(
-                                                MorphMenuItem(
-                                                    UiText.SwitchSource(),
-                                                    R.drawable.ic_music_note,
-                                                    children = otherSources.map { target ->
-                                                        MorphMenuItem(target.label) { player.switchSource(t, target) }
-                                                    },
-                                                ),
-                                            )
-                                        }
-                                        if (player.canCache(t)) {
-                                            val progress = cacheProgress[t.key]
-                                            val cached = cacheVersion.let { player.cachedQuality(t) }
-                                            add(
-                                                when {
-                                                    progress != null -> MorphMenuItem(UiText.CachingProgress((progress * 100).toInt()), R.drawable.ic_cache) {}
-                                                    cached != null -> MorphMenuItem(UiText.Cached() + " · " + cached.label, R.drawable.ic_cache, children = listOf(
-                                                        MorphMenuItem(UiText.RemoveFromCache(), R.drawable.ic_trash, destructive = true) { player.removeFromCache(t) },
-                                                    ))
-                                                    else -> MorphMenuItem(UiText.CacheThisSong(), R.drawable.ic_cache) { player.cacheNow(t) }
-                                                },
-                                            )
-                                        }
-                                        trackActions?.downloadMenuItem(t)?.let(::add)
-                                        if (t.coverUrl != null) add(MorphMenuItem(UiText.DownloadAlbumCover(), R.drawable.ic_download_cover) { player.saveCover(t) })
-                                        add(MorphMenuItem(UiText.ShareSong(), R.drawable.ic_share) {
-                                            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, player.shareText(t))
-                                            context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                        })
-                                        add(MorphMenuItem(UiText.ShareLyrics(), R.drawable.ic_lyrics) {
-                                            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, player.shareLyricsText(t, lyrics))
-                                            context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                        })
-                                    }
-                                },
-                                width = 264.dp,
-                                bare = true,
-                            ) {
-                                Box(
-                                    Modifier.size(40.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    androidx.compose.material3.Icon(
-                                        androidx.compose.ui.res.painterResource(R.drawable.ic_tools),
-                                        null,
-                                        Modifier.size(22.dp),
-                                        tint = Color.White.copy(alpha = 0.78f),
-                                    )
-                                }
-                            }
+                            showToolsSheet = true
                         }
                         ToggleGlyph(R.drawable.ic_queue, UiText.Queue(), mode == Mode.Queue) {
                             mode = if (mode == Mode.Queue) Mode.Art else Mode.Queue
@@ -1070,6 +935,7 @@ private fun NowPlayingSheet(
             }
         }
 
+        // —— the flying artwork, drawn above the card ——
         if (track != null) {
             Box(
                 Modifier
@@ -1122,7 +988,26 @@ private fun NowPlayingSheet(
                 onAlbum = { id -> goMenu = false; controller.closeThen { onOpenAlbum(id) } },
                 onArtist = { a -> goMenu = false; controller.closeThen { onOpenArtist(a) } },
             )
+            if (showManualLyrics) {
+                ManualLyricsSheet(
+                    track = track,
+                    player = player,
+                    onDismiss = { showManualLyrics = false },
+                )
+            }
         }
+        PlayerToolsSheet(
+            visible = showToolsSheet && prog > 0.98f,
+            backdrop = menuBackdrop,
+            track = track,
+            lyrics = lyrics,
+            settings = settings,
+            sleepTimer = sleepTimer,
+            currentLyricProvider = currentLyricProvider,
+            player = player,
+            onDismiss = { showToolsSheet = false },
+            onOpenManualLyrics = { showManualLyrics = true },
+        )
     }
 }
 
@@ -1166,7 +1051,7 @@ private fun GoToMenu(
     val minTop = with(density) { 56.dp.toPx() }
     val above = bottomPx - menuHeight >= minTop
     val albumId = track.albumId
-    val artists = remember(track.key) { track.artists.filter { it.id.isNotBlank() } }
+    val artists = remember(track.key, track.artists, track.uploader) { track.clickableArtists }
     var pickingArtist by remember(visible, track.key) { mutableStateOf(false) }
     Box(
         Modifier
@@ -1231,7 +1116,8 @@ private fun GoToMenu(
                         GoToRow(R.drawable.ic_back, UiText.ChooseArtist(), track.title) { pickingArtist = false }
                         Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
                             artists.forEach { a ->
-                                GoToArtistRow(a.name, track.source.label) { onArtist(a) }
+                                val sub = if (a.id.startsWith(app.qsmusic.core.data.bilibili.BilibiliApi.UP_PREFIX)) "UP 主 · ${UiText.Bilibili()}" else track.source.label
+                                GoToArtistRow(a.name, sub) { onArtist(a) }
                             }
                         }
                     }
@@ -1410,7 +1296,7 @@ private fun LyricOffsetBadge(player: PlayerViewModel, trackKey: String) {
     )
 }
 
-private fun formatLyricOffset(ms: Long): String {
+internal fun formatLyricOffset(ms: Long): String {
     val tenths = ms / 100L
     val sign = if (tenths > 0L) "+" else ""
     return String.format("%s%.1fs", sign, tenths / 10.0)
@@ -1422,24 +1308,22 @@ private fun SyncedMarqueeText(
     color: Color,
     fontSize: androidx.compose.ui.unit.TextUnit,
     fontWeight: FontWeight,
-    scrollPx: () -> Float,
+    scrollPx: Float,
     overflows: Boolean,
     gap: androidx.compose.ui.unit.Dp,
     onMeasureWidth: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val scrolling by rememberUpdatedState(scrollPx)
-    val moved by remember { derivedStateOf { scrolling() > 1f } }
     Box(
         modifier
             .fillMaxWidth()
-            .fadeHorizontalEdges(fadeLeft = overflows && moved, fadeRight = overflows)
+            .fadeHorizontalEdges(fadeLeft = overflows && scrollPx > 1f, fadeRight = overflows)
             .clipToBounds(),
     ) {
         Row(
             Modifier
                 .wrapContentWidth(unbounded = true, align = Alignment.Start)
-                .graphicsLayer { translationX = -scrollPx() },
+                .graphicsLayer { translationX = -scrollPx },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(

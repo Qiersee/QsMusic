@@ -715,6 +715,8 @@ private fun platformAccent(source: Source): Color = when (source) {
     Source.Kugou -> Color(0xFF0091FF)
     Source.AppleMusic -> Color(0xFFFA243C)
     Source.YouTube -> Color(0xFFFF0000)
+    Source.Bilibili -> Color(0xFFFB7299)
+    Source.Local -> Color(0xFF607D8B)
 }
 
 internal fun formatListenDuration(ms: Long): String {

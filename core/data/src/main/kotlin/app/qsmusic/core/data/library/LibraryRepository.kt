@@ -28,6 +28,7 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** The user's playlists (NetEase + Spotify), daily picks, history, local track cache and custom covers. */
 @Singleton
 class LibraryRepository @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -43,6 +44,9 @@ class LibraryRepository @Inject constructor(
     private val appleEngine: app.qsmusic.core.data.applemusic.AppleMusicEngine,
     private val apple: app.qsmusic.core.data.applemusic.AppleMusicApi,
     private val youtube: app.qsmusic.core.data.youtube.YouTubeMusicApi,
+    private val bilibili: app.qsmusic.core.data.bilibili.BilibiliApi,
+    private val localMusic: app.qsmusic.core.data.local.LocalMusicRepository,
+    private val localPlaylists: app.qsmusic.core.data.local.LocalPlaylistStore,
     private val recommend: RecommendationEngine,
     @app.qsmusic.core.data.di.AppScope private val appScope: kotlinx.coroutines.CoroutineScope,
 ) {
@@ -53,6 +57,10 @@ class LibraryRepository @Inject constructor(
         Source.Netease -> account.profile.value?.userId?.toString()
         Source.QQ -> qq.profile.value?.uin
         Source.Kugou -> kugou.profile.value?.userId
+        Source.Bilibili -> bilibili.profile.value?.uid?.let { uid ->
+            "$uid:" + bilibili.selectedFavIds.value.sorted().joinToString(",")
+        }
+        Source.Local -> if (localMusic.hasPermission() || localPlaylists.hasAny()) "device" else null
     } ?: "guest")
 
     private val listLock = kotlinx.coroutines.sync.Mutex()
@@ -64,6 +72,8 @@ class LibraryRepository @Inject constructor(
             "yt" -> Source.YouTube
             "kg" -> Source.Kugou
             "qq" -> Source.QQ
+            "bili" -> Source.Bilibili
+            "local" -> Source.Local
             else -> Source.Netease
         }
         return "tracks:${owner(src)}:$id"
@@ -77,6 +87,8 @@ class LibraryRepository @Inject constructor(
             Source.QQ -> qqOrdered = list
             Source.Netease -> neteaseOrdered = list
             Source.Kugou -> kugouOrdered = list
+            Source.Bilibili -> bilibiliOrdered = list
+            Source.Local -> localOrdered = list
         }
         list?.forEach { playlists[it.id] = it }
     }
@@ -160,19 +172,17 @@ class LibraryRepository @Inject constructor(
             Source.Kugou -> kugou.recommendPlaylists()
             Source.AppleMusic -> if (apple.loggedIn.value) apple.recommendPlaylists() else emptyList()
             Source.YouTube -> youtube.recommendPlaylists()
+            Source.Bilibili, Source.Local -> emptyList()
         }
         if (owner(src) != session) return emptyList()
         if (online.isEmpty()) return emptyList()
         online.forEach { playlists.putIfAbsent(it.id, it) }
         cache.saveLists("recommend:$session", online)
-        if (owner(src) != session) return emptyList()
-        synchronized(this) {
-            val prev = cachedRecommendPlaylistsByPlatform()
-            recommendationOwners = recommendationOwners + (src to session)
-            recommendedByPlatform = LocalDate.now() to (prev + (src to online))
-        }
+        val prev = recommendedByPlatform?.second.orEmpty()
+        recommendedByPlatform = LocalDate.now() to (prev + (src to online))
         return online
     }
+
     suspend fun moreRecommendations(src: Source, page: Int, existing: List<Playlist>): List<Playlist> {
         val session = owner(src)
         val incoming = when (src) {
@@ -182,6 +192,7 @@ class LibraryRepository @Inject constructor(
             Source.Kugou -> kugou.recommendPlaylists(page)
             Source.AppleMusic -> apple.recommendPlaylists(page)
             Source.YouTube -> youtube.recommendPlaylists(page)
+            Source.Bilibili, Source.Local -> emptyList()
         }
         if (owner(src) != session) return emptyList()
         val seen = existing.mapTo(hashSetOf()) { it.id }
@@ -257,6 +268,7 @@ class LibraryRepository @Inject constructor(
                     Source.Netease -> recommendPlaylists()
                     Source.QQ -> qq.recommendPlaylists()
                     Source.Kugou -> kugou.recommendPlaylists()
+                    Source.Bilibili, Source.Local -> emptyList()
                 }
             }.getOrDefault(emptyList())
             for (p in lists.take(2)) {
@@ -339,6 +351,8 @@ class LibraryRepository @Inject constructor(
     @Volatile private var qqOrdered: List<Playlist>? = null
     @Volatile private var appleOrdered: List<Playlist>? = null
     @Volatile private var youtubeOrdered: List<Playlist>? = null
+    @Volatile private var bilibiliOrdered: List<Playlist>? = null
+    @Volatile private var localOrdered: List<Playlist>? = null
 
     private fun applyCustomCover(p: Playlist): Playlist {
         if (p.isLiked) return p
@@ -352,8 +366,8 @@ class LibraryRepository @Inject constructor(
         val q = qqOrdered
         val a = appleOrdered
         val y = youtubeOrdered
-        if (n == null && s == null && q == null && a == null && y == null && kugouOrdered == null) return null
-        val raw = (n.orEmpty() + s.orEmpty() + q.orEmpty() + a.orEmpty() + y.orEmpty() + kugouOrdered.orEmpty()).map(::applyCustomCover)
+        if (n == null && s == null && q == null && a == null && y == null && kugouOrdered == null && bilibiliOrdered == null && localOrdered == null) return null
+        val raw = (localOrdered.orEmpty() + n.orEmpty() + s.orEmpty() + q.orEmpty() + a.orEmpty() + y.orEmpty() + kugouOrdered.orEmpty() + bilibiliOrdered.orEmpty()).map(::applyCustomCover)
         val likedOrder = orderPrefs.getString("likedIds", null)?.split("\n").orEmpty()
         val liked = raw.filter { it.isLiked }.sortedBy { p -> likedOrder.indexOf(p.id).takeIf { it >= 0 } ?: Int.MAX_VALUE }
         val others = raw.filterNot { it.isLiked }
@@ -395,6 +409,8 @@ class LibraryRepository @Inject constructor(
                         Source.AppleMusic -> apple.libraryPlaylists()
                         Source.YouTube -> youtube.userPlaylists()
                         Source.Kugou -> kugou.userPlaylists()
+                        Source.Bilibili -> bilibili.selectedPlaylists()
+                        Source.Local -> localPlaylists.playlists() + listOfNotNull(localMusic.playlistOrNull())
                     }
                     if (owner(src) == key) {
                         cache.saveLists("lists:$key", fresh)
@@ -432,12 +448,18 @@ class LibraryRepository @Inject constructor(
 
     suspend fun createPlaylist(source: Source, name: String, neteaseCreator: String? = null, neteaseUserId: Long? = null): Playlist {
         val created = when (source) {
+            Source.Local -> localPlaylists.create(name)
             Source.Netease -> netease.createPlaylist(name, neteaseCreator, neteaseUserId)
             Source.Spotify -> spotify.createPlaylist(name)
+            Source.Bilibili -> bilibili.createFavFolder(name)
             Source.Kugou, Source.QQ, Source.AppleMusic, Source.YouTube -> throw java.io.IOException(UiText.CanTCreatePlaylistsOn(source.label))
         }
         playlists[created.id] = created
         when (source) {
+            Source.Local -> {
+                localOrdered = localPlaylists.playlists() + listOfNotNull(localMusic.playlistOrNull())
+                sessions[Source.Local] = owner(Source.Local)
+            }
             Source.Netease -> {
                 val cur = neteaseOrdered.orEmpty()
                 val idx = cur.indexOfFirst { !it.isLiked }.takeIf { it >= 0 } ?: cur.size
@@ -448,6 +470,10 @@ class LibraryRepository @Inject constructor(
                 val idx = cur.indexOfFirst { !it.isLiked }.takeIf { it >= 0 } ?: cur.size
                 spotifyOrdered = cur.toMutableList().apply { add(idx, created) }
             }
+            Source.Bilibili -> {
+                val cur = bilibiliOrdered.orEmpty()
+                bilibiliOrdered = listOf(created) + cur.filterNot { it.id == created.id }
+            }
             Source.Kugou, Source.QQ, Source.AppleMusic, Source.YouTube -> Unit
         }
         persist(source)
@@ -456,6 +482,16 @@ class LibraryRepository @Inject constructor(
     }
 
     suspend fun addToPlaylist(playlistId: String, track: Track) {
+        if (app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(playlistId)) {
+            localPlaylists.addTrack(playlistId, track)
+            val updatedTracks = localPlaylists.tracks(playlistId)
+            tracks[bucket(playlistId)] = updatedTracks
+            localOrdered = localPlaylists.playlists() + listOfNotNull(localMusic.playlistOrNull())
+            localOrdered?.forEach { playlists[it.id] = it }
+            recommend.recordExplicitFeedback(track, BehaviorType.AddToPlaylist)
+            _libraryVersion.value++
+            return
+        }
         if (SpotifyApi.isSpotifyId(playlistId)) {
             spotify.addToPlaylist(playlistId, track.id)
         } else {
@@ -470,6 +506,15 @@ class LibraryRepository @Inject constructor(
     }
 
     suspend fun removeFromPlaylist(playlistId: String, track: Track) {
+        if (app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(playlistId)) {
+            localPlaylists.removeTrack(playlistId, track)
+            val updatedTracks = localPlaylists.tracks(playlistId)
+            tracks[bucket(playlistId)] = updatedTracks
+            localOrdered = localPlaylists.playlists() + listOfNotNull(localMusic.playlistOrNull())
+            localOrdered?.forEach { playlists[it.id] = it }
+            _libraryVersion.value++
+            return
+        }
         if (SpotifyApi.isSpotifyId(playlistId)) {
             spotify.removeFromPlaylist(playlistId, track.id)
         } else {
@@ -513,7 +558,13 @@ class LibraryRepository @Inject constructor(
                 if (playlist.subscribed) netease.unsubscribePlaylist(playlist.id) else netease.deletePlaylist(playlist.id)
                 neteaseOrdered = neteaseOrdered?.filterNot { it.id == playlist.id }
             }
-            Source.Kugou, Source.QQ, Source.AppleMusic, Source.YouTube -> Unit
+            Source.Local -> {
+                if (app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(playlist.id)) {
+                    localPlaylists.delete(playlist.id)
+                    localOrdered = localPlaylists.playlists() + listOfNotNull(localMusic.playlistOrNull())
+                }
+            }
+            Source.Kugou, Source.QQ, Source.AppleMusic, Source.YouTube, Source.Bilibili -> Unit
         }
         playlists.remove(playlist.id)
         tracks.remove(bucket(playlist.id))
@@ -536,7 +587,15 @@ class LibraryRepository @Inject constructor(
                 playlists[playlist.id] = renamed
                 neteaseOrdered = neteaseOrdered?.map { if (it.id == playlist.id) renamed else it }
             }
-            Source.Kugou, Source.QQ, Source.AppleMusic, Source.YouTube -> Unit
+            Source.Local -> {
+                if (app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(playlist.id)) {
+                    localPlaylists.rename(playlist.id, name)?.let { renamed ->
+                        playlists[playlist.id] = renamed
+                        localOrdered = localPlaylists.playlists() + listOfNotNull(localMusic.playlistOrNull())
+                    }
+                }
+            }
+            Source.Kugou, Source.QQ, Source.AppleMusic, Source.YouTube, Source.Bilibili -> Unit
         }
         persist(playlist.source)
         _libraryVersion.value++
@@ -638,6 +697,11 @@ class LibraryRepository @Inject constructor(
             id.startsWith(app.qsmusic.core.data.kugou.KugouApi.PLAYLIST_PREFIX) -> kugou.playlistTracks(id)
             id.startsWith(app.qsmusic.core.data.applemusic.AppleMusicApi.PLAYLIST_PREFIX) -> apple.libraryPlaylistTracks(id)
             id.startsWith(app.qsmusic.core.data.youtube.YouTubeMusicApi.PLAYLIST_PREFIX) -> youtube.playlistTracks(id)
+            id.startsWith(app.qsmusic.core.data.bilibili.BilibiliApi.FAV_PREFIX) ||
+                id.startsWith(app.qsmusic.core.data.bilibili.BilibiliApi.SEASON_PREFIX) ||
+                id == app.qsmusic.core.data.bilibili.BilibiliApi.TOVIEW_PLAYLIST_ID -> bilibili.favTracks(id)
+            id == app.qsmusic.core.data.local.LocalMusicRepository.LOCAL_PLAYLIST_ID -> localMusic.scan()
+            app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(id) -> localPlaylists.tracks(id)
             else -> netease.playlistTracks(id)
         }
         val fresh = if (SpotifyApi.isSpotifyId(id)) {
@@ -679,6 +743,7 @@ class LibraryRepository @Inject constructor(
 
     fun cachedSpotifyLikedPlaylist(): Playlist? = spotifyOrdered?.firstOrNull { it.isLiked }
 
+    /** Today's recommendations; NetEase changes them once a day, so one fetch per day is enough. */
     suspend fun dailySongs(refresh: Boolean = false): List<Track> {
         val today = LocalDate.now()
         daily?.takeIf { !refresh && it.first == today }?.let { return it.second }

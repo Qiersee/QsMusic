@@ -3,12 +3,15 @@ package app.qsmusic.feature.search
 import app.qsmusic.core.model.UiText
 
 import android.content.Context
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -104,7 +107,9 @@ enum class SearchFilter(private val titleKey: UiText, val source: Source?) {
     Kugou(UiText.Kugou, Source.Kugou),
     QQ(UiText.QqMusic, Source.QQ),
     AppleMusic(UiText.AppleMusic, Source.AppleMusic),
-    YouTube(UiText.YoutubeMusic, Source.YouTube);
+    YouTube(UiText.YoutubeMusic, Source.YouTube),
+    Bilibili(UiText.Bilibili, Source.Bilibili),
+    Local(UiText.LocalMusic, Source.Local);
 
     val label: String get() = titleKey()
 }
@@ -125,6 +130,8 @@ data class SearchUiState(
     val searched: Boolean = false,
     val artists: List<ArtistProfile> = emptyList(),
     val history: List<String> = emptyList(),
+    val loadingMoreBili: Boolean = false,
+    val hasMoreBili: Boolean = false,
 ) {
     val visibleAlbums get() = when (kind) {
         ResultKind.All, ResultKind.Albums -> albums.filter { filter.source == null || it.source == filter.source }
@@ -153,21 +160,12 @@ class SearchViewModel @Inject constructor(
     private val player: PlayerController,
     private val artistRepository: ArtistRepository,
     private val settings: SettingsRepository,
+    private val bilibiliApi: app.qsmusic.core.data.bilibili.BilibiliApi,
+    private val bilibiliEnricher: app.qsmusic.core.data.bilibili.BilibiliMetadataEnricher,
     spotify: SpotifyGateway,
 ) : ViewModel() {
     private val prefs = context.getSharedPreferences("search_history", Context.MODE_PRIVATE)
     private val _state = MutableStateFlow(SearchUiState(history = loadHistory()))
-    private val historyListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == null || key == KEY_ITEMS) _state.update { it.copy(history = loadHistory()) }
-    }
-
-    init { prefs.registerOnSharedPreferenceChangeListener(historyListener) }
-
-    override fun onCleared() {
-        prefs.unregisterOnSharedPreferenceChangeListener(historyListener)
-        super.onCleared()
-    }
-
     val state: StateFlow<SearchUiState> = _state.asStateFlow()
     val spotifyConnected: StateFlow<Boolean> = spotify.connected
     val enabledSearchSources: StateFlow<Set<Source>> = settings.settings
@@ -176,6 +174,8 @@ class SearchViewModel @Inject constructor(
     val currentKey: StateFlow<String?> = player.state.map { it.track?.key }.distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     private var job: Job? = null
+    private var moreBiliJob: Job? = null
+    private var biliPage: Int = 1
 
     fun onQueryChange(q: String) {
         if (q.isEmpty()) job?.cancel()
@@ -199,7 +199,9 @@ class SearchViewModel @Inject constructor(
         if (q.isEmpty()) return
         val updatedHistory = recordHistory(q)
         job?.cancel()
-        _state.update { it.copy(loading = true, history = updatedHistory) }
+        moreBiliJob?.cancel()
+        biliPage = 1
+        _state.update { it.copy(loading = true, history = updatedHistory, loadingMoreBili = false, hasMoreBili = false) }
         job = viewModelScope.launch {
             val cfg = settings.currentSettings()
             val sources = cfg.searchPriority.filter { cfg.isFeatureEnabled(it, PlatformFeature.Search) }
@@ -210,7 +212,75 @@ class SearchViewModel @Inject constructor(
             val matching = (people + rows.first).filter { it.matches(q) }.sortedBy { sources.indexOf(it.source) }
             val albums = (discs + rows.second.filter { it.name.contains(q, true) || it.artists.any { a -> a.name.contains(q, true) } })
                 .distinctBy { it.id }.sortedWith(compareBy({ !it.name.equals(q, true) }, { sources.indexOf(it.source) }))
-            _state.update { it.copy(loading = false, hits = result.hits, errors = result.errors, searched = true, artists = matching, albums = albums) }
+            val biliEnabled = cfg.isFeatureEnabled(Source.Bilibili, PlatformFeature.Search)
+            val biliCount = result.hits.flatMap { it.all }.count { it.source == Source.Bilibili }
+            _state.update {
+                it.copy(
+                    loading = false,
+                    hits = result.hits,
+                    errors = result.errors,
+                    searched = true,
+                    artists = matching,
+                    albums = albums,
+                    hasMoreBili = biliEnabled && biliCount >= 10,
+                )
+            }
+            // Background-enrich ALL loaded un-enriched Bilibili hits smoothly without cap
+            val pendingBili = result.hits.flatMap { it.all }
+                .filter { it.source == Source.Bilibili && !it.isEnriched }
+                .distinctBy { it.id }
+            enrichBilibiliTracks(pendingBili)
+        }
+    }
+
+    private fun enrichBilibiliTracks(tracks: List<app.qsmusic.core.model.Track>) {
+        for (bt in tracks) {
+            viewModelScope.launch {
+                val enriched = runCatching { bilibiliEnricher.enrich(bt) }.getOrDefault(bt)
+                if (enriched != bt) {
+                    _state.update { cur ->
+                        cur.copy(
+                            hits = cur.hits.map { h ->
+                                val np = if (h.primary.source == Source.Bilibili && h.primary.id == enriched.id) enriched else h.primary
+                                val na = h.alternatives.map { a -> if (a.source == Source.Bilibili && a.id == enriched.id) enriched else a }
+                                if (np === h.primary && na == h.alternatives) h else SearchHit(np, na)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun loadMoreBilibili() {
+        val s = _state.value
+        val q = s.query.trim()
+        if (q.isEmpty() || s.loading || s.loadingMoreBili || !s.hasMoreBili) return
+        if (s.filter != SearchFilter.All && s.filter != SearchFilter.Bilibili) return
+        moreBiliJob = viewModelScope.launch {
+            _state.update { it.copy(loadingMoreBili = true) }
+            val nextPage = biliPage + 1
+            val more = runCatching { bilibiliApi.searchSongs(q, limit = 20, page = nextPage) }.getOrDefault(emptyList())
+            if (more.isEmpty()) {
+                _state.update { it.copy(loadingMoreBili = false, hasMoreBili = false) }
+                return@launch
+            }
+            biliPage = nextPage
+            val existingIds = _state.value.hits.flatMap { it.all }.filter { it.source == Source.Bilibili }.map { it.id }.toSet()
+            val peers = _state.value.hits.flatMap { it.all }.filter { it.source != Source.Bilibili }
+            val fresh = more.filterNot { it.id in existingIds }.map { bilibiliEnricher.matchFromPeers(it, peers, q) }
+            if (fresh.isNotEmpty()) {
+                _state.update { cur ->
+                    cur.copy(
+                        hits = cur.hits + fresh.map { SearchHit(it) },
+                        loadingMoreBili = false,
+                        hasMoreBili = more.size >= 10,
+                    )
+                }
+                enrichBilibiliTracks(fresh.filterNot { it.isEnriched })
+            } else {
+                _state.update { it.copy(loadingMoreBili = false, hasMoreBili = false) }
+            }
         }
     }
 
@@ -253,6 +323,7 @@ class SearchViewModel @Inject constructor(
     }
 }
 
+/** Only show an artist when the query is (part of) their name, so song searches stay uncluttered. */
 private fun ArtistProfile.matches(query: String): Boolean {
     val a = name.lowercase().filterNot { it.isWhitespace() }
     val q = query.lowercase().filterNot { it.isWhitespace() }
@@ -274,6 +345,17 @@ fun SearchScreen(contentPadding: PaddingValues, onOpenArtist: (ArtistProfile) ->
     }
 
     LaunchedEffect(state.kind, state.filter) { listState.scrollToItem(0) }
+    LaunchedEffect(listState, state.visibleHits.size, state.hasMoreBili) {
+        androidx.compose.runtime.snapshotFlow {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            last to info.totalItemsCount
+        }.distinctUntilChanged().collect { (last, total) ->
+            if (state.searched && state.hasMoreBili && total > 0 && last >= total - 6) {
+                vm.loadMoreBilibili()
+            }
+        }
+    }
     val showFloatingSearch by remember { derivedStateOf { listState.firstVisibleItemIndex >= 2 } }
     var floatingExpanded by remember { mutableStateOf(false) }
     LaunchedEffect(showFloatingSearch) { if (!showFloatingSearch) floatingExpanded = false }
@@ -411,7 +493,7 @@ fun SearchScreen(contentPadding: PaddingValues, onOpenArtist: (ArtistProfile) ->
             }
             if (!state.loading) {
                 items(state.visibleAlbums, key = { "album:" + it.id }) { album ->
-                    Row(Modifier.fillMaxWidth().clickable { onOpenAlbum(album.id) }.padding(horizontal = 20.dp, vertical = 8.dp),
+                    Row(Modifier.animateItem().fillMaxWidth().clickable { onOpenAlbum(album.id) }.padding(horizontal = 20.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Artwork(album.coverUrl, 56.dp, corner = 8.dp)
                         Spacer(Modifier.width(12.dp))
@@ -423,15 +505,41 @@ fun SearchScreen(contentPadding: PaddingValues, onOpenArtist: (ArtistProfile) ->
                         PlatformLogo(album.source, size = 16.dp, color = Qs.colors.secondaryLabel)
                     }
                 }
-                items(state.visibleArtists, key = { "artist:" + it.id }) { artist -> ArtistRow(artist) { onOpenArtist(artist) } }
+                items(state.visibleArtists, key = { "artist:" + it.id }) { artist ->
+                    Box(Modifier.animateItem()) { ArtistRow(artist) { onOpenArtist(artist) } }
+                }
             }
             items(state.visibleHits, key = { it.primary.key }) { hit ->
-                TrackRow(
-                    track = hit.primary,
-                    sources = hit.sources,
-                    isCurrent = hit.all.any { it.key == currentKey },
-                    onClick = { vm.play(hit) },
-                )
+                Box(Modifier.animateItem()) {
+                    if (hit.primary.source == Source.Bilibili) {
+                        AnimatedContent(
+                            targetState = hit.primary,
+                            transitionSpec = { fadeIn(tween(340)) togetherWith fadeOut(tween(200)) },
+                            label = "biliSearchFade",
+                        ) { shown ->
+                            TrackRow(
+                                track = shown,
+                                sources = hit.sources,
+                                isCurrent = hit.all.any { it.key == currentKey },
+                                onClick = { vm.play(hit) },
+                            )
+                        }
+                    } else {
+                        TrackRow(
+                            track = hit.primary,
+                            sources = hit.sources,
+                            isCurrent = hit.all.any { it.key == currentKey },
+                            onClick = { vm.play(hit) },
+                        )
+                    }
+                }
+            }
+            if (state.loadingMoreBili) {
+                item(key = "loadingMoreBili") {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = Qs.colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+                    }
+                }
             }
         }
         AnimatedVisibility(
@@ -453,22 +561,25 @@ fun SearchScreen(contentPadding: PaddingValues, onOpenArtist: (ArtistProfile) ->
                 onSearch = { focus.clearFocus(); vm.search(); floatingExpanded = false },
             )
         }
-        app.qsmusic.core.designsystem.component.GlassIconButton(
-            pageBackdrop, R.drawable.ic_recognize, UiText.IdentifyMusic(), onClick = onOpenRecognize,
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = contentPadding.calculateTopPadding() + 12.dp, end = 16.dp + 44.dp + 6.dp),
-        )
-        GlassMenuButton(
-            pageBackdrop, R.drawable.ic_more, UiText.FilterResults(),
-            items = {
-                listOf(
-                    MorphMenuItem(UiText.Type() + " · " + state.kind.label, children = ResultKind.entries.map { k ->
-                        MorphMenuItem(k.label, checked = k == state.kind) { vm.onKind(k) }
-                    }) {},
-                    MorphMenuItem(UiText.Source() + " · " + state.filter.label, children = SearchFilter.entries
-                    .filter { it.source == null || it.source in enabledSources }
-                    .map { f -> MorphMenuItem(f.label, checked = f == state.filter) { vm.onFilterChange(f) } }) {},
-                )
-            },
+        app.qsmusic.core.designsystem.component.GlassActionCapsule(
+            backdrop = pageBackdrop,
+            actions = listOf(
+                app.qsmusic.core.designsystem.component.GlassAction(R.drawable.ic_recognize, UiText.IdentifyMusic(), onClick = onOpenRecognize),
+                app.qsmusic.core.designsystem.component.GlassAction(
+                    R.drawable.ic_more,
+                    UiText.FilterResults(),
+                    menu = {
+                        listOf(
+                            MorphMenuItem(UiText.Type() + " · " + state.kind.label, children = ResultKind.entries.map { k ->
+                                MorphMenuItem(k.label, checked = k == state.kind) { vm.onKind(k) }
+                            }) {},
+                            MorphMenuItem(UiText.Source() + " · " + state.filter.label, children = SearchFilter.entries
+                                .filter { it.source == null || it.source in enabledSources }
+                                .map { f -> MorphMenuItem(f.label, checked = f == state.filter) { vm.onFilterChange(f) } }) {},
+                        )
+                    },
+                ),
+            ),
             modifier = Modifier.align(Alignment.TopEnd).padding(top = contentPadding.calculateTopPadding() + 12.dp, end = 16.dp),
         )
     }

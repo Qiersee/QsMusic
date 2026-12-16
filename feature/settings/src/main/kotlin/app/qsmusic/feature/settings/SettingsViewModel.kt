@@ -47,9 +47,11 @@ class SettingsViewModel @Inject constructor(
     private val appleEngine: app.qsmusic.core.data.applemusic.AppleMusicEngine,
     private val youtube: app.qsmusic.core.data.youtube.YouTubeMusicApi,
     private val youtubeEngine: app.qsmusic.core.data.youtube.YouTubeEngine,
+    private val bilibili: app.qsmusic.core.data.bilibili.BilibiliApi,
     private val statsRepo: ListeningStatsRepository,
     private val offlineCache: app.qsmusic.core.data.offline.OfflineCache,
     private val offlineDownloads: app.qsmusic.core.data.offline.OfflineDownloads,
+    private val desktopLyricsOverlay: app.qsmusic.core.data.player.DesktopLyricsOverlay,
 ) : ViewModel() {
     val spotifyProfile: StateFlow<SpotifyProfile?> = spotify.profile
     val spotifyLoggedIn: StateFlow<Boolean> = spotify.loggedIn
@@ -90,6 +92,8 @@ class SettingsViewModel @Inject constructor(
     fun onYouTubeLoggedIn() { youtube.confirmLogin(); youtubeEngine.release() }
     fun logoutYouTube() { youtube.logout(); youtubeEngine.release() }
 
+    val bilibiliProfile: StateFlow<app.qsmusic.core.data.bilibili.BilibiliProfile?> = bilibili.profile
+
     val settings: StateFlow<AppSettings> = settingsRepository.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
     val profile: StateFlow<NeteaseProfile?> = account.profile
@@ -124,6 +128,7 @@ class SettingsViewModel @Inject constructor(
     fun setLibraryLayout(layout: LibraryLayout) = viewModelScope.launch { settingsRepository.setLibraryLayout(layout) }
     fun setTabReselect(value: TabReselect) = viewModelScope.launch { settingsRepository.setTabReselect(value) }
     fun setNavStyle(value: NavStyle) = viewModelScope.launch { settingsRepository.setNavStyle(value) }
+    fun setNavBarMaterial(value: app.qsmusic.core.model.NavBarMaterial) = viewModelScope.launch { settingsRepository.setNavBarMaterial(value) }
     fun setLyricAlignment(value: LyricAlignment) = viewModelScope.launch { settingsRepository.setLyricAlignment(value) }
     fun setInlineLyric(value: Boolean) = viewModelScope.launch { settingsRepository.setInlineLyric(value) }
     fun setAnimatedArtwork(value: Boolean) = viewModelScope.launch { settingsRepository.setAnimatedArtwork(value) }
@@ -167,6 +172,30 @@ class SettingsViewModel @Inject constructor(
     fun setPinnedSources(sources: Set<Source>) = viewModelScope.launch { settingsRepository.setPinnedSources(sources) }
     fun setWifiQuality(value: AudioQuality) = viewModelScope.launch { settingsRepository.setWifiQuality(value) }
     fun setCellularQuality(value: AudioQuality) = viewModelScope.launch { settingsRepository.setCellularQuality(value) }
+    fun setBiliSponsorBlock(value: Boolean) = viewModelScope.launch { settingsRepository.setBiliSponsorBlock(value) }
+    fun setBiliReportHistory(value: Boolean) = viewModelScope.launch { settingsRepository.setBiliReportHistory(value) }
+    fun setLoudnessNormalization(value: Boolean) = viewModelScope.launch { settingsRepository.setLoudnessNormalization(value) }
+    fun setFadeDurationSec(value: Int) = viewModelScope.launch { settingsRepository.setFadeDurationSec(value) }
+    fun setEqEnabled(value: Boolean) = viewModelScope.launch { settingsRepository.setEqEnabled(value) }
+    fun setEqPreset(preset: String, bands: List<Float>) = viewModelScope.launch { settingsRepository.setEqPresetAndBands(preset, bands) }
+    fun setEqBands(bands: List<Float>) = viewModelScope.launch { settingsRepository.setEqPresetAndBands("Custom", bands) }
+    fun setDesktopLyrics(value: Boolean) = viewModelScope.launch { settingsRepository.setDesktopLyrics(value) }
+    fun setDesktopLyricsLocked(value: Boolean) = viewModelScope.launch { settingsRepository.setDesktopLyricsLocked(value) }
+    fun setFloatingLyricColor(argb: Int) = viewModelScope.launch { settingsRepository.setFloatingLyricColor(argb) }
+    fun setFloatingLyricBgAlpha(alpha: Float) = viewModelScope.launch { settingsRepository.setFloatingLyricBgAlpha(alpha) }
+    fun setFloatingLyricWidthFrac(frac: Float) = viewModelScope.launch { settingsRepository.setFloatingLyricWidthFrac(frac) }
+    fun setFloatingLyricFontSp(sp: Float) = viewModelScope.launch { settingsRepository.setFloatingLyricFontSp(sp) }
+    fun setFloatingLyricPaddingV(dp: Int) = viewModelScope.launch { settingsRepository.setFloatingLyricPaddingV(dp) }
+    fun setFloatingLyricAlign(align: LyricAlignment) = viewModelScope.launch { settingsRepository.setFloatingLyricAlign(align) }
+    fun setFloatingLyricShadow(enabled: Boolean) = viewModelScope.launch { settingsRepository.setFloatingLyricShadow(enabled) }
+    fun setFloatingLyricShadowColor(argb: Int) = viewModelScope.launch { settingsRepository.setFloatingLyricShadowColor(argb) }
+    fun setFloatingLyricStroke(enabled: Boolean) = viewModelScope.launch { settingsRepository.setFloatingLyricStroke(enabled) }
+    fun setFloatingLyricStrokeColor(argb: Int) = viewModelScope.launch { settingsRepository.setFloatingLyricStrokeColor(argb) }
+    fun setAutoCheckUpdates(value: Boolean) = viewModelScope.launch { settingsRepository.setAutoCheckUpdates(value) }
+    fun resetFloatingLyrics() = viewModelScope.launch {
+        settingsRepository.resetFloatingLyrics()
+        desktopLyricsOverlay.resetPosition()
+    }
     fun togglePlatformEnabled(source: Source) = viewModelScope.launch { settingsRepository.togglePlatformEnabled(source) }
     fun setPlatformFeature(source: Source, feature: PlatformFeature, enabled: Boolean) =
         viewModelScope.launch { settingsRepository.setPlatformFeature(source, feature, enabled) }

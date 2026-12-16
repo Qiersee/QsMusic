@@ -26,6 +26,7 @@ class CoverSaver @Inject constructor(@ApplicationContext private val context: Co
             Source.QQ -> url.replace("T002R500x500", "T002R0x0")
             Source.Kugou -> url.replace("/400/", "/0/")
             Source.YouTube -> url.replace(Regex("""=w\d+-h\d+[^/]*$"""), "=s0")
+            Source.Bilibili, Source.Local -> url
             else -> url
         }
         val file = File.createTempFile("album", ".tmp", context.cacheDir)

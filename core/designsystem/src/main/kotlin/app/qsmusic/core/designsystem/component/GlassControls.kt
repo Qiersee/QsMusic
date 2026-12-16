@@ -131,7 +131,7 @@ fun GlassPillButton(
     GlassButton(backdrop, onClick, modifier.height(44.dp), contentDescription = text) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Light),
             color = tint,
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 14.dp),

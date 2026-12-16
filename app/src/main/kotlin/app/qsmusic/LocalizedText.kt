@@ -419,6 +419,8 @@ internal fun Application.installLocalizedText() {
             UiText.CanTCreatePlaylistsOn -> getString(R.string.qs_can_t_create_playlists_on, *args)
             UiText.NetworkError -> getString(R.string.qs_network_error)
             UiText.KugouUser -> getString(R.string.qs_kugou_user)
+            UiText.Bilibili -> getString(R.string.qs_bilibili)
+            UiText.LocalMusic -> getString(R.string.qs_local_music)
             UiText.MissingCredentials -> getString(R.string.qs_missing_credentials)
             UiText.SearchResultsMayNotIncludeAllSongs -> getString(R.string.qs_search_results_may_not_include_all_songs)
             UiText.BasedOnServiceSearchResults -> getString(R.string.qs_based_on_service_search_results)

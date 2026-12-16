@@ -414,6 +414,8 @@ enum class UiText(private val fallback: String) {
     CanTCreatePlaylistsOn("@1 暂不支持创建歌单"),
     NetworkError("网络异常"),
     KugouUser("酷狗用户"),
+    Bilibili("哔哩哔哩"),
+    LocalMusic("本地音乐"),
     MissingCredentials("未获取到登录凭证"),
     SearchResultsMayNotIncludeAllSongs("按平台曲目检索汇总，可能只包含部分歌曲。"),
     BasedOnServiceSearchResults("根据平台搜索结果汇总"),

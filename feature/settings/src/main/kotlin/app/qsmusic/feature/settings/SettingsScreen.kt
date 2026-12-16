@@ -376,6 +376,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenAppearance: () -> Unit,
     onOpenPlayback: () -> Unit,
+    onOpenFloatingLyrics: () -> Unit = {},
     onOpenOffline: () -> Unit = {},
     onOpenPriority: () -> Unit = {},
     onOpenHidden: () -> Unit = {},
@@ -392,11 +393,13 @@ fun SettingsScreen(
     onOpenApple: () -> Unit = {},
     onOpenYouTube: () -> Unit = {},
     onYouTubeLogin: () -> Unit = {},
+    onOpenBilibili: () -> Unit = {},
     onOpenAbout: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val appleLoggedIn by viewModel.appleLoggedIn.collectAsStateWithLifecycle()
     val youtubeLoggedIn by viewModel.youtubeLoggedIn.collectAsStateWithLifecycle()
+    val bilibiliProfile by viewModel.bilibiliProfile.collectAsStateWithLifecycle()
     val spotifyProfile by viewModel.spotifyProfile.collectAsStateWithLifecycle()
     val spotifyLoggedIn by viewModel.spotifyLoggedIn.collectAsStateWithLifecycle()
     val kugouProfile by viewModel.kugouProfile.collectAsStateWithLifecycle()
@@ -435,6 +438,14 @@ fun SettingsScreen(
             )
             SettingsDivider()
             SettingsRow(UiText.PlaybackAndLyrics(), icon = R.drawable.ic_lyrics, iconColor = SystemPink, onClick = onOpenPlayback)
+            SettingsDivider()
+            SettingsRow(
+                "悬浮歌词",
+                icon = R.drawable.ic_lyrics,
+                iconColor = SystemBlue,
+                value = if (settings.desktopLyrics) UiText.On() else null,
+                onClick = onOpenFloatingLyrics,
+            )
             SettingsDivider()
             SettingsRow(UiText.CacheAndDownloads(), icon = R.drawable.ic_download, iconColor = SystemGreen, value = if (settings.cacheEnabled) UiText.On() else null, onClick = onOpenOffline)
             SettingsDivider()
@@ -505,6 +516,15 @@ fun SettingsScreen(
                 onToggleCheck = { viewModel.togglePlatformEnabled(Source.YouTube) },
                 onClick = if (youtubeLoggedIn) onOpenYouTube else onYouTubeLogin,
             )
+            SettingsDivider()
+            PlatformAccountRow(
+                title = UiText.Bilibili(),
+                value = bilibiliProfile?.nickname ?: UiText.SignedOut(),
+                checkState = settings.checkStateFor(Source.Bilibili),
+                accentColor = Qs.colors.accent,
+                onToggleCheck = { viewModel.togglePlatformEnabled(Source.Bilibili) },
+                onClick = onOpenBilibili,
+            )
         }
     }
 }
@@ -519,6 +539,8 @@ fun AppearanceSettingsScreen(contentPadding: PaddingValues, onBack: () -> Unit, 
             SettingsDivider()
             SettingsMenuRow(UiText.NavigationBar(), settings.navStyle, NavStyle.entries, { it.label }, viewModel::setNavStyle, icon = R.drawable.ic_more)
             SettingsDivider()
+            SettingsMenuRow("导航栏材质", settings.navBarMaterial, app.qsmusic.core.model.NavBarMaterial.entries, { it.label }, viewModel::setNavBarMaterial, icon = R.drawable.ic_palette)
+            SettingsDivider()
             SettingsMenuRow(UiText.LibraryLayout(), settings.libraryLayout, LibraryLayout.entries, { it.label }, viewModel::setLibraryLayout, icon = R.drawable.ic_library)
             SettingsDivider()
             SettingsMenuRow(UiText.LyricsAlignment(), settings.lyricAlignment, LyricAlignment.entries, { it.label }, viewModel::setLyricAlignment, icon = R.drawable.ic_lyrics)
@@ -529,8 +551,17 @@ fun AppearanceSettingsScreen(contentPadding: PaddingValues, onBack: () -> Unit, 
 }
 
 @Composable
-fun PlaybackSettingsScreen(contentPadding: PaddingValues, onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
+fun PlaybackSettingsScreen(
+    contentPadding: PaddingValues,
+    onBack: () -> Unit,
+    onOpenEq: () -> Unit = {},
+    viewModel: SettingsViewModel = hiltViewModel(),
+) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val eqValue = if (!settings.eqEnabled) "关闭" else {
+        app.qsmusic.core.data.player.EqPresets.ALL.firstOrNull { it.id.equals(settings.eqPreset, ignoreCase = true) }?.label ?: "自定义"
+    }
+    val fadeOptions = listOf(0, 1, 2, 3, 4, 6)
     SettingsPage(UiText.PlaybackAndLyrics(), contentPadding, onBack) {
         SettingsGroup(title = UiText.Lyrics()) {
             SettingsSwitchRow(UiText.OpenPlayerWithLyrics(), settings.showLyricsByDefault, viewModel::setShowLyricsByDefault)
@@ -538,6 +569,23 @@ fun PlaybackSettingsScreen(contentPadding: PaddingValues, onBack: () -> Unit, vi
             SettingsSwitchRow(UiText.ShowTranslation(), settings.showTranslation, viewModel::setShowTranslation)
             SettingsDivider(withIcon = false)
             SettingsSwitchRow(UiText.ShowLyricsUnderSongTitle(), settings.inlineLyric, viewModel::setInlineLyric)
+        }
+        SettingsGroup(title = "音效与播放") {
+            SettingsRow(
+                title = "均衡器",
+                value = eqValue,
+                onClick = onOpenEq,
+            )
+            SettingsDivider(withIcon = false)
+            SettingsSwitchRow("响度均衡", settings.loudnessNormalization, viewModel::setLoudnessNormalization)
+            SettingsDivider(withIcon = false)
+            SettingsMenuRow(
+                "播放与切歌淡入淡出",
+                settings.fadeDurationSec.let { cur -> fadeOptions.minByOrNull { kotlin.math.abs(it - cur) } ?: 0 },
+                fadeOptions,
+                { if (it == 0) "关闭" else "${it} 秒" },
+                viewModel::setFadeDurationSec,
+            )
         }
         SettingsGroup(title = UiText.Artwork()) {
             SettingsSwitchRow(UiText.AnimatedArtwork(), settings.animatedArtwork, viewModel::setAnimatedArtwork)
@@ -651,12 +699,14 @@ fun AboutScreen(
     contentPadding: PaddingValues,
     onBack: () -> Unit,
     onOpenDisclaimer: () -> Unit = {},
+    viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
     val version = versionName()
     var checkingUpdate by remember { mutableStateOf(false) }
-    var availableRelease by remember { mutableStateOf<AppUpdates.Release?>(null) }
+    var availableRelease by remember { mutableStateOf<app.qsmusic.core.data.update.ReleaseInfo?>(null) }
     fun notifyUser(message: String) {
         android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
     }
@@ -678,7 +728,7 @@ fun AboutScreen(
             confirmButton = {
                 TextButton(onClick = {
                     availableRelease = null
-                    openLink(release.link)
+                    openLink(release.url)
                 }) { Text(UiText.ViewDownload()) }
             },
             dismissButton = {
@@ -716,7 +766,7 @@ fun AboutScreen(
                     checkingUpdate = true
                     scope.launch {
                         try {
-                            availableRelease = AppUpdates.check(version)
+                            availableRelease = app.qsmusic.core.data.update.UpdateChecker.checkForUpdate(version)
                             if (availableRelease == null) notifyUser(UiText.UpToDate())
                         } catch (cancel: kotlinx.coroutines.CancellationException) {
                             throw cancel
@@ -728,6 +778,8 @@ fun AboutScreen(
                     }
                 },
             )
+            SettingsDivider()
+            SettingsSwitchRow("自动检查更新", settings.autoCheckUpdates, viewModel::setAutoCheckUpdates)
             SettingsDivider()
             SettingsRow(UiText.Disclaimer(), icon = R.drawable.ic_info, iconColor = SystemGray, onClick = onOpenDisclaimer)
         }

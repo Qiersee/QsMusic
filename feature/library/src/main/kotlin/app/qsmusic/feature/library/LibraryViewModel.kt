@@ -43,6 +43,8 @@ enum class LibraryFilter(private val titleKey: UiText, val source: Source? = nul
     Kugou(UiText.Kugou, Source.Kugou),
     Apple(UiText.AppleMusic, Source.AppleMusic),
     YouTube(UiText.YoutubeMusic, Source.YouTube),
+    Bilibili(UiText.Bilibili, Source.Bilibili),
+    Local(UiText.LocalMusic, Source.Local),
     Created(UiText.Created),
     Collected(UiText.Saved);
 
@@ -52,21 +54,18 @@ enum class LibraryFilter(private val titleKey: UiText, val source: Source? = nul
 data class LibraryUiState(
     val profile: NeteaseProfile? = null,
     val spotifyLoggedIn: Boolean = false,
+    val bilibiliLoggedIn: Boolean = false,
     val otherLoggedIn: Boolean = false,
     val recent: List<Track> = emptyList(),
-
+    /** null while loading. */
     val playlists: List<Playlist>? = null,
     val error: String? = null,
     val layout: LibraryLayout = LibraryLayout.Grid,
     val filter: LibraryFilter = LibraryFilter.All,
-
     val reorderDraft: List<Playlist>? = null,
     val message: String? = null,
-
     val seaLibraryIds: Set<String> = emptySet(),
-
     val dailyArchives: List<DailyArchiveSummary> = emptyList(),
-
     val hiddenIds: Set<String> = emptySet(),
 ) {
     val anyLoggedIn: Boolean get() = profile != null || spotifyLoggedIn || otherLoggedIn
@@ -87,7 +86,7 @@ data class LibraryUiState(
             if (reorderDraft != null) return@filter true
             when (filter) {
                 LibraryFilter.All -> true
-                LibraryFilter.Netease, LibraryFilter.Spotify, LibraryFilter.QQ, LibraryFilter.Kugou, LibraryFilter.Apple, LibraryFilter.YouTube -> it.source == filter.source
+                LibraryFilter.Netease, LibraryFilter.Spotify, LibraryFilter.QQ, LibraryFilter.Kugou, LibraryFilter.Apple, LibraryFilter.YouTube, LibraryFilter.Bilibili, LibraryFilter.Local -> it.source == filter.source
                 LibraryFilter.Created -> !it.subscribed
                 LibraryFilter.Collected -> it.subscribed
             }
@@ -97,6 +96,7 @@ data class LibraryUiState(
 private data class Content(
     val profile: NeteaseProfile? = null,
     val spotifyLoggedIn: Boolean = false,
+    val bilibiliLoggedIn: Boolean = false,
     val otherLoggedIn: Boolean = false,
     val playlists: List<Playlist>? = null,
     val error: String? = null,
@@ -113,6 +113,9 @@ class LibraryViewModel @Inject constructor(
     kugou: app.qsmusic.core.data.kugou.KugouApi,
     apple: app.qsmusic.core.data.applemusic.AppleMusicApi,
     youtube: app.qsmusic.core.data.youtube.YouTubeMusicApi,
+    bilibili: app.qsmusic.core.data.bilibili.BilibiliApi,
+    private val localMusic: app.qsmusic.core.data.local.LocalMusicRepository,
+    private val localPlaylists: app.qsmusic.core.data.local.LocalPlaylistStore,
     private val library: LibraryRepository,
     private val settings: SettingsRepository,
     private val recommend: RecommendationEngine,
@@ -125,31 +128,58 @@ class LibraryViewModel @Inject constructor(
         combine(content, settings.settings.map { it.libraryLayout to it.hiddenPlaylists.map { h -> h.id }.toSet() }, library.localHistory) { c, l, r -> Triple(c, l, r) },
         combine(recommend.seaLibraryIds, archives) { sea, arch -> sea to arch },
     ) { (c, lh, recent), (sea, arch) ->
-        LibraryUiState(c.profile, c.spotifyLoggedIn, c.otherLoggedIn, recent, c.playlists, c.error, lh.first, c.filter, c.reorderDraft, c.message, sea, arch, lh.second)
+        LibraryUiState(c.profile, c.spotifyLoggedIn, c.bilibiliLoggedIn, c.otherLoggedIn, recent, c.playlists, c.error, lh.first, c.filter, c.reorderDraft, c.message, sea, arch, lh.second)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
 
     init {
+        viewModelScope.launch {
+            if (localMusic.hasPermission()) runCatching { localMusic.scan() }
+        }
         viewModelScope.launch {
             combine(
                 account.profile,
                 spotifyAuth.loggedIn,
                 settings.settings,
-                combine(qq.profile, apple.loggedIn, youtube.loggedIn, kugou.profile) { q, a, y, k -> ((q != null) to (k != null)) to (a to y) },
-            ) { p, s, cfg, (qk, ay) ->
+                combine(
+                    combine(qq.profile, apple.loggedIn, youtube.loggedIn, kugou.profile) { q, a, y, k -> ((q != null) to (k != null)) to (a to y) },
+                    combine(bilibili.profile, bilibili.selectedFavIds, localMusic.tracks, localPlaylists.version) { bp, favs, locals, lpVer ->
+                        listOf(bp != null, favs, locals.size, lpVer)
+                    },
+                ) { other, bili -> other to bili },
+            ) { p, s, cfg, (other, biliLocal) ->
+                val (qk, ay) = other
                 val (qOk, kOk) = qk
                 val (aOk, yOk) = ay
-                Triple(
+                val bOk = biliLocal[0] as Boolean
+                val bFavs = biliLocal[1] as Set<*>
+                val localCount = biliLocal[2] as Int
+                val lpVer = biliLocal[3] as Int
+                val localOk = (localCount > 0 || localPlaylists.hasAny()) && cfg.isFeatureEnabled(Source.Local, PlatformFeature.Library)
+                listOf(
                     if (cfg.isFeatureEnabled(Source.Netease, PlatformFeature.Library)) p else null,
                     s && cfg.isFeatureEnabled(Source.Spotify, PlatformFeature.Library),
-                    (kOk && cfg.isFeatureEnabled(Source.Kugou, PlatformFeature.Library)) || (qOk && cfg.isFeatureEnabled(Source.QQ, PlatformFeature.Library)) || (aOk && cfg.isFeatureEnabled(Source.AppleMusic, PlatformFeature.Library)) ||
-                        (yOk && cfg.isFeatureEnabled(Source.YouTube, PlatformFeature.Library)),
+                    bOk && cfg.isFeatureEnabled(Source.Bilibili, PlatformFeature.Library),
+                    (kOk && cfg.isFeatureEnabled(Source.Kugou, PlatformFeature.Library)) ||
+                        (qOk && cfg.isFeatureEnabled(Source.QQ, PlatformFeature.Library)) ||
+                        (aOk && cfg.isFeatureEnabled(Source.AppleMusic, PlatformFeature.Library)) ||
+                        (yOk && cfg.isFeatureEnabled(Source.YouTube, PlatformFeature.Library)) ||
+                        (bOk && cfg.isFeatureEnabled(Source.Bilibili, PlatformFeature.Library)) ||
+                        localOk,
+                    if (bOk && cfg.isFeatureEnabled(Source.Bilibili, PlatformFeature.Library)) bFavs else emptySet<String>(),
+                    if (localOk) localCount else 0,
+                    lpVer,
                 )
-            }.distinctUntilChanged().collectLatest { (profile, spotifyOk, otherOk) ->
+            }.distinctUntilChanged().collectLatest { tuple ->
+                val profile = tuple[0] as NeteaseProfile?
+                val spotifyOk = tuple[1] as Boolean
+                val biliOk = tuple[2] as Boolean
+                val otherOk = tuple[3] as Boolean
                 val any = profile != null || spotifyOk || otherOk
                 content.update {
                     it.copy(
                         profile = profile,
                         spotifyLoggedIn = spotifyOk,
+                        bilibiliLoggedIn = biliOk,
                         otherLoggedIn = otherOk,
                         playlists = if (!any) null else library.cachedPlaylists(),
                         error = null,
@@ -203,6 +233,16 @@ class LibraryViewModel @Inject constructor(
         if (c.profile == null && !c.spotifyLoggedIn && !c.otherLoggedIn) return
         content.update { it.copy(error = null) }
         viewModelScope.launch { load(c.profile?.userId, refresh = true) }
+    }
+
+    fun scanLocalMusic() = viewModelScope.launch {
+        val tracks = runCatching { localMusic.scan() }.getOrDefault(emptyList())
+        if (tracks.isEmpty()) {
+            say("未扫描到本地音乐")
+        } else {
+            say("已扫描 ${tracks.size} 首本地音乐")
+            load(content.value.profile?.userId, refresh = true)
+        }
     }
 
     fun setFilter(filter: LibraryFilter) = content.update { it.copy(filter = filter) }
@@ -272,7 +312,7 @@ class LibraryViewModel @Inject constructor(
 
 data class PlaylistUiState(
     val playlist: Playlist? = null,
-
+    /** null while loading (with no local cache yet). */
     val tracks: List<Track>? = null,
     val error: String? = null,
     val currentKey: String? = null,
@@ -283,10 +323,10 @@ data class PlaylistUiState(
 class PlaylistViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val library: LibraryRepository,
+    private val likes: app.qsmusic.core.data.likes.LikeRepository,
     private val player: PlayerController,
 ) : ViewModel() {
     private val playlistId: String = checkNotNull(savedStateHandle[PLAYLIST_ID_ARG])
-
     private val content = MutableStateFlow(
         PlaylistUiState(
             playlist = library.cachedPlaylist(playlistId),
@@ -314,7 +354,6 @@ class PlaylistViewModel @Inject constructor(
         runCatching { library.playlistTracks(playlistId, refresh = true) }
             .onSuccess { tracks -> content.update { it.copy(tracks = tracks, error = null) } }
             .onFailure { e ->
-
                 if (content.value.tracks == null) content.update { it.copy(error = e.message ?: UiText.CouldnTLoad()) }
             }
     }
@@ -354,24 +393,34 @@ class PlaylistViewModel @Inject constructor(
     fun playNext(track: Track) { player.playNext(track); content.update { it.copy(message = UiText.PlayingNext()) } }
     fun enqueue(track: Track) { player.enqueue(listOf(track)); content.update { it.copy(message = UiText.AddedToQueue()) } }
     fun messageShown() = content.update { it.copy(message = null) }
+
     fun canAddToLibrary(): Boolean = content.value.playlist?.let(library::canAddToLibrary) == true
+
     fun canRemoveTrack(): Boolean = content.value.playlist?.let {
-        !it.subscribed && !it.isLiked && it.source in setOf(Source.Netease, Source.Spotify)
+        (it.isLiked && likes.canLike(it.source)) ||
+            (!it.subscribed && !it.isLiked &&
+                (it.source in setOf(Source.Netease, Source.Spotify) || app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(it.id)))
     } == true
+
     fun removeTrack(track: Track) {
         val p = content.value.playlist ?: return
         viewModelScope.launch {
-            runCatching { library.removeFromPlaylist(p.id, track) }
+            runCatching {
+                if (p.isLiked) likes.unlike(track) else library.removeFromPlaylist(p.id, track)
+            }
                 .onSuccess {
-                    content.update { c -> c.copy(tracks = c.tracks?.filterNot { it.key == track.key }, message = UiText.RemovedFromList()) }
+                    content.update { c -> c.copy(tracks = c.tracks?.filterNot { it.key == track.key }, message = "已从歌单移除") }
                 }
                 .onFailure { e -> content.update { it.copy(message = e.message ?: UiText.ActionFailed()) } }
         }
     }
+
     fun canRemovePlaylist(): Boolean {
         val p = content.value.playlist ?: return false
+        if (app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(p.id)) return true
         return !p.isLiked && !p.id.startsWith("local:") && !canAddToLibrary()
     }
+
     fun removePlaylist(onRemoved: () -> Unit) {
         val p = content.value.playlist ?: return
         viewModelScope.launch {
@@ -380,6 +429,7 @@ class PlaylistViewModel @Inject constructor(
                 .onFailure { e -> content.update { it.copy(message = e.message ?: UiText.ActionFailed()) } }
         }
     }
+
     fun addToLibrary() {
         val p = content.value.playlist ?: return
         viewModelScope.launch {
@@ -388,6 +438,7 @@ class PlaylistViewModel @Inject constructor(
                 .onFailure { e -> content.update { it.copy(message = e.message ?: UiText.ActionFailed()) } }
         }
     }
+
     private fun ctx() = content.value.playlist.let { p ->
         PlayContext(p?.name ?: UiText.Playlist(), if (p?.isLiked == true) PlayContextKind.Liked else PlayContextKind.Playlist, playlistId)
     }

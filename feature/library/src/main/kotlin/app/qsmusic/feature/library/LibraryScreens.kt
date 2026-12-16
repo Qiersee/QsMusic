@@ -13,6 +13,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -115,6 +116,8 @@ import app.qsmusic.core.designsystem.component.MotionIconButton
 import app.qsmusic.core.designsystem.component.PillButton
 import app.qsmusic.core.designsystem.component.PlatformLogo
 import app.qsmusic.core.designsystem.component.TrackRow
+import app.qsmusic.core.designsystem.component.liquidGlass
+import app.qsmusic.core.designsystem.component.qsBackdropSource
 import app.qsmusic.core.designsystem.component.rememberTintPalette
 import app.qsmusic.core.designsystem.component.sharedCover
 import app.qsmusic.core.designsystem.component.sizedCover
@@ -147,6 +150,19 @@ fun LibraryScreen(
         coverTarget = null
         if (uri != null && target != null) viewModel.setCover(target, uri)
     }
+    val audioPermission = if (android.os.Build.VERSION.SDK_INT >= 33) {
+        android.Manifest.permission.READ_MEDIA_AUDIO
+    } else {
+        android.Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+    val requestAudioPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) viewModel.scanLocalMusic()
+        else Toast.makeText(context, "需要音频读取权限才能扫描本地音乐", Toast.LENGTH_SHORT).show()
+    }
+    val triggerScanLocal: () -> Unit = {
+        val ok = androidx.core.content.ContextCompat.checkSelfPermission(context, audioPermission) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (ok) viewModel.scanLocalMusic() else requestAudioPerm.launch(audioPermission)
+    }
 
     LaunchedEffect(state.message) {
         state.message?.let {
@@ -176,12 +192,17 @@ fun LibraryScreen(
         onToggleSeaLibrary = viewModel::toggleSeaLibrary,
         onHide = viewModel::hide,
         onPlayPlaylist = { p, shuffle, queue -> viewModel.playPlaylist(p, shuffle, queue) },
+        onScanLocal = triggerScanLocal,
     )
 
     if (creating) {
         CreatePlaylistDialog(
-            neteaseAvailable = state.profile != null,
-            spotifyAvailable = state.spotifyLoggedIn,
+            availableSources = buildList {
+                add(Source.Local)
+                if (state.profile != null) add(Source.Netease)
+                if (state.spotifyLoggedIn) add(Source.Spotify)
+                if (state.bilibiliLoggedIn) add(Source.Bilibili)
+            },
             onDismiss = { creating = false },
         ) { source, name ->
             viewModel.createPlaylist(source, name)
@@ -232,10 +253,10 @@ private fun LibraryContent(
     onToggleSeaLibrary: (Playlist) -> Unit = {},
     onHide: (Playlist) -> Unit = {},
     onPlayPlaylist: (Playlist, Boolean, Boolean) -> Unit = { _, _, _ -> },
+    onScanLocal: () -> Unit = {},
 ) {
     val menu = LocalContextMenu.current
     val haptic = LocalHapticFeedback.current
-
     val wantGrid = state.layout == LibraryLayout.Grid
     var grid by remember { mutableStateOf(wantGrid) }
     val swap = remember { Animatable(1f) }
@@ -252,14 +273,13 @@ private fun LibraryContent(
 
     fun openMenu(p: Playlist, bounds: Rect) {
         if (reordering) return
-        val editableSource = p.source == Source.Netease || p.source == Source.Spotify
+        val editableSource = p.source == Source.Netease || p.source == Source.Spotify ||
+            app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(p.id)
         val inSea = p.id in state.seaLibraryIds
         val actions = buildList {
-
             add(MenuAction(UiText.Play(), R.drawable.ic_play) { onPlayPlaylist(p, false, false) })
             add(MenuAction(UiText.Shuffle(), R.drawable.ic_shuffle) { onPlayPlaylist(p, true, false) })
             add(MenuAction(UiText.AddToQueue(), R.drawable.ic_queue) { onPlayPlaylist(p, false, true) })
-
             if (!p.isLiked) {
                 add(
                     MenuAction(
@@ -334,7 +354,15 @@ private fun LibraryContent(
                 }
             }
             item(key = "login", span = full) {
-                EmptyState(UiText.SignedOut(), "") { PillButton(UiText.ScanToSignInToNetease(), onLogin) }
+                EmptyState(UiText.SignedOut(), "") {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PillButton(UiText.ScanToSignInToNetease(), onLogin)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PillButton("新建本地歌单", onCreate)
+                            PillButton("扫描本地音乐", onScanLocal)
+                        }
+                    }
+                }
             }
             return@LazyVerticalGrid
         }
@@ -353,6 +381,7 @@ private fun LibraryContent(
                         color = Qs.colors.label,
                         modifier = Modifier.weight(1f),
                     )
+                    MotionIconButton(R.drawable.ic_folder, "扫描本地音乐", Qs.colors.secondaryLabel, onScanLocal, Modifier.size(40.dp), iconSize = 19.dp)
                     MotionIconButton(R.drawable.ic_plus, UiText.NewPlaylist(), Qs.colors.secondaryLabel, onCreate, Modifier.size(40.dp), iconSize = 20.dp)
                     MotionIconButton(
                         if (grid) R.drawable.ic_list else R.drawable.ic_grid,
@@ -372,7 +401,6 @@ private fun LibraryContent(
             visible == null -> item(key = "loading", span = full) { Loading() }
             else -> Unit
         }
-
         val recent = state.recent
         val likedItems = if (reordering) emptyList() else visible.orEmpty().filter { it.isLiked }
         val nonLikedItems = if (reordering) visible.orEmpty() else visible.orEmpty().filterNot { it.isLiked }
@@ -469,7 +497,6 @@ private fun DraggableWrapper(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     var dragging by remember { mutableStateOf(false) }
@@ -530,7 +557,6 @@ private fun DraggableWrapper(
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
                         }
-
                         val from = Offset(dx, dy)
                         dragging = false
                         scope.launch {
@@ -591,6 +617,8 @@ fun PlaylistCover(p: Playlist, modifier: Modifier, corner: Dp) {
             Source.QQ -> listOf(Color(0xFF147A4B), Color(0xFF31C27C), Color(0xFF81E6B1))
             Source.AppleMusic -> listOf(Color(0xFFB0102C), Color(0xFFFA2D48), Color(0xFFFF8A9A))
             Source.YouTube -> listOf(Color(0xFF8C0000), Color(0xFFFF0033), Color(0xFFFF7A8A))
+            Source.Bilibili -> listOf(Color(0xFFC2185B), Color(0xFFFB7299), Color(0xFFFFB2C8))
+            Source.Local -> listOf(Color(0xFF455A64), Color(0xFF607D8B), Color(0xFF90A4AE))
         }
         Box(
             modifier
@@ -730,63 +758,130 @@ private fun PlaylistListRow(
 
 @Composable
 private fun CreatePlaylistDialog(
-    neteaseAvailable: Boolean,
-    spotifyAvailable: Boolean,
+    availableSources: List<Source>,
     onDismiss: () -> Unit,
     onConfirm: (Source, String) -> Unit,
 ) {
     var text by remember { mutableStateOf("") }
-    var source by remember { mutableStateOf(if (spotifyAvailable && !neteaseAvailable) Source.Spotify else Source.Netease) }
+    var source by remember(availableSources) { mutableStateOf(availableSources.firstOrNull() ?: Source.Local) }
+    var menuOpen by remember { mutableStateOf(false) }
     val dark = Qs.colors.isDark
     val cardShape = RoundedCornerShape(26.dp)
+    val dialogBackdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
+    val enterAnim = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        enterAnim.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 420f))
+    }
+    val chevronRot by animateFloatAsState(
+        targetValue = if (menuOpen) 180f else 0f,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 460f),
+        label = "createPlaylistChevron",
+    )
+    fun sourceDisplayName(s: Source): String = if (s == Source.Local) "本地歌单" else s.label
     Dialog(onDismissRequest = onDismiss) {
-        Column(
+        Box(
             Modifier
                 .fillMaxWidth()
+                .graphicsLayer {
+                    val v = enterAnim.value
+                    alpha = v.coerceIn(0f, 1f)
+                    val s = 0.90f + 0.10f * v
+                    scaleX = s; scaleY = s
+                }
                 .shadow(28.dp, cardShape, clip = false)
-                .clip(cardShape)
-                .background(if (dark) Color(0xFF1F1F22) else Color.White)
-                .border(0.6.dp, if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.06f), cardShape)
-                .padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .clip(cardShape),
         ) {
-            Text(
-                UiText.NewPlaylist(),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 18.sp),
-                color = Qs.colors.label,
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .qsBackdropSource(dialogBackdrop)
+                    .background(if (dark) Color(0xFF1F1F22) else Color.White),
             )
-            if (neteaseAvailable && spotifyAvailable) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .border(0.6.dp, if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.06f), cardShape)
+                    .padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(
+                    UiText.NewPlaylist(),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 18.sp),
+                    color = Qs.colors.label,
+                )
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Qs.colors.fill)
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        .liquidGlass(dialogBackdrop)
+                        .clip(RoundedCornerShape(50))
+                        .clickable { menuOpen = !menuOpen }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    listOf(Source.Netease, Source.Spotify).forEach { s ->
-                        val on = s == source
-                        Row(
-                            Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(if (on) (if (dark) Color(0xFF343438) else Color.White) else Color.Transparent)
-                                .clickable { source = s }
-                                .padding(vertical = 9.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            PlatformLogo(s, size = 15.dp, color = if (on) Qs.colors.label else Qs.colors.secondaryLabel)
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                s.label,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal),
-                                color = if (on) Qs.colors.label else Qs.colors.secondaryLabel,
-                            )
+                    PlatformLogo(source, size = 16.dp, color = Qs.colors.label)
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        sourceDisplayName(source),
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                        color = Qs.colors.label,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        painterResource(R.drawable.ic_chevron_down),
+                        contentDescription = null,
+                        tint = Qs.colors.secondaryLabel,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .graphicsLayer { rotationZ = chevronRot },
+                    )
+                }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = menuOpen,
+                    enter = androidx.compose.animation.fadeIn(tween(180)) + androidx.compose.animation.expandVertically(spring(dampingRatio = 0.84f, stiffness = 440f)),
+                    exit = androidx.compose.animation.fadeOut(tween(130)) + androidx.compose.animation.shrinkVertically(spring(dampingRatio = 0.96f, stiffness = 520f)),
+                ) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Qs.colors.fill.copy(alpha = 0.72f))
+                            .border(0.5.dp, Qs.colors.separator.copy(alpha = 0.4f), RoundedCornerShape(16.dp)),
+                    ) {
+                        availableSources.forEachIndexed { idx, s ->
+                            if (idx > 0) {
+                                androidx.compose.material3.HorizontalDivider(
+                                    thickness = 0.5.dp,
+                                    color = Qs.colors.separator.copy(alpha = 0.45f),
+                                    modifier = Modifier.padding(start = 42.dp),
+                                )
+                            }
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        source = s
+                                        menuOpen = false
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                PlatformLogo(s, size = 16.dp, color = Qs.colors.label)
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    sourceDisplayName(s),
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = if (s == source) FontWeight.SemiBold else FontWeight.Normal,
+                                    ),
+                                    color = Qs.colors.label,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (s == source) {
+                                    Icon(painterResource(R.drawable.ic_check), null, tint = Qs.colors.accent, modifier = Modifier.size(16.dp))
+                                }
+                            }
                         }
                     }
                 }
-            }
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -831,6 +926,7 @@ private fun CreatePlaylistDialog(
                     Text(UiText.Create(), color = Color.White, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
                 }
             }
+            }
         }
     }
 }
@@ -871,13 +967,13 @@ fun PlaylistScreen(
     var searchQuery by remember { mutableStateOf("") }
 
     OnScrollToTop { listState.animateScrollToItem(0) }
-
     val trackActions = app.qsmusic.core.designsystem.component.LocalTrackActions.current
     val sheet = app.qsmusic.core.designsystem.component.LocalSheet.current
     val toastContext = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(state.message) {
         state.message?.let { android.widget.Toast.makeText(toastContext, it, android.widget.Toast.LENGTH_SHORT).show(); viewModel.messageShown() }
     }
+
     val palette = rememberTintPalette(if (playlist?.isLiked == true) null else playlist?.coverUrl)
     val baseTint = when {
         playlist?.isLiked == true && playlist.source == Source.Netease -> Color(0xFF5A1120)
@@ -901,7 +997,6 @@ fun PlaylistScreen(
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-
         val searchMaxWidth = (maxWidth - 86.dp).coerceAtLeast(160.dp)
         GlassPage(
             onBack = onBack,
@@ -912,35 +1007,54 @@ fun PlaylistScreen(
             backTint = Color.White,
             titleColor = Color.White,
             actions = { backdrop ->
-                ExpandableGlassSearch(
-                    backdrop = backdrop,
-                    expanded = searchExpanded,
-                    query = searchQuery,
-                    onQueryChange = { searchQuery = it },
-                    onExpandedChange = {
-                        searchExpanded = it
-                        if (!it) searchQuery = ""
+                androidx.compose.animation.AnimatedContent(
+                    targetState = searchExpanded,
+                    transitionSpec = {
+                        (androidx.compose.animation.fadeIn(tween(220)) + androidx.compose.animation.scaleIn(
+                            initialScale = 0.90f,
+                            animationSpec = spring(dampingRatio = 0.80f, stiffness = 440f),
+                        )) togetherWith (androidx.compose.animation.fadeOut(tween(140)) + androidx.compose.animation.scaleOut(
+                            targetScale = 0.92f,
+                            animationSpec = tween(140),
+                        ))
                     },
-                    maxWidth = searchMaxWidth,
-                    placeholder = UiText.SearchInPlaylist(),
-                    tint = Color.White,
-                )
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = !searchExpanded,
-                    enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.expandHorizontally(androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 500f), expandFrom = Alignment.Start),
-                    exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)) + androidx.compose.animation.shrinkHorizontally(androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 600f), shrinkTowards = Alignment.Start),
-                ) {
-                    Row {
-                        Spacer(Modifier.width(6.dp))
-                        app.qsmusic.core.designsystem.component.GlassMenuButton(
-                            backdrop, R.drawable.ic_select, UiText.SelectSongs(), tint = Color.White,
-                            items = {
-                                buildList {
-                                    if (viewModel.canAddToLibrary()) add(app.qsmusic.core.designsystem.component.MorphMenuItem(UiText.AddToLibrary(), R.drawable.ic_plus) { viewModel.addToLibrary() })
-                                    if (trackActions != null) addAll(app.qsmusic.core.designsystem.component.batchMenuItems(trackActions, sheet, playlist?.name.orEmpty(), allTracks.orEmpty()))
-                                    if (viewModel.canRemovePlaylist()) add(app.qsmusic.core.designsystem.component.MorphMenuItem(UiText.Remove(), R.drawable.ic_trash, destructive = true) { viewModel.removePlaylist(onBack) })
-                                }
-            },
+                    contentAlignment = Alignment.CenterEnd,
+                    label = "playlistTopActions",
+                ) { expanded ->
+                    if (expanded) {
+                        ExpandableGlassSearch(
+                            backdrop = backdrop,
+                            expanded = true,
+                            query = searchQuery,
+                            onQueryChange = { searchQuery = it },
+                            onExpandedChange = {
+                                searchExpanded = it
+                                if (!it) searchQuery = ""
+                            },
+                            maxWidth = searchMaxWidth,
+                            placeholder = UiText.SearchInPlaylist(),
+                            tint = Color.White,
+                        )
+                    } else {
+                        app.qsmusic.core.designsystem.component.GlassActionCapsule(
+                            backdrop = backdrop,
+                            actions = listOf(
+                                app.qsmusic.core.designsystem.component.GlassAction(R.drawable.ic_search, UiText.SearchInPlaylist(), onClick = {
+                                    searchExpanded = true
+                                }),
+                                app.qsmusic.core.designsystem.component.GlassAction(
+                                    R.drawable.ic_select,
+                                    UiText.SelectSongs(),
+                                    menu = {
+                                        buildList {
+                                            if (viewModel.canAddToLibrary()) add(app.qsmusic.core.designsystem.component.MorphMenuItem(UiText.AddToLibrary(), R.drawable.ic_plus) { viewModel.addToLibrary() })
+                                            if (trackActions != null) addAll(app.qsmusic.core.designsystem.component.batchMenuItems(trackActions, sheet, playlist?.name.orEmpty(), allTracks.orEmpty()))
+                                            if (viewModel.canRemovePlaylist()) add(app.qsmusic.core.designsystem.component.MorphMenuItem("移除", R.drawable.ic_trash, destructive = true) { viewModel.removePlaylist(onBack) })
+                                        }
+                                    },
+                                ),
+                            ),
+                            tint = Color.White,
                         )
                     }
                 }
@@ -954,20 +1068,22 @@ fun PlaylistScreen(
                 LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = padding) {
                     if (!searchExpanded || searchQuery.isBlank()) {
                         item(key = "header") {
-                            CollectionHeader(
-                                coverUrl = if (playlist?.isLiked == true) null else playlist?.coverUrl,
-                                title = playlist?.name.orEmpty(),
-                                subtitle = playlist?.creator,
-                                meta = UiText.Playlist(),
-                                description = playlist?.description,
-                                playEnabled = allTracks?.isNotEmpty() == true,
-                                onDark = true,
-                                coverContent = if (playlist?.isLiked == true) {
-                                    { PlaylistCover(playlist, Modifier.size(250.dp), corner = 10.dp) }
-                                } else null,
-                                onPlay = { viewModel.play(0) },
-                                onShuffle = viewModel::shuffle,
-                            )
+                            Box(Modifier.animateItem()) {
+                                CollectionHeader(
+                                    coverUrl = if (playlist?.isLiked == true) null else playlist?.coverUrl,
+                                    title = playlist?.name.orEmpty(),
+                                    subtitle = playlist?.creator,
+                                    meta = UiText.Playlist(),
+                                    description = playlist?.description,
+                                    playEnabled = allTracks?.isNotEmpty() == true,
+                                    onDark = true,
+                                    coverContent = if (playlist?.isLiked == true) {
+                                        { PlaylistCover(playlist, Modifier.size(250.dp), corner = 10.dp) }
+                                    } else null,
+                                    onPlay = { viewModel.play(0) },
+                                    onShuffle = viewModel::shuffle,
+                                )
+                            }
                         }
                     }
                     when {
@@ -976,29 +1092,29 @@ fun PlaylistScreen(
                         else -> {
                             itemsIndexed(filteredTracks, key = { index, t -> "${t.key}:$index" }) { index, track ->
                                 LaunchedEffect(track) { viewModel.resolve(track) }
-                                    TrackRow(
-                                        track = track,
-                                        isCurrent = track.key == state.currentKey,
-                                        onDark = true,
+                                TrackRow(
+                                    track = track,
+                                    isCurrent = track.key == state.currentKey,
+                                    onDark = true,
                                     modifier = Modifier.animateItem(),
-                                        onClick = { viewModel.play(filteredTracks, index) },
+                                    onClick = { viewModel.play(filteredTracks, index) },
                                     menu = {
                                         buildList {
                                             add(app.qsmusic.core.designsystem.component.MorphMenuItem(UiText.PlayNext(), R.drawable.ic_play_next) { viewModel.playNext(track) })
                                             add(app.qsmusic.core.designsystem.component.MorphMenuItem(UiText.AddToQueue(), R.drawable.ic_queue) { viewModel.enqueue(track) })
-                                                    track.albumId?.let { id ->
-                                                        add(app.qsmusic.core.designsystem.component.MorphMenuItem(UiText.GoToAlbum(), R.drawable.ic_album) { onOpenAlbum(id) })
-                                                    }
+                                            track.albumId?.let { id ->
+                                                add(app.qsmusic.core.designsystem.component.MorphMenuItem(UiText.GoToAlbum(), R.drawable.ic_album) { onOpenAlbum(id) })
+                                            }
                                             val artists = track.artists.filter { it.id.isNotBlank() }
                                             when {
                                                 artists.size == 1 -> add(app.qsmusic.core.designsystem.component.MorphMenuItem(UiText.GoToArtist(), R.drawable.ic_mic) { onOpenArtist(artists[0].id) })
                                                 artists.size > 1 -> add(app.qsmusic.core.designsystem.component.MorphMenuItem(UiText.GoToArtist(), R.drawable.ic_mic, children = artists.map { a -> app.qsmusic.core.designsystem.component.MorphMenuItem(a.name) { onOpenArtist(a.id) } }))
-                                                    }
+                                            }
                                             trackActions?.downloadMenuItem(track)?.let(::add)
                                             if (viewModel.canRemoveTrack()) {
-                                                add(app.qsmusic.core.designsystem.component.MorphMenuItem(UiText.Remove(), R.drawable.ic_trash, destructive = true) { viewModel.removeTrack(track) })
-                                    }
-                                }
+                                                add(app.qsmusic.core.designsystem.component.MorphMenuItem("移除", R.drawable.ic_trash, destructive = true) { viewModel.removeTrack(track) })
+                                            }
+                                        }
                                     },
                                 )
                             }

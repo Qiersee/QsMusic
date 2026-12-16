@@ -501,4 +501,6 @@
     <string name="qs_clear_logs">Очистить журнал</string>
     <string name="qs_logs_exported">Журнал экспортирован</string>
     <string name="qs_no_logs_yet">Записей пока нет</string>
+    <string name="qs_bilibili">Bilibili</string>
+    <string name="qs_local_music">Локальная музыка</string>
 </resources>

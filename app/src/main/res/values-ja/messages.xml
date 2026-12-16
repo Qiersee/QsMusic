@@ -483,4 +483,6 @@
     <string name="qs_clear_logs">ログを消去</string>
     <string name="qs_logs_exported">ログを書き出しました</string>
     <string name="qs_no_logs_yet">ログはまだありません</string>
+    <string name="qs_bilibili">Bilibili</string>
+    <string name="qs_local_music">ローカル音楽</string>
 </resources>

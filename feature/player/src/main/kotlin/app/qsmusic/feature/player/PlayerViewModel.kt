@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/** Playback state and controls for the mini player and the now-playing card (activity-scoped). */
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
     private val player: PlayerController,
@@ -55,14 +56,44 @@ class PlayerViewModel @Inject constructor(
     val sessionQuality: StateFlow<AudioQuality?> = settingsRepository.sessionQuality
     val sleepTimer: StateFlow<Int?> = player.sleepTimer
     val liked: StateFlow<Set<String>> = likes.liked
-
     val lyricOffsets: StateFlow<Map<String, Long>> = lyrics.offsets
-
     val lyricProviders: StateFlow<Map<String, LyricsRepository.LyricProvider>> = lyrics.preferredProviders
+    val customLyricsVersion: StateFlow<Int> = lyrics.customVersion
+
     fun adjustLyricOffset(trackKey: String, deltaMs: Long) = lyrics.adjustOffset(trackKey, deltaMs)
     fun resetLyricOffset(trackKey: String) = lyrics.resetOffset(trackKey)
-
     fun setLyricProvider(trackKey: String, provider: LyricsRepository.LyricProvider) = lyrics.setProvider(trackKey, provider)
+    fun hasCustomLyrics(trackKey: String): Boolean = lyrics.hasCustomLyrics(trackKey)
+    fun getCustomLrcText(trackKey: String): String = lyrics.getCustomLrcText(trackKey)
+    suspend fun searchLyricsCandidates(query: String): List<LyricsRepository.LyricSearchCandidate> =
+        runCatching { lyrics.searchCandidates(query) }.getOrDefault(emptyList())
+
+    fun applyLyricCandidate(trackKey: String, candidate: LyricsRepository.LyricSearchCandidate) {
+        viewModelScope.launch {
+            val res = runCatching { lyrics.applyCandidate(trackKey, candidate) }.getOrDefault(Lyrics.Empty)
+            _message.value = if (res.lines.isNotEmpty()) "已应用歌词" else "该候选暂无可用歌词"
+        }
+    }
+
+    fun saveCustomLrc(trackKey: String, rawLrc: String) {
+        val res = lyrics.saveCustomLrc(trackKey, rawLrc)
+        _message.value = if (res.lines.isNotEmpty()) "已保存自定义歌词" else "歌词内容为空或无法解析"
+    }
+
+    fun clearCustomLyrics(trackKey: String) {
+        lyrics.clearCustomLyrics(trackKey)
+        _message.value = "已恢复自动匹配歌词"
+    }
+
+    fun hasMoreBiliParts(): Boolean = player.hasMoreBiliParts()
+    fun skipRemainingBiliParts() {
+        player.skipRemainingBiliParts()
+        _message.value = "已跳过本视频剩余分 P"
+    }
+
+    fun setDesktopLyrics(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setDesktopLyrics(enabled) }
+    }
     fun availableLyricProviders(): List<LyricsRepository.LyricProvider> {
         val cfg = settings.value
         return buildList {
@@ -73,6 +104,7 @@ class PlayerViewModel @Inject constructor(
             add(LyricsRepository.LyricProvider.Lrclib)
         }
     }
+
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
 
@@ -109,6 +141,7 @@ class PlayerViewModel @Inject constructor(
         offlineCache.removeFromCache(t)
         _message.value = UiText.RemovedFromCache()
     }
+
     fun saveCover(t: Track) {
         viewModelScope.launch {
             _message.value = runCatching { saver.save(t.source, t.album.ifBlank { t.title }, t.coverUrl ?: error(UiText.NoAlbumCover())) }
@@ -203,14 +236,14 @@ class PlayerViewModel @Inject constructor(
 
     fun otherSourceOf(source: Source): Source = if (source == Source.Netease) Source.Spotify else Source.Netease
 
-    fun otherSourcesOf(source: Source): List<Source> = Source.entries.filter { it != source }
+    fun otherSourcesOf(source: Source): List<Source> = Source.entries.filter { it != source && it != Source.Local }
 
     fun isSourceLoggedIn(source: Source): Boolean = when (source) {
         Source.Netease -> account.profile.value != null
         Source.Spotify -> spotifyAuth.loggedIn.value
         Source.AppleMusic -> appleMusic.loggedIn.value
         Source.YouTube -> youtubeMusic.loggedIn.value
-        Source.Kugou, Source.QQ -> true
+        Source.Kugou, Source.QQ, Source.Bilibili, Source.Local -> true
     }
 
     fun switchSource(track: Track, target: Source = otherSourceOf(track.source)) {
@@ -275,10 +308,11 @@ class PlayerViewModel @Inject constructor(
             Source.Spotify -> if (!spotifyAuth.loggedIn.value) { _message.value = UiText.SignInTo("Spotify"); return }
             Source.AppleMusic -> if (!appleMusic.loggedIn.value) { _message.value = UiText.SignInTo("Apple Music"); return }
             Source.YouTube -> if (!youtubeMusic.loggedIn.value) { _message.value = UiText.SignInTo("YouTube Music"); return }
-            Source.Kugou, Source.QQ -> { _message.value = UiText.HoldTheStarToLikeOnOther(); return }
+            Source.Kugou, Source.QQ, Source.Bilibili, Source.Local -> { _message.value = UiText.HoldTheStarToLikeOnOther(); return }
         }
         likes.toggle(track)
     }
+
 
     private val _likeTargets = MutableStateFlow<Map<Source, Track?>>(emptyMap())
     val readingLikes = likes.reading
@@ -325,18 +359,27 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun ownPlaylists(source: Source): List<Playlist> =
-        library.cachedPlaylists().orEmpty().filter { it.source == source && !it.subscribed && !it.isLiked }
+        library.cachedPlaylists().orEmpty().filter {
+            !it.subscribed && !it.isLiked &&
+                (it.source == source || app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(it.id))
+        }
 
     fun removablePlaylist(track: Track): Playlist? {
         val ctx = state.value.context ?: return null
-        if (ctx.kind != PlayContextKind.Playlist) return null
+        if (ctx.kind != PlayContextKind.Playlist && ctx.kind != PlayContextKind.Liked) return null
         val id = ctx.sourceId ?: return null
-        return library.cachedPlaylist(id)?.takeIf { it.source == track.source && !it.subscribed && !it.isLiked }
+        return library.cachedPlaylist(id)?.takeIf {
+            (it.isLiked && likes.canLike(it.source)) ||
+                (!it.subscribed && !it.isLiked &&
+                    (it.source == track.source || app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(it.id)))
+        }
     }
 
     fun addToPlaylist(playlist: Playlist, track: Track) = edit(UiText.AddedTo(playlist.name)) { library.addToPlaylist(playlist.id, track) }
 
-    fun removeFromPlaylist(playlist: Playlist, track: Track) = edit(UiText.RemovedFrom(playlist.name)) { library.removeFromPlaylist(playlist.id, track) }
+    fun removeFromPlaylist(playlist: Playlist, track: Track) = edit(UiText.RemovedFrom(playlist.name)) {
+        if (playlist.isLiked) likes.unlike(track) else library.removeFromPlaylist(playlist.id, track)
+    }
 
     fun enqueue(track: Track) { player.enqueue(listOf(track)); _message.value = UiText.AddedToQueue() }
 
@@ -359,5 +402,7 @@ class PlayerViewModel @Inject constructor(
         Source.QQ -> "${track.title} - ${track.artistText} https://y.qq.com/n/ryqq/songDetail/${track.id}"
         Source.AppleMusic -> "${track.title} - ${track.artistText} https://music.apple.com/song/${track.id}"
         Source.YouTube -> "${track.title} - ${track.artistText} https://music.youtube.com/watch?v=${track.id}"
+        Source.Bilibili -> "${track.title} - ${track.artistText} https://www.bilibili.com/video/${track.id.substringBefore('#')}"
+        Source.Local -> "${track.title} - ${track.artistText}"
     }
 }

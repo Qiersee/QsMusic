@@ -489,4 +489,6 @@
     <string name="qs_clear_logs">Clear Logs</string>
     <string name="qs_logs_exported">Logs exported</string>
     <string name="qs_no_logs_yet">No logs yet</string>
+    <string name="qs_bilibili">Bilibili</string>
+    <string name="qs_local_music">Local Music</string>
 </resources>

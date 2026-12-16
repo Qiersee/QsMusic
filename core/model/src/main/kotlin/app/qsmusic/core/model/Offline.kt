@@ -40,6 +40,6 @@ data class DownloadItem(
     val createdAt: Long = 0,
 )
 
-val Source.supportsOffline: Boolean get() = this == Source.Kugou || this == Source.QQ || this == Source.YouTube
+val Source.supportsOffline: Boolean get() = this == Source.Kugou || this == Source.QQ || this == Source.YouTube || this == Source.Bilibili
 
-val Source.supportsCache: Boolean get() = this == Source.Netease || this == Source.Kugou || this == Source.QQ
+val Source.supportsCache: Boolean get() = this == Source.Netease || this == Source.Kugou || this == Source.QQ || this == Source.Bilibili

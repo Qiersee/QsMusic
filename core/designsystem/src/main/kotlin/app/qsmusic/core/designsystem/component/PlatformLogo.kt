@@ -38,6 +38,8 @@ fun PlatformLogo(source: Source, modifier: Modifier = Modifier, size: Dp = 16.dp
             Source.QQ -> qqCuts(u)
             Source.AppleMusic -> appleMusicCuts(u)
             Source.YouTube -> youTubeMusicCuts(u)
+            Source.Bilibili -> bilibiliCuts(u)
+            Source.Local -> localCuts(u)
         }
     }
 }
@@ -64,7 +66,6 @@ private fun DrawScope.spotifyCuts(u: Float) {
 
 private fun DrawScope.neteaseCuts(u: Float) {
     val w = 1.75f * u
-
     drawArc(
         Color.Black,
         startAngle = -62f,
@@ -75,7 +76,6 @@ private fun DrawScope.neteaseCuts(u: Float) {
         style = Stroke(width = w, cap = StrokeCap.Round),
         blendMode = BlendMode.Clear,
     )
-
     drawCircle(
         Color.Black,
         radius = 2.3f * u,
@@ -83,7 +83,6 @@ private fun DrawScope.neteaseCuts(u: Float) {
         style = Stroke(width = w),
         blendMode = BlendMode.Clear,
     )
-
     cut(
         Path().apply {
             moveTo(14.7f * u, 12.6f * u)
@@ -139,7 +138,6 @@ private fun DrawScope.appleMusicCuts(u: Float) {
         },
         w,
     )
-
     cut(Path().apply { moveTo(10.0f * u, 8.6f * u); lineTo(17.2f * u, 7.0f * u) }, 2.6f * u)
 }
 
@@ -160,5 +158,52 @@ private fun DrawScope.youTubeMusicCuts(u: Float) {
         },
         Color.Black,
         blendMode = BlendMode.Clear,
+    )
+}
+
+/** Bilibili: small TV outline with two antennae and eyes. */
+private fun DrawScope.bilibiliCuts(u: Float) {
+    val w = 1.5f * u
+    cut(
+        Path().apply {
+            moveTo(8.6f * u, 6.4f * u)
+            lineTo(10.6f * u, 8.6f * u)
+            moveTo(15.4f * u, 6.4f * u)
+            lineTo(13.4f * u, 8.6f * u)
+        },
+        w,
+    )
+    drawRoundRect(
+        color = Color.Black,
+        topLeft = Offset(5.8f * u, 8.8f * u),
+        size = Size(12.4f * u, 9.0f * u),
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.4f * u, 2.4f * u),
+        style = Stroke(width = w),
+        blendMode = BlendMode.Clear,
+    )
+    cut(
+        Path().apply {
+            moveTo(9.0f * u, 13.4f * u)
+            lineTo(10.6f * u, 12.6f * u)
+            moveTo(15.0f * u, 13.4f * u)
+            lineTo(13.4f * u, 12.6f * u)
+        },
+        1.5f * u,
+    )
+}
+
+/** Local storage: clean folder outline inside circle. */
+private fun DrawScope.localCuts(u: Float) {
+    cut(
+        Path().apply {
+            moveTo(6.2f * u, 8.2f * u)
+            lineTo(10.0f * u, 8.2f * u)
+            lineTo(11.4f * u, 9.8f * u)
+            lineTo(17.8f * u, 9.8f * u)
+            lineTo(17.8f * u, 16.4f * u)
+            lineTo(6.2f * u, 16.4f * u)
+            close()
+        },
+        1.6f * u,
     )
 }

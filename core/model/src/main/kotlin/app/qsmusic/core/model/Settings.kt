@@ -72,6 +72,20 @@ fun Source.supportedFeatures(): List<PlatformFeature> = when (this) {
         PlatformFeature.Playback,
         PlatformFeature.Lyrics,
     )
+    Source.Bilibili -> listOf(
+        PlatformFeature.Search,
+        PlatformFeature.Playback,
+        PlatformFeature.Library,
+    )
+    Source.Local -> listOf(
+        PlatformFeature.Playback,
+        PlatformFeature.Library,
+    )
+}
+
+enum class NavBarMaterial(val label: String) {
+    Frosted("磨砂玻璃"),
+    Liquid("液态玻璃"),
 }
 
 data class AppSettings(
@@ -81,6 +95,7 @@ data class AppSettings(
     val libraryLayout: LibraryLayout = LibraryLayout.Grid,
     val tabReselect: TabReselect = TabReselect.Root,
     val navStyle: NavStyle = NavStyle.Default,
+    val navBarMaterial: NavBarMaterial = NavBarMaterial.Frosted,
     val lyricAlignment: LyricAlignment = LyricAlignment.Start,
     val inlineLyric: Boolean = true,
     val animatedArtwork: Boolean = true,
@@ -101,6 +116,26 @@ data class AppSettings(
     val downloadFormat: DownloadFormat = DownloadFormat.Mp3,
     val downloadQuality: AudioQuality = AudioQuality.Lossless,
     val downloadDir: String? = null,
+    val biliSponsorBlock: Boolean = false,
+    val biliReportHistory: Boolean = false,
+    val loudnessNormalization: Boolean = false,
+    val fadeDurationSec: Int = 0,
+    val eqEnabled: Boolean = false,
+    val eqPreset: String = "Flat",
+    val eqBands: List<Float> = List(10) { 0f },
+    val desktopLyrics: Boolean = false,
+    val desktopLyricsLocked: Boolean = false,
+    val floatingLyricColor: Int = 0xFFFFFFFF.toInt(),
+    val floatingLyricBgAlpha: Float = 0.68f,
+    val floatingLyricWidthFrac: Float = 0.84f,
+    val floatingLyricFontSp: Float = 15f,
+    val floatingLyricPaddingV: Int = 8,
+    val floatingLyricAlign: LyricAlignment = LyricAlignment.Center,
+    val floatingLyricShadow: Boolean = true,
+    val floatingLyricShadowColor: Int = 0xB8000000.toInt(),
+    val floatingLyricStroke: Boolean = false,
+    val floatingLyricStrokeColor: Int = 0xFF000000.toInt(),
+    val autoCheckUpdates: Boolean = true,
 ) {
     fun enabledFeatures(source: Source): Set<PlatformFeature> =
         platformFeatures[source] ?: source.supportedFeatures().toSet()
@@ -114,7 +149,7 @@ data class AppSettings(
         feature in enabledFeatures(source)
 }
 
-val DefaultSourcePriority: List<Source> = listOf(Source.Netease, Source.QQ, Source.Kugou, Source.Spotify, Source.AppleMusic, Source.YouTube)
+val DefaultSourcePriority: List<Source> = listOf(Source.Netease, Source.QQ, Source.Kugou, Source.Spotify, Source.AppleMusic, Source.YouTube, Source.Bilibili)
 
 fun normalizePriority(list: List<Source>): List<Source> = (list.distinct() + DefaultSourcePriority).distinct()
 
