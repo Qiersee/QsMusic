@@ -39,6 +39,7 @@ fun PlatformLogo(source: Source, modifier: Modifier = Modifier, size: Dp = 16.dp
             Source.AppleMusic -> appleMusicCuts(u)
             Source.YouTube -> youTubeMusicCuts(u)
             Source.Bilibili -> bilibiliCuts(u)
+            Source.Qishui -> qishuiCuts(u)
             Source.Local -> localCuts(u)
         }
     }
@@ -50,6 +51,20 @@ private fun DrawScope.cut(path: Path, width: Float) = drawPath(
     style = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round),
     blendMode = BlendMode.Clear,
 )
+
+private fun DrawScope.qishuiCuts(u: Float) {
+    drawCircle(Color.Black, radius = 2.6f * u, center = Offset(9.5f * u, 15.8f * u), blendMode = BlendMode.Clear)
+    cut(
+        Path().apply {
+            moveTo(11.6f * u, 15.2f * u)
+            lineTo(11.6f * u, 7.6f * u)
+            cubicTo(13.6f * u, 7.4f * u, 16.0f * u, 8.2f * u, 17.2f * u, 10.0f * u)
+        },
+        width = 2.1f * u,
+    )
+    drawCircle(Color.Black, radius = 1.45f * u, center = Offset(16.2f * u, 14.2f * u), blendMode = BlendMode.Clear)
+    drawCircle(Color.Black, radius = 0.95f * u, center = Offset(17.8f * u, 11.8f * u), blendMode = BlendMode.Clear)
+}
 
 private fun DrawScope.spotifyCuts(u: Float) {
     fun arc(x0: Float, y0: Float, cx: Float, cy: Float, x1: Float, y1: Float, w: Float) = cut(

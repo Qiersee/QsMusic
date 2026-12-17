@@ -12,6 +12,7 @@ enum class Source(private val titleKey: UiText) {
     AppleMusic(UiText.AppleMusic),
     YouTube(UiText.YoutubeMusic),
     Bilibili(UiText.Bilibili),
+    Qishui(UiText.Qishui),
     Local(UiText.LocalMusic);
 
     val label: String get() = titleKey()

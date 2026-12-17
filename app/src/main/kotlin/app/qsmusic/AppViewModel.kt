@@ -127,7 +127,7 @@ class AppViewModel @Inject constructor(
         Source.Spotify -> spotifyAuth.loggedIn.value
         Source.AppleMusic -> appleMusic.loggedIn.value
         Source.YouTube -> youtubeMusic.loggedIn.value
-        Source.Kugou, Source.QQ, Source.Bilibili, Source.Local -> false
+        Source.Kugou, Source.QQ, Source.Bilibili, Source.Qishui, Source.Local -> false
     }
 
     override fun likeTargets(): List<Source> {

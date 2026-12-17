@@ -99,7 +99,6 @@ class SpotifyApi @Inject constructor(private val auth: SpotifyAuth) {
 
     suspend fun artistAlbums(rawId: String): List<Album> = coroutineScope {
         val id = stripPrefix(rawId)
-
         suspend fun fetchGroup(group: String): List<Album> {
             val list = mutableListOf<Album>()
             var nextUrl: String? = "$BASE/artists/$id/albums".toHttpUrl().newBuilder()
@@ -151,7 +150,6 @@ class SpotifyApi @Inject constructor(private val auth: SpotifyAuth) {
             val embedJob = async(Dispatchers.IO) { optional { SpotifyOpenWeb.embedArtist(publicPage("embed/artist/$id"), id) }.orEmpty() }
             val page = pageJob.await()
             val merged = SpotifyOpenWeb.mergeArtistTopTracks(page.topTracks, embedJob.await())
-
             val enriched = merged.map { t ->
                 if (t.coverUrl != null && t.durationMs > 0) async { t } else async { optional { trackDetails(t) } ?: t }
             }.map { it.await() }
@@ -254,7 +252,6 @@ class SpotifyApi @Inject constructor(private val auth: SpotifyAuth) {
     suspend fun userPlaylists(): List<Playlist> {
         val myId = auth.profile.value?.id?.takeIf { it.isNotBlank() } ?: runCatching { me().also(auth::saveProfile).id }.getOrNull().orEmpty()
         val out = mutableListOf<Playlist>()
-
         val likedCount = runCatching {
             val url = "$BASE/me/tracks".toHttpUrl().newBuilder().addQueryParameter("limit", "1").build()
             request(Request.Builder().url(url).get())?.jsonObject?.get("total")?.jsonPrimitive?.intOrNull ?: 0
@@ -308,7 +305,6 @@ class SpotifyApi @Inject constructor(private val auth: SpotifyAuth) {
         if (!track.id.matches(Regex("[a-zA-Z0-9]{22}"))) return track
         if (track.albumId != null && track.coverUrl != null && track.artists.any { it.id.isNotBlank() }) return track
         details[track.id]?.let { return it }
-
         val apiTrack = if (System.currentTimeMillis() < retryAfter || !auth.loggedIn.value) null
             else optional { get("/tracks/${track.id}?market=from_token").toTrack() }
         val full = apiTrack ?: optional {
@@ -352,7 +348,6 @@ class SpotifyApi @Inject constructor(private val auth: SpotifyAuth) {
         try {
             request(builder)
         } catch (e: IOException) {
-
             val libUrl = "$BASE/me/library".toHttpUrl().newBuilder().addQueryParameter("uris", "spotify:track:$trackId").build()
             val libReq = if (like) Request.Builder().url(libUrl).put("".toRequestBody(JSON)) else Request.Builder().url(libUrl).delete()
             request(libReq)
@@ -383,6 +378,7 @@ class SpotifyApi @Inject constructor(private val auth: SpotifyAuth) {
         val id = stripPrefix(rawId)
         request(Request.Builder().url("$BASE/playlists/$id/followers").put("".toRequestBody(JSON)))
     }
+
     suspend fun removePlaylist(rawId: String) {
         val id = stripPrefix(rawId)
         request(Request.Builder().url("$BASE/playlists/$id/followers").delete())
@@ -647,6 +643,36 @@ class SpotifyApi @Inject constructor(private val auth: SpotifyAuth) {
             description = o.str("description")?.takeIf { it.isNotBlank() },
         )
     }
+
+    suspend fun recentlyPlayed(limit: Int = 15): List<Track> = runCatching {
+        get("/me/player/recently-played?limit=$limit").jsonObject["items"]?.arr().orEmpty()
+            .mapNotNull { (it as? JsonObject)?.get("track")?.toTrack() }
+            .distinctBy { it.id }
+    }.getOrDefault(emptyList())
+
+    suspend fun topTracks(limit: Int = 15): List<Track> = runCatching {
+        get("/me/top/tracks?limit=$limit&time_range=short_term").jsonObject["items"]?.arr().orEmpty()
+            .mapNotNull { it.toTrack() }
+            .distinctBy { it.id }
+    }.getOrDefault(emptyList())
+
+    suspend fun topArtists(limit: Int = 16): List<ArtistProfile> = runCatching {
+        get("/me/top/artists?limit=$limit&time_range=medium_term").jsonObject["items"]?.arr().orEmpty()
+            .mapNotNull { it.toArtistProfile() }
+            .distinctBy { it.id }
+    }.getOrDefault(emptyList())
+
+    suspend fun savedAlbums(limit: Int = 16): List<Album> = runCatching {
+        get("/me/albums?limit=$limit").jsonObject["items"]?.arr().orEmpty()
+            .mapNotNull { (it as? JsonObject)?.get("album")?.toAlbum() }
+            .distinctBy { it.id }
+    }.getOrDefault(emptyList())
+
+    suspend fun newReleases(limit: Int = 16): List<Album> = runCatching {
+        get("/browse/new-releases?limit=$limit").jsonObject["albums"]?.jsonObject?.get("items")?.arr().orEmpty()
+            .mapNotNull { it.toAlbum() }
+            .distinctBy { it.id }
+    }.getOrDefault(emptyList())
 
     private fun parseReleaseDate(raw: String?): Long {
         if (raw.isNullOrBlank()) return 0L

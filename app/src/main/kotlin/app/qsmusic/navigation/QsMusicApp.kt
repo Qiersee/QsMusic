@@ -142,8 +142,12 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
 private object Routes {
     const val HOME = "home"
+    const val PLATFORMS = "platforms"
     const val LIBRARY = "library"
     const val SEARCH = "search"
+    const val PLATFORM_SEARCH_ARG = "source"
+    const val PLATFORM_SEARCH = "search/platform/{$PLATFORM_SEARCH_ARG}"
+    fun platformSearch(source: Source) = "search/platform/${source.name}"
     const val RECOGNIZE = "search/recognize"
     const val ME = "me"
     const val SETTINGS = "settings"
@@ -176,6 +180,8 @@ private object Routes {
     const val YOUTUBE_ACCOUNT = "youtube/account"
     const val BILIBILI_SETTINGS = "bilibili/settings"
     const val BILIBILI_LOGIN = "bilibili/login"
+    const val QISHUI_LOGIN = "qishui/login"
+    const val QISHUI_ACCOUNT = "qishui/account"
     const val PLATFORM_FEATURES_ARG = "source"
     const val PLATFORM_FEATURES = "settings/platform/{$PLATFORM_FEATURES_ARG}"
     fun platformFeatures(source: Source) = "settings/platform/${source.name}"
@@ -196,6 +202,7 @@ private object Routes {
 /** Bottom tabs, in order. Each is a top-level destination with its own saved back stack. */
 private enum class TopLevel(val route: String, private val titleKey: UiText, private val icon: Int) {
     Home(Routes.HOME, UiText.Home, R.drawable.ic_home),
+    Platforms(Routes.PLATFORMS, UiText.Platforms, R.drawable.ic_grid),
     Library(Routes.LIBRARY, UiText.Library, R.drawable.ic_library),
     Search(Routes.SEARCH, UiText.Search, R.drawable.ic_search),
     Me(Routes.ME, UiText.Me, R.drawable.ic_person);
@@ -371,6 +378,30 @@ fun QsMusicApp() {
                                 onOpenPlaylist = { nav.navigate(Routes.playlist(it.id)) },
                             )
                         }
+                        composable(Routes.PLATFORMS) {
+                            app.qsmusic.feature.platforms.PlatformsScreen(
+                                contentPadding = contentPadding,
+                                onOpenPlatformSearch = { src -> nav.navigate(Routes.platformSearch(src)) },
+                                onOpenPlaylist = { id -> nav.navigate(Routes.playlist(id)) },
+                                onOpenAlbum = { id -> nav.navigate(Routes.album(id)) },
+                                onOpenArtist = { id -> openArtistId(id) },
+                                onOpenBiliUp = { uid, name -> nav.navigate(Routes.biliUp(uid.toString(), name)) },
+                                onOpenSignIn = { src ->
+                                    when (src) {
+                                        Source.Netease -> nav.navigate(Routes.NETEASE_LOGIN)
+                                        Source.Spotify -> nav.navigate(Routes.SPOTIFY_LOGIN)
+                                        Source.Kugou -> nav.navigate(Routes.KUGOU_LOGIN)
+                                        Source.QQ -> nav.navigate(Routes.QQ_LOGIN)
+                                        Source.AppleMusic -> nav.navigate(Routes.APPLE_LOGIN)
+                                        Source.YouTube -> nav.navigate(Routes.YOUTUBE_LOGIN)
+                                        Source.Bilibili -> nav.navigate(Routes.BILIBILI_LOGIN)
+                                        Source.Qishui -> nav.navigate(Routes.QISHUI_LOGIN)
+                                        Source.Local -> nav.navigate(Routes.SETTINGS)
+                                    }
+                                },
+                                onOpenManagePlatforms = { nav.navigate(Routes.SETTINGS) },
+                            )
+                        }
                         composable(Routes.LIBRARY) {
                             LibraryScreen(
                                 contentPadding,
@@ -381,6 +412,21 @@ fun QsMusicApp() {
                             )
                         }
                         composable(Routes.SEARCH) { SearchScreen(contentPadding, onOpenAlbum = { nav.navigate(Routes.album(it)) }, onOpenArtist = { openArtistId(it.id) }, onOpenRecognize = { nav.navigate(Routes.RECOGNIZE) }) }
+                        composable(
+                            Routes.PLATFORM_SEARCH,
+                            arguments = listOf(navArgument(Routes.PLATFORM_SEARCH_ARG) { type = NavType.StringType }),
+                        ) { entry ->
+                            val raw = entry.arguments?.getString(Routes.PLATFORM_SEARCH_ARG)
+                            val src = raw?.let { runCatching { Source.valueOf(it) }.getOrNull() }
+                            SearchScreen(
+                                contentPadding = contentPadding,
+                                onOpenAlbum = { nav.navigate(Routes.album(it)) },
+                                onOpenArtist = { openArtistId(it.id) },
+                                onOpenRecognize = { nav.navigate(Routes.RECOGNIZE) },
+                                lockedSource = src,
+                                onBack = back,
+                            )
+                        }
                         composable(Routes.RECOGNIZE) { app.qsmusic.feature.search.RecognizeScreen(contentPadding, onBack = back) }
                         composable(Routes.ME) {
                             MeScreen(
@@ -487,6 +533,8 @@ fun QsMusicApp() {
                                 onOpenYouTube = { nav.navigate(Routes.YOUTUBE_ACCOUNT) },
                                 onYouTubeLogin = { nav.navigate(Routes.YOUTUBE_LOGIN) },
                                 onOpenBilibili = { nav.navigate(Routes.BILIBILI_SETTINGS) },
+                                onQishuiLogin = { nav.navigate(Routes.QISHUI_LOGIN) },
+                                onOpenQishui = { nav.navigate(Routes.QISHUI_ACCOUNT) },
                                 onOpenAbout = { nav.navigate(Routes.ABOUT) },
                             )
                         }
@@ -554,6 +602,21 @@ fun QsMusicApp() {
                                 contentPadding,
                                 onBack = back,
                                 onLoggedIn = back,
+                            )
+                        }
+                        composable(Routes.QISHUI_LOGIN) {
+                            app.qsmusic.feature.settings.QishuiLoginScreen(
+                                contentPadding,
+                                onBack = back,
+                                onLoggedIn = back,
+                                onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.Qishui)) },
+                            )
+                        }
+                        composable(Routes.QISHUI_ACCOUNT) {
+                            app.qsmusic.feature.settings.QishuiAccountScreen(
+                                contentPadding,
+                                onBack = back,
+                                onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.Qishui)) },
                             )
                         }
                         composable(Routes.QQ_LOGIN) {
@@ -798,13 +861,15 @@ private fun GlasmioChrome(
     modifier: Modifier = Modifier,
 ) {
     val home = ImageVector.vectorResource(R.drawable.ic_home)
+    val platforms = ImageVector.vectorResource(R.drawable.ic_grid)
     val library = ImageVector.vectorResource(R.drawable.ic_library)
     val search = ImageVector.vectorResource(R.drawable.ic_search)
     val me = ImageVector.vectorResource(R.drawable.ic_person)
-    val resolver = remember(home, library, search, me) {
+    val resolver = remember(home, platforms, library, search, me) {
         GlasmioIconResolver { name ->
             when (name) {
                 SfSymbol.HouseFilled.systemName -> home
+                SfSymbol.Layers.systemName -> platforms
                 SfSymbol.SquareStackFilled.systemName -> library
                 SfSymbol.Search.systemName -> search
                 SfSymbol.PersonFilled.systemName -> me
@@ -814,6 +879,7 @@ private fun GlasmioChrome(
     }
     val items = listOf(
         GlasmioTabItem(TopLevel.Home, TopLevel.Home.tab.label, SfSymbol.HouseFilled),
+        GlasmioTabItem(TopLevel.Platforms, TopLevel.Platforms.tab.label, SfSymbol.Layers),
         GlasmioTabItem(TopLevel.Library, TopLevel.Library.tab.label, SfSymbol.SquareStackFilled),
         GlasmioTabItem(TopLevel.Search, TopLevel.Search.tab.label, SfSymbol.Search),
         GlasmioTabItem(TopLevel.Me, TopLevel.Me.tab.label, SfSymbol.PersonFilled),

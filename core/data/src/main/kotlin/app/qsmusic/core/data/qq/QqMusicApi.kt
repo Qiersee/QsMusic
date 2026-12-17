@@ -5,6 +5,7 @@ import app.qsmusic.core.model.UiText
 import android.content.Context
 import android.util.Base64
 import app.qsmusic.core.data.artist.withCatalog
+import app.qsmusic.core.model.Album
 import app.qsmusic.core.model.Artist
 import app.qsmusic.core.model.AudioQuality
 import app.qsmusic.core.model.Source
@@ -300,6 +301,53 @@ class QqMusicApi @Inject constructor(@ApplicationContext context: Context) {
         val songs = postMusicu(payload).obj("detail")?.obj("data")?.get("songInfoList")?.arr()
             ?: throw IOException("QQ Music: " + UiText.NoSongs())
         return songs.mapNotNull { it.toTrack() }
+    }
+
+    /** New song releases via QQ musicu (public). */
+    suspend fun newSongs(limit: Int = 15): List<Track> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = buildJsonObject {
+                putJsonObject("comm") { put("ct", 24); put("cv", 0) }
+                putJsonObject("req") {
+                    put("module", "newsong.NewSongServer")
+                    put("method", "get_new_song_info")
+                    putJsonObject("param") { put("type", 5) }
+                }
+            }
+            val list = postMusicu(payload).obj("req")?.obj("data")?.get("songlist")?.arr().orEmpty()
+            list.take(limit).mapNotNull { it.toTrack() }
+        }.getOrDefault(emptyList())
+    }
+
+    /** New album releases via QQ musicu (public). */
+    suspend fun newAlbums(limit: Int = 16): List<Album> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = buildJsonObject {
+                putJsonObject("comm") { put("ct", 24); put("cv", 0) }
+                putJsonObject("req") {
+                    put("module", "newalbum.NewAlbumServer")
+                    put("method", "get_new_album_info")
+                    putJsonObject("param") { put("area", 1); put("sin", 0); put("num", limit) }
+                }
+            }
+            val list = postMusicu(payload).obj("req")?.obj("data")?.get("albums")?.arr().orEmpty()
+            list.mapNotNull { el ->
+                val o = el as? JsonObject ?: return@mapNotNull null
+                val mid = o.str("mid")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val name = o.str("name") ?: return@mapNotNull null
+                val singers = o["singers"]?.arr().orEmpty().mapNotNull { s ->
+                    val so = s as? JsonObject ?: return@mapNotNull null
+                    Artist(so.str("mid").orEmpty(), so.str("name") ?: return@mapNotNull null)
+                }
+                Album(
+                    source = Source.QQ,
+                    id = "qq:$mid",
+                    name = name,
+                    coverUrl = "https://y.gtimg.cn/music/photo_new/T002R500x500M000$mid.jpg",
+                    artists = singers.ifEmpty { listOf(Artist("", UiText.UnknownArtist())) },
+                )
+            }
+        }.getOrDefault(emptyList())
     }
 
     private fun postMusicu(payload: JsonObject): JsonObject {

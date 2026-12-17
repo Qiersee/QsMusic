@@ -22,6 +22,7 @@ class StreamResolver(
     private val kugou: app.qsmusic.core.data.kugou.KugouApi,
     private val qq: app.qsmusic.core.data.qq.QqMusicApi,
     private val bilibili: app.qsmusic.core.data.bilibili.BilibiliApi,
+    private val qishui: app.qsmusic.core.data.qishui.QishuiApi,
     private val settings: app.qsmusic.core.data.settings.SettingsRepository,
 ) : ResolvingDataSource.Resolver {
 
@@ -50,6 +51,9 @@ class StreamResolver(
                 Source.Bilibili.name.lowercase() -> runBlocking {
                     bilibili.songUrl(id, quality)
                 } ?: throw IOException("Bilibili: " + UiText.NoStreamAvailableCheckYourSignIn())
+                Source.Qishui.name.lowercase() -> runBlocking {
+                    qishui.songUrl(id, quality)
+                } ?: throw IOException("Qishui: " + UiText.NoStreamAvailableCheckYourSignIn())
                 else -> throw IOException(UiText.PlaybackUnavailableFromThisSource())
             }
         } catch (e: Throwable) {

@@ -141,13 +141,23 @@ object AppLogger {
         return a + b
     }
 
+    private val entryStartRegex = Regex("""^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} """)
+
     @Synchronized
     fun readTail(maxLines: Int = 300): String {
         val file = currentFile() ?: return ""
         if (!file.exists()) return ""
         return runCatching {
-            val lines = file.readLines(Charsets.UTF_8)
-            lines.takeLast(maxLines).joinToString("\n")
+            val tail = file.readLines(Charsets.UTF_8).takeLast(maxLines)
+            val entries = ArrayList<StringBuilder>()
+            for (line in tail) {
+                if (entries.isEmpty() || entryStartRegex.containsMatchIn(line)) {
+                    entries += StringBuilder(line)
+                } else {
+                    entries.last().append('\n').append(line)
+                }
+            }
+            entries.asReversed().joinToString("\n")
         }.getOrDefault("")
     }
 

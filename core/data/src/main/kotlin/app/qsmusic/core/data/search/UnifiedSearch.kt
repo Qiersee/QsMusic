@@ -33,13 +33,15 @@ class UnifiedSearch @Inject constructor(
     private val apple: app.qsmusic.core.data.applemusic.AppleMusicApi,
     private val youtube: app.qsmusic.core.data.youtube.YouTubeMusicApi,
     private val bilibili: app.qsmusic.core.data.bilibili.BilibiliApi,
+    private val qishui: app.qsmusic.core.data.qishui.QishuiApi,
     private val bilibiliEnricher: app.qsmusic.core.data.bilibili.BilibiliMetadataEnricher,
     private val settings: SettingsRepository,
 ) {
-    suspend fun search(query: String): UnifiedResult = coroutineScope {
+    suspend fun search(query: String, onlySource: Source? = null): UnifiedResult = coroutineScope {
         val cfg = settings.currentSettings()
+        fun allowed(s: Source) = if (onlySource != null) s == onlySource else cfg.isFeatureEnabled(s, PlatformFeature.Search)
         // Direct Bilibili BV/AV/b23.tv link resolution (expands multi-P parts cleanly)
-        if (cfg.isFeatureEnabled(Source.Bilibili, PlatformFeature.Search)) {
+        if (allowed(Source.Bilibili)) {
             val directBili = runCatching { bilibili.resolveDirectInput(query) }.getOrNull()
             if (!directBili.isNullOrEmpty()) {
                 return@coroutineScope UnifiedResult(
@@ -48,13 +50,14 @@ class UnifiedSearch @Inject constructor(
                 )
             }
         }
-        val nJob = if (cfg.isFeatureEnabled(Source.Netease, PlatformFeature.Search)) async { runCatching { netease.searchSongs(query) } } else null
-        val sJob = if (cfg.isFeatureEnabled(Source.Spotify, PlatformFeature.Search)) async { runCatching { spotify.searchTracks(query) } } else null
-        val kJob = if (cfg.isFeatureEnabled(Source.Kugou, PlatformFeature.Search)) async { runCatching { kugou.searchSongs(query) } } else null
-        val qJob = if (cfg.isFeatureEnabled(Source.QQ, PlatformFeature.Search)) async { runCatching { qq.searchSongs(query) } } else null
-        val aJob = if (cfg.isFeatureEnabled(Source.AppleMusic, PlatformFeature.Search)) async { timed { apple.searchSongs(query) } } else null
-        val yJob = if (cfg.isFeatureEnabled(Source.YouTube, PlatformFeature.Search)) async { timed { youtube.searchSongs(query) } } else null
-        val bJob = if (cfg.isFeatureEnabled(Source.Bilibili, PlatformFeature.Search)) async { timed { bilibili.searchSongs(query) } } else null
+        val nJob = if (allowed(Source.Netease)) async { runCatching { netease.searchSongs(query) } } else null
+        val sJob = if (allowed(Source.Spotify)) async { runCatching { spotify.searchTracks(query) } } else null
+        val kJob = if (allowed(Source.Kugou)) async { runCatching { kugou.searchSongs(query) } } else null
+        val qJob = if (allowed(Source.QQ)) async { runCatching { qq.searchSongs(query) } } else null
+        val aJob = if (allowed(Source.AppleMusic)) async { timed { apple.searchSongs(query) } } else null
+        val yJob = if (allowed(Source.YouTube)) async { timed { youtube.searchSongs(query) } } else null
+        val bJob = if (allowed(Source.Bilibili)) async { timed { bilibili.searchSongs(query) } } else null
+        val qsJob = if (allowed(Source.Qishui)) async { timed { qishui.searchSongs(query) } } else null
         val n = nJob?.await() ?: Result.success(emptyList())
         val s = sJob?.await() ?: Result.success(emptyList())
         val k = kJob?.await() ?: Result.success(emptyList())
@@ -62,6 +65,7 @@ class UnifiedSearch @Inject constructor(
         val a = aJob?.await() ?: Result.success(emptyList())
         val y = yJob?.await() ?: Result.success(emptyList())
         val rawB = bJob?.await() ?: Result.success(emptyList())
+        val qs = qsJob?.await() ?: Result.success(emptyList())
         val peers = n.getOrDefault(emptyList()) + q.getOrDefault(emptyList()) + k.getOrDefault(emptyList()) +
             s.getOrDefault(emptyList()) + a.getOrDefault(emptyList()) + y.getOrDefault(emptyList())
         val b = rawB.map { list -> list.map { t -> bilibiliEnricher.matchFromPeers(t, peers, query) } }
@@ -77,6 +81,7 @@ class UnifiedSearch @Inject constructor(
             a.exceptionOrNull()?.let { put(Source.AppleMusic, it.message ?: UiText.SearchFailed()) }
             y.exceptionOrNull()?.let { put(Source.YouTube, it.message ?: UiText.SearchFailed()) }
             b.exceptionOrNull()?.let { put(Source.Bilibili, it.message ?: UiText.SearchFailed()) }
+            qs.exceptionOrNull()?.let { put(Source.Qishui, it.message ?: UiText.SearchFailed()) }
         }
         val merged = merge(
             cfg.searchPriority.map { src ->
@@ -88,6 +93,7 @@ class UnifiedSearch @Inject constructor(
                     Source.AppleMusic -> a
                     Source.YouTube -> y
                     Source.Bilibili -> b
+                    Source.Qishui -> qs
                     Source.Local -> Result.success(emptyList())
                 }.getOrDefault(emptyList())
             },

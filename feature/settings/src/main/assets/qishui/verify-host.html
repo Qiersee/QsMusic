@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>安全验证</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: #ffffff;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  #qs-loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100vh;
+    color: #666;
+    font-size: 15px;
+    padding: 0 24px;
+    text-align: center;
+  }
+</style>
+<script src="/security/react.js"></script>
+<script src="/security/react-dom.js"></script>
+<script>
+window.ucSecondVerifyReact = window.React;
+window.ucSecondVerifyReactDom = window.ReactDOM;
+window.onerror = function (msg, src, line, col) {
+  if (window.QsyyVerify && window.QsyyVerify.onError) {
+    window.QsyyVerify.onError(String(msg) + ' @' + line + ':' + col);
+  }
+};
+</script>
+<script src="/security/sdk-glue.js"></script>
+<script>
+window._SdkGlueInit({
+  self: { aid: 386088, pageId: 24554 },
+  bdms: { aid: 386088, paths: ['/passport'] },
+});
+
+function loadScript(src) {
+  return new Promise(function (resolve, reject) {
+    var s = document.createElement('script');
+    s.src = src;
+    s.async = true;
+    s.onload = function () { resolve(); };
+    s.onerror = function () { reject(new Error('验证组件加载失败')); };
+    document.head.appendChild(s);
+  });
+}
+
+function waitForBdms(timeout) {
+  var start = Date.now();
+  return new Promise(function (resolve) {
+    var tick = function () {
+      if (window.bdms || Date.now() - start > (timeout || 6000)) return resolve();
+      setTimeout(tick, 60);
+    };
+    tick();
+  });
+}
+
+window.qsyyStartVerify = async function (jsUrl, rawDataJson) {
+  try {
+    var data = typeof rawDataJson === 'string' ? JSON.parse(rawDataJson) : (rawDataJson || {});
+    await waitForBdms(6000);
+    await loadScript(jsUrl);
+    if (typeof window.ucWebSecondVerify !== 'function') {
+      throw new Error('验证组件未就绪 (type=' + typeof window.ucWebSecondVerify + ')');
+    }
+    var loader = document.getElementById('qs-loading');
+    if (loader) loader.style.display = 'none';
+    var opts = Object.assign({}, data, {
+      aid: 386088,
+      host: 'https://api.qishui.com',
+      newSecondVerifyRequestHost: 'https://api.qishui.com',
+      verifyFinishCallback: function (res) {
+        if (window.QsyyVerify && window.QsyyVerify.onFinish) {
+          window.QsyyVerify.onFinish(JSON.stringify(res || {}));
+        }
+      },
+    });
+    window.ucWebSecondVerify(opts);
+  } catch (e) {
+    var loader = document.getElementById('qs-loading');
+    if (loader) loader.textContent = String(e && e.message ? e.message : e);
+    if (window.QsyyVerify && window.QsyyVerify.onError) {
+      window.QsyyVerify.onError(String(e && e.message ? e.message : e));
+    }
+  }
+};
+</script>
+</head>
+<body>
+  <div id="qs-loading">正在加载安全验证…</div>
+</body>
+</html>

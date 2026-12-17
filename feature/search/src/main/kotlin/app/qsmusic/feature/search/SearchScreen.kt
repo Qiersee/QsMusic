@@ -109,6 +109,7 @@ enum class SearchFilter(private val titleKey: UiText, val source: Source?) {
     AppleMusic(UiText.AppleMusic, Source.AppleMusic),
     YouTube(UiText.YoutubeMusic, Source.YouTube),
     Bilibili(UiText.Bilibili, Source.Bilibili),
+    Qishui(UiText.Qishui, Source.Qishui),
     Local(UiText.LocalMusic, Source.Local);
 
     val label: String get() = titleKey()
@@ -176,6 +177,14 @@ class SearchViewModel @Inject constructor(
     private var job: Job? = null
     private var moreBiliJob: Job? = null
     private var biliPage: Int = 1
+    private var lockedSource: Source? = null
+
+    fun setLockedSource(source: Source?) {
+        if (lockedSource == source) return
+        lockedSource = source
+        val f = SearchFilter.entries.firstOrNull { it.source == source } ?: SearchFilter.All
+        _state.update { it.copy(filter = f) }
+    }
 
     fun onQueryChange(q: String) {
         if (q.isEmpty()) job?.cancel()
@@ -204,15 +213,17 @@ class SearchViewModel @Inject constructor(
         _state.update { it.copy(loading = true, history = updatedHistory, loadingMoreBili = false, hasMoreBili = false) }
         job = viewModelScope.launch {
             val cfg = settings.currentSettings()
-            val sources = cfg.searchPriority.filter { cfg.isFeatureEnabled(it, PlatformFeature.Search) }
+            val scoped = lockedSource
+            val sources = if (scoped != null) listOf(scoped) else cfg.searchPriority.filter { cfg.isFeatureEnabled(it, PlatformFeature.Search) }
             val catalog = async { artistRepository.catalog(q, sources) }
-            val result = search.search(q)
+            val result = search.search(q, onlySource = scoped)
             val rows = artistRepository.relatedResults(result.hits.flatMap { it.all })
             val (people, discs) = catalog.await()
-            val matching = (people + rows.first).filter { it.matches(q) }.sortedBy { sources.indexOf(it.source) }
+            val matching = (people + rows.first).filter { it.matches(q) && (scoped == null || it.source == scoped) }.sortedBy { sources.indexOf(it.source) }
             val albums = (discs + rows.second.filter { it.name.contains(q, true) || it.artists.any { a -> a.name.contains(q, true) } })
+                .filter { scoped == null || it.source == scoped }
                 .distinctBy { it.id }.sortedWith(compareBy({ !it.name.equals(q, true) }, { sources.indexOf(it.source) }))
-            val biliEnabled = cfg.isFeatureEnabled(Source.Bilibili, PlatformFeature.Search)
+            val biliEnabled = if (scoped != null) scoped == Source.Bilibili else cfg.isFeatureEnabled(Source.Bilibili, PlatformFeature.Search)
             val biliCount = result.hits.flatMap { it.all }.count { it.source == Source.Bilibili }
             _state.update {
                 it.copy(
@@ -332,16 +343,27 @@ private fun ArtistProfile.matches(query: String): Boolean {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SearchScreen(contentPadding: PaddingValues, onOpenArtist: (ArtistProfile) -> Unit = {}, onOpenAlbum: (String) -> Unit = {}, onOpenRecognize: () -> Unit = {}, vm: SearchViewModel = hiltViewModel()) {
+fun SearchScreen(
+    contentPadding: PaddingValues,
+    onOpenArtist: (ArtistProfile) -> Unit = {},
+    onOpenAlbum: (String) -> Unit = {},
+    onOpenRecognize: () -> Unit = {},
+    lockedSource: Source? = null,
+    onBack: (() -> Unit)? = null,
+    vm: SearchViewModel = hiltViewModel(),
+) {
+    LaunchedEffect(lockedSource) { vm.setLockedSource(lockedSource) }
     val state by vm.state.collectAsStateWithLifecycle()
     val enabledSources by vm.enabledSearchSources.collectAsStateWithLifecycle()
     val currentKey by vm.currentKey.collectAsStateWithLifecycle()
     val focus = LocalFocusManager.current
     val listState = rememberLazyListState()
     OnScrollToTop { listState.animateScrollToItem(0) }
-    LaunchedEffect(enabledSources) {
-        val activeSource = state.filter.source
-        if (activeSource != null && activeSource !in enabledSources) vm.onFilterChange(SearchFilter.All)
+    LaunchedEffect(enabledSources, lockedSource) {
+        if (lockedSource == null) {
+            val activeSource = state.filter.source
+            if (activeSource != null && activeSource !in enabledSources) vm.onFilterChange(SearchFilter.All)
+        }
     }
 
     LaunchedEffect(state.kind, state.filter) { listState.scrollToItem(0) }
@@ -368,7 +390,13 @@ fun SearchScreen(contentPadding: PaddingValues, onOpenArtist: (ArtistProfile) ->
             modifier = Modifier.fillMaxSize().qsBackdropSource(pageBackdrop).background(Qs.colors.background),
             contentPadding = contentPadding,
         ) {
-            item { LargeTitle(UiText.Search(), Modifier.padding(end = 52.dp), thin = true) }
+            if (onBack != null) {
+                item { Spacer(Modifier.height(52.dp)) }
+            }
+            item {
+                val titleText = lockedSource?.let { UiText.SearchInPlatform(it.label) } ?: UiText.Search()
+                LargeTitle(titleText, Modifier.padding(end = if (lockedSource == null) 52.dp else 16.dp), thin = true)
+            }
             item {
                 Row(
                     Modifier
@@ -384,7 +412,11 @@ fun SearchScreen(contentPadding: PaddingValues, onOpenArtist: (ArtistProfile) ->
                     Spacer(Modifier.width(6.dp))
                     Box(Modifier.weight(1f)) {
                         if (state.query.isEmpty()) {
-                            Text(UiText.SongsArtistsAlbums(), color = Qs.colors.secondaryLabel, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                lockedSource?.let { UiText.SearchInPlatform(it.label) } ?: UiText.SongsArtistsAlbums(),
+                                color = Qs.colors.secondaryLabel,
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
                         }
                         BasicTextField(
                             value = state.query,
@@ -561,25 +593,44 @@ fun SearchScreen(contentPadding: PaddingValues, onOpenArtist: (ArtistProfile) ->
                 onSearch = { focus.clearFocus(); vm.search(); floatingExpanded = false },
             )
         }
+        if (onBack != null) {
+            app.qsmusic.core.designsystem.component.GlassIconButton(
+                backdrop = pageBackdrop,
+                icon = R.drawable.ic_back,
+                contentDescription = UiText.Back(),
+                onClick = onBack,
+                modifier = Modifier.align(Alignment.TopStart).padding(top = contentPadding.calculateTopPadding() + 12.dp, start = 16.dp),
+            )
+        }
         app.qsmusic.core.designsystem.component.GlassActionCapsule(
             backdrop = pageBackdrop,
-            actions = listOf(
-                app.qsmusic.core.designsystem.component.GlassAction(R.drawable.ic_recognize, UiText.IdentifyMusic(), onClick = onOpenRecognize),
-                app.qsmusic.core.designsystem.component.GlassAction(
-                    R.drawable.ic_more,
-                    UiText.FilterResults(),
-                    menu = {
-                        listOf(
-                            MorphMenuItem(UiText.Type() + " · " + state.kind.label, children = ResultKind.entries.map { k ->
-                                MorphMenuItem(k.label, checked = k == state.kind) { vm.onKind(k) }
-                            }) {},
-                            MorphMenuItem(UiText.Source() + " · " + state.filter.label, children = SearchFilter.entries
-                                .filter { it.source == null || it.source in enabledSources }
-                                .map { f -> MorphMenuItem(f.label, checked = f == state.filter) { vm.onFilterChange(f) } }) {},
-                        )
-                    },
-                ),
-            ),
+            actions = buildList {
+                if (lockedSource == null) {
+                    add(app.qsmusic.core.designsystem.component.GlassAction(R.drawable.ic_recognize, UiText.IdentifyMusic(), onClick = onOpenRecognize))
+                }
+                add(
+                    app.qsmusic.core.designsystem.component.GlassAction(
+                        R.drawable.ic_more,
+                        UiText.FilterResults(),
+                        menu = {
+                            buildList {
+                                add(
+                                    MorphMenuItem(UiText.Type() + " · " + state.kind.label, children = ResultKind.entries.map { k ->
+                                        MorphMenuItem(k.label, checked = k == state.kind) { vm.onKind(k) }
+                                    }) {},
+                                )
+                                if (lockedSource == null) {
+                                    add(
+                                        MorphMenuItem(UiText.Source() + " · " + state.filter.label, children = SearchFilter.entries
+                                            .filter { it.source == null || it.source in enabledSources }
+                                            .map { f -> MorphMenuItem(f.label, checked = f == state.filter) { vm.onFilterChange(f) } }) {},
+                                    )
+                                }
+                            }
+                        },
+                    ),
+                )
+            },
             modifier = Modifier.align(Alignment.TopEnd).padding(top = contentPadding.calculateTopPadding() + 12.dp, end = 16.dp),
         )
     }

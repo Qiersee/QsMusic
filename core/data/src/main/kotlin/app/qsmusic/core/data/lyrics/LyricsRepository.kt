@@ -42,6 +42,7 @@ class LyricsRepository @Inject constructor(
     private val netease: NeteaseApi,
     private val kugou: KugouApi,
     private val qq: QqMusicApi,
+    private val qishui: app.qsmusic.core.data.qishui.QishuiApi,
     private val settings: SettingsRepository,
 ) {
     enum class LyricProvider(val source: Source?, val label: String) {
@@ -240,6 +241,7 @@ class LyricsRepository @Inject constructor(
         Source.Netease -> netease.lyrics(track.id).let { LyricsParser.fromNetease(it.lrc, it.yrc, it.translation) }
         Source.Kugou -> kugou.lyrics(track.id, track.title, track.durationMs)?.let { LyricsParser.fromNetease(it, null, null) } ?: Lyrics.Empty
         Source.QQ -> qq.lyrics(track.id).let { (lrc, trans) -> if (lrc != null) LyricsParser.fromNetease(lrc, null, trans) else Lyrics.Empty }
+        Source.Qishui -> qishui.lyrics(track.id).let { (lrc, trans) -> if (lrc != null) LyricsParser.fromNetease(lrc, null, trans) else Lyrics.Empty }
         Source.Spotify, Source.AppleMusic, Source.YouTube, Source.Bilibili, Source.Local -> Lyrics.Empty
     }
 

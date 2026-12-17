@@ -677,6 +677,111 @@ class BilibiliApi @Inject constructor(
         }.getOrDefault("")
     }
 
+    data class BiliUpCard(
+        val uid: Long,
+        val name: String,
+        val avatarUrl: String? = null,
+    )
+
+    /** Bilibili Music Zone official ranking (rid = 3, public). */
+    suspend fun musicRanking(limit: Int = 16): List<Track> = withContext(Dispatchers.IO) {
+        runCatching {
+            val o = runCatching {
+                signedJson("https://api.bilibili.com/x/web-interface/ranking/v2", mapOf("rid" to "3", "type" to "all"))
+            }.getOrElse {
+                getJson("https://api.bilibili.com/x/web-interface/ranking/v2?rid=3&type=all", auth = false)
+            }
+            val list = (o["data"] as? JsonObject)?.get("list") as? JsonArray ?: return@withContext emptyList()
+            list.take(limit).mapNotNull { (it as? JsonObject)?.toArchiveTrack() }
+        }.getOrDefault(emptyList())
+    }
+
+    /** Bilibili Music sub-region feed (rid=28 Original, rid=31 Cover, rid=59 Instrumental; public). */
+    suspend fun musicRegionFeed(rid: Int, limit: Int = 16): List<Track> = withContext(Dispatchers.IO) {
+        runCatching {
+            val o = getJson("https://api.bilibili.com/x/web-interface/dynamic/region?rid=$rid&ps=$limit", auth = false)
+            val list = (o["data"] as? JsonObject)?.get("archives") as? JsonArray ?: return@withContext emptyList()
+            list.take(limit).mapNotNull { (it as? JsonObject)?.toArchiveTrack() }
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun toViewTracks(limit: Int = 16): List<Track> = withContext(Dispatchers.IO) {
+        if (!loggedIn) return@withContext emptyList()
+        runCatching { favTracks(TOVIEW_PLAYLIST_ID).take(limit) }.getOrDefault(emptyList())
+    }
+
+    /** Logged-in user's recent archive watch/listen history. */
+    suspend fun recentHistory(limit: Int = 16): List<Track> = withContext(Dispatchers.IO) {
+        if (!loggedIn) return@withContext emptyList()
+        runCatching {
+            val o = getJson("https://api.bilibili.com/x/web-interface/history/cursor?type=archive&ps=$limit")
+            val list = (o["data"] as? JsonObject)?.get("list") as? JsonArray ?: return@withContext emptyList()
+            list.take(limit).mapNotNull { el ->
+                val item = el as? JsonObject ?: return@mapNotNull null
+                val hist = item["history"] as? JsonObject ?: return@mapNotNull null
+                val bvid = hist.str("bvid")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val title = item.str("title")?.trim()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val upName = item.str("author_name")?.takeIf { it.isNotBlank() } ?: "Bilibili"
+                val upUid = item["author_mid"]?.jsonPrimitiveOrNull()?.longOrNull ?: 0L
+                val upArtist = Artist(if (upUid > 0) "$UP_PREFIX$upUid" else "", upName)
+                val cover = item.str("cover")?.takeIf { it.isNotBlank() }?.https()
+                val durMs = (item["duration"]?.jsonPrimitiveOrNull()?.longOrNull ?: 0L) * 1000L
+                Track(
+                    source = Source.Bilibili,
+                    id = bvid,
+                    title = title,
+                    artists = listOf(upArtist),
+                    album = "bilibili",
+                    coverUrl = cover,
+                    durationMs = durMs,
+                    uploader = upArtist,
+                    rawTitle = title,
+                    rawCoverUrl = cover,
+                )
+            }.distinctBy { it.id }
+        }.getOrDefault(emptyList())
+    }
+
+    /** Logged-in user's followed UP creators (with avatars). */
+    suspend fun followedUps(limit: Int = 20): List<BiliUpCard> = withContext(Dispatchers.IO) {
+        val mid = _profile.value?.uid ?: return@withContext emptyList()
+        if (!loggedIn || mid <= 0L) return@withContext emptyList()
+        runCatching {
+            val o = getJson("https://api.bilibili.com/x/relation/followings?vmid=$mid&ps=$limit&pn=1")
+            val list = (o["data"] as? JsonObject)?.get("list") as? JsonArray ?: return@withContext emptyList()
+            list.mapNotNull { el ->
+                val u = el as? JsonObject ?: return@mapNotNull null
+                val uid = u["mid"]?.jsonPrimitiveOrNull()?.longOrNull ?: return@mapNotNull null
+                val name = u.str("uname")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val face = u.str("face")?.takeIf { it.isNotBlank() }?.https()
+                BiliUpCard(uid = uid, name = name, avatarUrl = face)
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun JsonObject.toArchiveTrack(): Track? {
+        val bvid = str("bvid")?.takeIf { it.isNotBlank() } ?: return null
+        val title = str("title")?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val owner = this["owner"] as? JsonObject
+        val upName = owner?.str("name")?.takeIf { it.isNotBlank() } ?: "Bilibili"
+        val upUid = owner?.get("mid")?.jsonPrimitiveOrNull()?.longOrNull ?: 0L
+        val upArtist = Artist(if (upUid > 0) "$UP_PREFIX$upUid" else "", upName)
+        val cover = str("pic")?.takeIf { it.isNotBlank() }?.https()
+        val durMs = (this["duration"]?.jsonPrimitiveOrNull()?.longOrNull ?: 0L) * 1000L
+        return Track(
+            source = Source.Bilibili,
+            id = bvid,
+            title = title,
+            artists = listOf(upArtist),
+            album = "bilibili",
+            coverUrl = cover,
+            durationMs = durMs,
+            uploader = upArtist,
+            rawTitle = title,
+            rawCoverUrl = cover,
+        )
+    }
+
     // -------------------- Search & Stream --------------------
 
     suspend fun searchSongs(query: String, limit: Int = 25, page: Int = 1): List<Track> = withContext(Dispatchers.IO) {

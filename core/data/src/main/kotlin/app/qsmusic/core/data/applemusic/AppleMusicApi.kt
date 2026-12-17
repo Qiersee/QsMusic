@@ -322,6 +322,40 @@ class AppleMusicApi @Inject constructor(@ApplicationContext context: Context) {
         throw IOException("Apple Music: " + UiText.MissingAccessToken())
     }
 
+    /** Top chart songs (Apple Music Catalog if available, else public Apple RSS). */
+    suspend fun topChartSongs(limit: Int = 15): List<Track> = withContext(Dispatchers.IO) {
+        withLookup({
+            val charts = catalog("charts?types=songs&limit=$limit")["results"]?.jsonObject?.get("songs")?.let { it as? JsonArray }
+            charts?.firstOrNull()?.jsonObject?.rows().orEmpty().mapNotNull { song(it) }.ifEmpty { publicChart().take(limit) }
+        }) { publicChart().take(limit) }
+    }
+
+    /** Top chart & new release albums (Apple Music Catalog if available, else public Apple RSS). */
+    suspend fun topChartAlbums(limit: Int = 16): List<Album> = withContext(Dispatchers.IO) {
+        withLookup({
+            val charts = catalog("charts?types=albums&limit=$limit")["results"]?.jsonObject?.get("albums")?.let { it as? JsonArray }
+            charts?.firstOrNull()?.jsonObject?.rows().orEmpty().mapNotNull(::record).ifEmpty { publicAlbums(limit) }
+        }) { publicAlbums(limit) }
+    }
+
+    private fun publicAlbums(limit: Int): List<Album> {
+        val feed = json.parseToJsonElement(fetch("https://rss.marketingtools.apple.com/api/v2/$storefront/music/most-played/$limit/albums.json"))
+            .jsonObject["feed"] as? JsonObject ?: return emptyList()
+        val rows = (feed["results"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+        return rows.mapNotNull { r ->
+            val id = r.text("id") ?: return@mapNotNull null
+            val name = r.text("name") ?: return@mapNotNull null
+            val artist = r.text("artistName").orEmpty()
+            Album(
+                source = Source.AppleMusic,
+                id = "am:$id",
+                name = name,
+                coverUrl = r.text("artworkUrl100")?.replace("100x100bb", "600x600bb"),
+                artists = listOf(Artist(r.text("artistId")?.let { "am:$it" }.orEmpty(), artist.ifBlank { UiText.UnknownArtist() })),
+            )
+        }
+    }
+
     private fun publicChart(): List<Track> {
         val feed = json.parseToJsonElement(fetch("https://rss.marketingtools.apple.com/api/v2/$storefront/music/most-played/100/songs.json"))
             .jsonObject["feed"] as? JsonObject ?: throw IOException("Apple Music: " + UiText.InvalidResponse())

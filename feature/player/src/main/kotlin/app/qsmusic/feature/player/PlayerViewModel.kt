@@ -243,7 +243,7 @@ class PlayerViewModel @Inject constructor(
         Source.Spotify -> spotifyAuth.loggedIn.value
         Source.AppleMusic -> appleMusic.loggedIn.value
         Source.YouTube -> youtubeMusic.loggedIn.value
-        Source.Kugou, Source.QQ, Source.Bilibili, Source.Local -> true
+        Source.Kugou, Source.QQ, Source.Bilibili, Source.Qishui, Source.Local -> true
     }
 
     fun switchSource(track: Track, target: Source = otherSourceOf(track.source)) {
@@ -308,7 +308,7 @@ class PlayerViewModel @Inject constructor(
             Source.Spotify -> if (!spotifyAuth.loggedIn.value) { _message.value = UiText.SignInTo("Spotify"); return }
             Source.AppleMusic -> if (!appleMusic.loggedIn.value) { _message.value = UiText.SignInTo("Apple Music"); return }
             Source.YouTube -> if (!youtubeMusic.loggedIn.value) { _message.value = UiText.SignInTo("YouTube Music"); return }
-            Source.Kugou, Source.QQ, Source.Bilibili, Source.Local -> { _message.value = UiText.HoldTheStarToLikeOnOther(); return }
+            Source.Kugou, Source.QQ, Source.Bilibili, Source.Qishui, Source.Local -> { _message.value = UiText.HoldTheStarToLikeOnOther(); return }
         }
         likes.toggle(track)
     }
@@ -403,6 +403,7 @@ class PlayerViewModel @Inject constructor(
         Source.AppleMusic -> "${track.title} - ${track.artistText} https://music.apple.com/song/${track.id}"
         Source.YouTube -> "${track.title} - ${track.artistText} https://music.youtube.com/watch?v=${track.id}"
         Source.Bilibili -> "${track.title} - ${track.artistText} https://www.bilibili.com/video/${track.id.substringBefore('#')}"
+        Source.Qishui -> "${track.title} - ${track.artistText} https://music.douyin.com/qishui/share/track?track_id=${track.id}"
         Source.Local -> "${track.title} - ${track.artistText}"
     }
 }

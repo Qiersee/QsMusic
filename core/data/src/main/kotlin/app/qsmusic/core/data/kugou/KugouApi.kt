@@ -339,6 +339,28 @@ class KugouApi @Inject constructor(@ApplicationContext context: Context) {
         return out.distinctBy { it.id }
     }
 
+    /** KuGou new song releases (public mobile feed). */
+    suspend fun newSongs(limit: Int = 15): List<Track> = withContext(Dispatchers.IO) {
+        runCatching {
+            val o = getJson("https://m.kugou.com/?json=true").jsonObject
+            val rows = o["data"]?.arr().orEmpty().filterIsInstance<JsonObject>()
+            rows.take(limit).mapNotNull { d ->
+                val hash = d.str("hash")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val raw = d.str("filename") ?: return@mapNotNull null
+                val parts = raw.split(" - ", limit = 2)
+                val singer = if (parts.size == 2) parts[0].trim() else ""
+                val title = d.str("songname")?.takeIf { it.isNotBlank() } ?: if (parts.size == 2) parts[1].trim() else raw.trim()
+                val artists = singer.split("、", "/", ",").map { it.trim() }.filter { it.isNotEmpty() }.map { Artist("", it) }
+                val cover = (d.str("album_sizable_cover") ?: (d["trans_param"] as? JsonObject)?.str("union_cover"))
+                    ?.replace("{size}", "400")?.https()
+                val dur = (d["duration"]?.jsonPrimitiveOrNull()?.longOrNull ?: 0L) * 1000L
+                Track(
+                    Source.Kugou, hash, title, artists.ifEmpty { listOf(Artist("", UiText.UnknownArtist())) }, "", cover, dur,
+                ).withCatalog()
+            }.distinctBy { it.id }
+        }.getOrDefault(emptyList())
+    }
+
     private fun cloudTracks(id: String): List<Track> {
         val songs = mutableListOf<Track>()
         for (page in 0 until 50) {

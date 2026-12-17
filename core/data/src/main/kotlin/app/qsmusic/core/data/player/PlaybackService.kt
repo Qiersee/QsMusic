@@ -41,6 +41,7 @@ class PlaybackService : MediaSessionService() {
     @Inject lateinit var kugou: app.qsmusic.core.data.kugou.KugouApi
     @Inject lateinit var qq: app.qsmusic.core.data.qq.QqMusicApi
     @Inject lateinit var bilibili: app.qsmusic.core.data.bilibili.BilibiliApi
+    @Inject lateinit var qishui: app.qsmusic.core.data.qishui.QishuiApi
     @Inject lateinit var spotify: SpotifyEngine
     @Inject lateinit var appleMusic: app.qsmusic.core.data.applemusic.AppleMusicEngine
     @Inject lateinit var youtube: app.qsmusic.core.data.youtube.YouTubeEngine
@@ -82,7 +83,7 @@ class PlaybackService : MediaSessionService() {
             .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36")
         val resolving = ResolvingDataSource.Factory(
             DefaultDataSource.Factory(this, http),
-            StreamResolver(netease, kugou, qq, bilibili, settings),
+            StreamResolver(netease, kugou, qq, bilibili, qishui, settings),
         )
         offline.attach(resolving)
         val dataSource = offline.Factory(resolving)

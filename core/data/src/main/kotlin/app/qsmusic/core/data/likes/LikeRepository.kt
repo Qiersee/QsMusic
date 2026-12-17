@@ -155,7 +155,7 @@ class LikeRepository @Inject constructor(
                         Source.Spotify -> spotify.likeTrack(track.id, like)
                         Source.AppleMusic -> apple.loveSong(track.id, like)
                         Source.YouTube -> youtube.likeSong(track.id, like)
-                        Source.Kugou, Source.QQ, Source.Bilibili, Source.Local -> Unit
+                        Source.Kugou, Source.QQ, Source.Bilibili, Source.Qishui, Source.Local -> Unit
                     }
                 }.onSuccess {
                     if (owner != library.owner(track.source)) return@launch
@@ -190,7 +190,7 @@ class LikeRepository @Inject constructor(
                     Source.Spotify -> spotify.likeTrack(track.id, false)
                     Source.AppleMusic -> apple.loveSong(track.id, false)
                     Source.YouTube -> youtube.likeSong(track.id, false)
-                    Source.Kugou, Source.QQ, Source.Bilibili, Source.Local -> Unit
+                    Source.Kugou, Source.QQ, Source.Bilibili, Source.Qishui, Source.Local -> Unit
                 }
                 if (owner != library.owner(track.source)) return
                 cache.changeLikes(owner, mapOf(key to false))

@@ -618,6 +618,7 @@ fun PlaylistCover(p: Playlist, modifier: Modifier, corner: Dp) {
             Source.AppleMusic -> listOf(Color(0xFFB0102C), Color(0xFFFA2D48), Color(0xFFFF8A9A))
             Source.YouTube -> listOf(Color(0xFF8C0000), Color(0xFFFF0033), Color(0xFFFF7A8A))
             Source.Bilibili -> listOf(Color(0xFFC2185B), Color(0xFFFB7299), Color(0xFFFFB2C8))
+    Source.Qishui -> listOf(Color(0xFF009E73), Color(0xFF00E5A0), Color(0xFF7FFFD4))
             Source.Local -> listOf(Color(0xFF455A64), Color(0xFF607D8B), Color(0xFF90A4AE))
         }
         Box(

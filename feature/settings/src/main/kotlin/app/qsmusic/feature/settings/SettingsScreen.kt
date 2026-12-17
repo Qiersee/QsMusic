@@ -1,6 +1,5 @@
 package app.qsmusic.feature.settings
 
-import app.qsmusic.core.data.AppUpdates
 import app.qsmusic.core.model.UiText
 
 import androidx.compose.ui.unit.sp
@@ -105,8 +104,9 @@ import app.qsmusic.core.model.ThemeMode
 import app.qsmusic.core.model.supportedFeatures
 import coil3.compose.AsyncImage
 import com.kyant.backdrop.Backdrop
-
 import kotlinx.coroutines.launch
+
+
 private val NeteaseRed = Color(0xFFE60026)
 private val KugouBlue = Color(0xFF0091FF)
 private val QqGreen = Color(0xFF31C27C)
@@ -394,12 +394,16 @@ fun SettingsScreen(
     onOpenYouTube: () -> Unit = {},
     onYouTubeLogin: () -> Unit = {},
     onOpenBilibili: () -> Unit = {},
+    onQishuiLogin: () -> Unit = {},
+    onOpenQishui: () -> Unit = {},
     onOpenAbout: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val appleLoggedIn by viewModel.appleLoggedIn.collectAsStateWithLifecycle()
     val youtubeLoggedIn by viewModel.youtubeLoggedIn.collectAsStateWithLifecycle()
     val bilibiliProfile by viewModel.bilibiliProfile.collectAsStateWithLifecycle()
+    val qishuiProfile by viewModel.qishuiProfile.collectAsStateWithLifecycle()
+    val qishuiLoggedIn by viewModel.qishuiLoggedIn.collectAsStateWithLifecycle()
     val spotifyProfile by viewModel.spotifyProfile.collectAsStateWithLifecycle()
     val spotifyLoggedIn by viewModel.spotifyLoggedIn.collectAsStateWithLifecycle()
     val kugouProfile by viewModel.kugouProfile.collectAsStateWithLifecycle()
@@ -525,6 +529,15 @@ fun SettingsScreen(
                 onToggleCheck = { viewModel.togglePlatformEnabled(Source.Bilibili) },
                 onClick = onOpenBilibili,
             )
+            SettingsDivider()
+            PlatformAccountRow(
+                title = UiText.Qishui(),
+                value = qishuiProfile?.nickname ?: if (qishuiLoggedIn) UiText.SignedIn() else UiText.SignedOut(),
+                checkState = settings.checkStateFor(Source.Qishui),
+                accentColor = Qs.colors.accent,
+                onToggleCheck = { viewModel.togglePlatformEnabled(Source.Qishui) },
+                onClick = if (qishuiLoggedIn) onOpenQishui else onQishuiLogin,
+            )
         }
     }
 }
@@ -532,7 +545,6 @@ fun SettingsScreen(
 @Composable
 fun AppearanceSettingsScreen(contentPadding: PaddingValues, onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-
     SettingsPage(UiText.Appearance(), contentPadding, onBack) {
         SettingsGroup {
             SettingsMenuRow(UiText.DarkMode(), settings.themeMode, ThemeMode.entries, { it.label }, viewModel::setThemeMode, icon = R.drawable.ic_palette)
@@ -679,7 +691,6 @@ private data class OpenSourceCredit(val name: String, val license: String, val u
 
 private val OpenSourceCredits = listOf(
     OpenSourceCredit("AndroidLiquidGlass (Backdrop)", "Apache-2.0", "https://github.com/Kyant0/AndroidLiquidGlass"),
-    OpenSourceCredit("jump3r", "LGPL-2.1+", "https://git.iem.at/sciss/jump3r"),
     OpenSourceCredit("Glasmio", "Apache-2.0", "https://github.com/NEORUAA/Glasmio"),
     OpenSourceCredit("Jetpack Compose & AndroidX", "Apache-2.0", "https://developer.android.com/jetpack/compose"),
     OpenSourceCredit("AndroidX Media3 (ExoPlayer)", "Apache-2.0", "https://github.com/androidx/media"),
@@ -689,10 +700,68 @@ private val OpenSourceCredits = listOf(
     OpenSourceCredit("Dagger Hilt", "Apache-2.0", "https://dagger.dev/hilt/"),
     OpenSourceCredit("ZXing", "Apache-2.0", "https://github.com/zxing/zxing"),
     OpenSourceCredit("LRCLIB", "MIT", "https://lrclib.net"),
-    OpenSourceCredit("Metrolist", "GPL-3.0", "https://github.com/MetrolistGroup/Metrolist"),
-    OpenSourceCredit("NeteaseCloudMusicApiEnhanced", "MIT", "https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced"),
-    OpenSourceCredit("KuGouMusicApi", "MIT", "https://github.com/MakcRe/KuGouMusicApi"),
+    OpenSourceCredit("Metrolist / NeteaseCloudMusicApi / KuGouMusicApi", UiText.OpenSourceCommunity(), "https://github.com/mostafaalagamy/Metrolist"),
 )
+
+private const val GITHUB_REPO_URL = "https://github.com/Qiersee/QsMusic"
+private const val GITHUB_RELEASES_API = "https://api.github.com/repos/Qiersee/QsMusic/releases?per_page=10"
+
+private data class ReleaseInfo(val tag: String, val title: String, val notes: String, val url: String, val prerelease: Boolean = false)
+
+private suspend fun fetchLatestRelease(): ReleaseInfo? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    val conn = (java.net.URL(GITHUB_RELEASES_API).openConnection() as java.net.HttpURLConnection).apply {
+        connectTimeout = 10_000
+        readTimeout = 10_000
+        setRequestProperty("Accept", "application/vnd.github+json")
+        setRequestProperty("User-Agent", "QsMusic-Android")
+    }
+    try {
+        if (conn.responseCode !in 200..299) return@withContext null
+        val text = conn.inputStream.bufferedReader().use { it.readText() }
+        val arr = org.json.JSONArray(text)
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            if (obj.optBoolean("draft", false)) continue
+            val tag = obj.optString("tag_name").trim()
+            if (tag.isEmpty()) continue
+            val title = obj.optString("name").trim().ifEmpty { tag }
+            val body = obj.optString("body").trim()
+            val url = obj.optString("html_url").trim().ifEmpty { "$GITHUB_REPO_URL/releases" }
+            val pre = obj.optBoolean("prerelease", false)
+            return@withContext ReleaseInfo(tag = tag, title = title, notes = body, url = url, prerelease = pre)
+        }
+        null
+    } finally {
+        conn.disconnect()
+    }
+}
+
+private fun isNewerRelease(remoteTag: String, currentVersion: String): Boolean {
+    val r = remoteTag.removePrefix("v").removePrefix("V").trim()
+    val c = currentVersion.removePrefix("v").removePrefix("V").trim()
+    if (r.isEmpty() || r.equals(c, ignoreCase = true)) return false
+    fun parseParts(v: String): Pair<List<Int>, Int> {
+        val main = v.substringBefore('-').substringBefore(".b").substringBefore("b")
+        val nums = Regex("\\d+").findAll(main).map { it.value.toIntOrNull() ?: 0 }.toList()
+        val betaNum = Regex("(?:\\.b|beta|b)(\\d+)", RegexOption.IGNORE_CASE).find(v)?.groupValues?.get(1)?.toIntOrNull()
+        val devNum = Regex("dev(\\d+)", RegexOption.IGNORE_CASE).find(v)?.groupValues?.get(1)?.toIntOrNull()
+        val rank = when {
+            betaNum != null -> betaNum
+            devNum != null -> -10000 + devNum
+            else -> Int.MAX_VALUE
+        }
+        return nums to rank
+    }
+    val (rNums, rRank) = parseParts(r)
+    val (cNums, cRank) = parseParts(c)
+    val len = maxOf(rNums.size, cNums.size)
+    for (i in 0 until len) {
+        val rv = rNums.getOrElse(i) { 0 }
+        val cv = cNums.getOrElse(i) { 0 }
+        if (rv != cv) return rv > cv
+    }
+    return rRank > cRank
+}
 
 @Composable
 fun AboutScreen(
@@ -707,35 +776,6 @@ fun AboutScreen(
     val version = versionName()
     var checkingUpdate by remember { mutableStateOf(false) }
     var availableRelease by remember { mutableStateOf<app.qsmusic.core.data.update.ReleaseInfo?>(null) }
-    fun notifyUser(message: String) {
-        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
-    }
-    fun openLink(url: String) {
-        try {
-            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
-        } catch (_: android.content.ActivityNotFoundException) {
-            notifyUser(UiText.LinkFailed())
-        }
-    }
-    availableRelease?.let { release ->
-        AlertDialog(
-            onDismissRequest = { availableRelease = null },
-            title = { Text(UiText.NewVersion(release.tag)) },
-            text = {
-                Text(release.notes.take(2000).ifBlank { release.tag },
-                    modifier = Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()))
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    availableRelease = null
-                    openLink(release.url)
-                }) { Text(UiText.ViewDownload()) }
-            },
-            dismissButton = {
-                TextButton(onClick = { availableRelease = null }) { Text(UiText.Cancel()) }
-            },
-        )
-    }
     val appIcon = remember {
         runCatching { context.packageManager.getApplicationIcon(context.packageName).toBitmap(256, 256).asImageBitmap() }.getOrNull()
     }
@@ -754,55 +794,56 @@ fun AboutScreen(
             }
         }
         SettingsGroup {
-            SettingsRow("GitHub", value = "Qiersee/QsMusic", icon = R.drawable.ic_share, iconColor = SystemGray,
-                onClick = { openLink(AppUpdates.PROJECT) })
+            SettingsRow(
+                title = "GitHub",
+                value = "Qiersee/QsMusic",
+                icon = R.drawable.ic_share,
+                iconColor = SystemGray,
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(GITHUB_REPO_URL))
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                },
+            )
             SettingsDivider()
             SettingsRow(
-                if (checkingUpdate) UiText.CheckingUpdates() else UiText.CheckUpdates(),
+                title = "检查更新",
                 icon = R.drawable.ic_download,
                 iconColor = SystemGray,
                 onClick = {
                     if (checkingUpdate) return@SettingsRow
                     checkingUpdate = true
                     scope.launch {
-                        try {
-                            availableRelease = app.qsmusic.core.data.update.UpdateChecker.checkForUpdate(version)
-                            if (availableRelease == null) notifyUser(UiText.UpToDate())
-                        } catch (cancel: kotlinx.coroutines.CancellationException) {
-                            throw cancel
-                        } catch (_: Exception) {
-                            notifyUser(UiText.UpdateFailed())
-                        } finally {
-                            checkingUpdate = false
+                        val release = runCatching { app.qsmusic.core.data.update.UpdateChecker.fetchLatestRelease() }.getOrNull()
+                        checkingUpdate = false
+                        when {
+                            release == null -> android.widget.Toast.makeText(context, "检查更新失败，请稍后再试", android.widget.Toast.LENGTH_SHORT).show()
+                            app.qsmusic.core.data.update.UpdateChecker.isNewerRelease(release.tag, version) -> availableRelease = release
+                            else -> android.widget.Toast.makeText(context, "已是最新版本", android.widget.Toast.LENGTH_SHORT).show()
                         }
+                    }
+                },
+                trailing = {
+                    if (checkingUpdate) {
+                        CircularProgressIndicator(
+                            color = Qs.colors.secondaryLabel,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
                 },
             )
             SettingsDivider()
             SettingsSwitchRow("自动检查更新", settings.autoCheckUpdates, viewModel::setAutoCheckUpdates)
             SettingsDivider()
-            SettingsRow(UiText.Disclaimer(), icon = R.drawable.ic_info, iconColor = SystemGray, onClick = onOpenDisclaimer)
-        }
-        var document by rememberSaveable { mutableStateOf<String?>(null) }
-        val documents = remember(context) {
-            listOf("LICENSE", "THIRD_PARTY_NOTICES.md") +
-                context.assets.list("third-party").orEmpty().sorted().map { "third-party/$it" }
-        }
-        document?.let { file ->
-            val lines by androidx.compose.runtime.produceState(emptyList<String>(), file) {
-                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    context.assets.open(file).bufferedReader().use { it.readLines() }
-                }
-            }
-            AlertDialog(
-                onDismissRequest = { document = null },
-                title = { Text(file.substringAfterLast('/')) },
-                text = {
-                    androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 460.dp)) {
-                        items(lines.size) { index -> Text(lines[index], style = MaterialTheme.typography.bodySmall) }
-                    }
-                },
-                confirmButton = { TextButton(onClick = { document = null }) { Text(UiText.Done()) } },
+            SettingsRow(
+                title = "免责声明",
+                icon = R.drawable.ic_info,
+                iconColor = SystemGray,
+                onClick = onOpenDisclaimer,
             )
         }
         SettingsGroup(title = UiText.OpenSourceProjects()) {
@@ -820,12 +861,6 @@ fun AboutScreen(
                         }
                     },
                 )
-            }
-        }
-        SettingsGroup(title = "LICENSE") {
-            documents.forEachIndexed { index, file ->
-                if (index > 0) SettingsDivider(withIcon = false)
-                SettingsRow(title = file.substringAfterLast('/'), onClick = { document = file })
             }
         }
         Box(
@@ -849,22 +884,74 @@ fun AboutScreen(
             }
         }
     }
+    availableRelease?.let { rel ->
+        AlertDialog(
+            onDismissRequest = { availableRelease = null },
+            title = { Text("发现新版本 ${rel.tag}", fontWeight = FontWeight.SemiBold, color = Qs.colors.label) },
+            text = {
+                val summary = rel.notes.take(400).ifBlank { rel.title }
+                Text(
+                    summary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Qs.colors.secondaryLabel,
+                    modifier = Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        availableRelease = null
+                        runCatching {
+                            context.startActivity(
+                                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(rel.url))
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }
+                    },
+                ) { Text("前往下载", color = Qs.colors.accent) }
+            },
+            dismissButton = {
+                TextButton(onClick = { availableRelease = null }) { Text(UiText.Cancel(), color = Qs.colors.secondaryLabel) }
+            },
+            containerColor = if (Qs.colors.isDark) Color(0xFF2C2C2E) else Color.White,
+        )
+    }
 }
 
 @Composable
 fun DisclaimerScreen(contentPadding: PaddingValues, onBack: () -> Unit) {
-    SettingsPage(UiText.Disclaimer(), contentPadding, onBack) {
+    val clauses = remember {
+        listOf(
+            "软件性质" to "QsMusic 是一款免费、开源的第三方音乐聚合播放客户端，仅供个人学习、研究与技术交流使用，不用于任何商业用途。",
+            "内容与版权" to "本软件不存储、不缓存分发、不提供任何受版权保护的音频、视频、封面或歌词文件。所有媒体内容与账号数据均直接来源于用户自行登录或公开访问的第三方音乐平台，相关版权归原权利人及对应平台所有。",
+            "离线缓存与下载" to "边听边存与离线下载功能仅供个人在已合法获得访问授权的前提下进行本地离线播放，严禁将下载或缓存的音频文件用于二次传播、共享、售卖或任何商业用途。请遵守当地版权法律法规及平台服务条款，并在不再具备授权时及时删除本地文件。",
+            "合规使用" to "请尊重音乐创作者与版权方权益，支持正版音乐服务。使用本软件时，请遵守所在地法律法规以及各第三方音乐平台的服务条款，严禁将本软件用于任何商业盈利、盗版传播或侵权用途。",
+            "责任边界" to "第三方平台的接口可用性、账号安全及服务变更均不受本软件控制。因使用本软件或接入第三方服务所产生的任何直接或间接风险与责任，均由使用者自行承担。",
+        )
+    }
+    SettingsPage("免责声明", contentPadding, onBack) {
         SettingsGroup {
-            UiText.DisclaimerBody().split("\n\n").forEachIndexed { index, body ->
-                if (index > 0) SettingsDivider(withIcon = false)
-                Text(
-                    body,
-                    color = Qs.colors.label,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                )
+            clauses.forEachIndexed { idx, (heading, body) ->
+                if (idx > 0) SettingsDivider(withIcon = false)
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        heading,
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = Qs.colors.label,
+                    )
+                    Text(
+                        body,
+                        style = MaterialTheme.typography.bodyMedium,
+                        lineHeight = 21.sp,
+                        color = Qs.colors.secondaryLabel,
+                    )
+                }
             }
         }
+        Spacer(Modifier.height(36.dp))
     }
 }
 

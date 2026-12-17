@@ -60,7 +60,7 @@ enum class PlatformFeature(private val titleKey: UiText) {
 }
 
 fun Source.supportedFeatures(): List<PlatformFeature> = when (this) {
-    Source.Netease, Source.Spotify, Source.QQ, Source.AppleMusic, Source.YouTube -> listOf(
+    Source.Netease, Source.Spotify, Source.QQ, Source.AppleMusic, Source.YouTube, Source.Qishui -> listOf(
         PlatformFeature.Search,
         PlatformFeature.Playback,
         PlatformFeature.Lyrics,
@@ -149,7 +149,7 @@ data class AppSettings(
         feature in enabledFeatures(source)
 }
 
-val DefaultSourcePriority: List<Source> = listOf(Source.Netease, Source.QQ, Source.Kugou, Source.Spotify, Source.AppleMusic, Source.YouTube, Source.Bilibili)
+val DefaultSourcePriority: List<Source> = listOf(Source.Netease, Source.QQ, Source.Kugou, Source.Spotify, Source.AppleMusic, Source.YouTube, Source.Bilibili, Source.Qishui)
 
 fun normalizePriority(list: List<Source>): List<Source> = (list.distinct() + DefaultSourcePriority).distinct()
 

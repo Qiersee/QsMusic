@@ -48,6 +48,7 @@ class SettingsViewModel @Inject constructor(
     private val youtube: app.qsmusic.core.data.youtube.YouTubeMusicApi,
     private val youtubeEngine: app.qsmusic.core.data.youtube.YouTubeEngine,
     private val bilibili: app.qsmusic.core.data.bilibili.BilibiliApi,
+    private val qishui: app.qsmusic.core.data.qishui.QishuiApi,
     private val statsRepo: ListeningStatsRepository,
     private val offlineCache: app.qsmusic.core.data.offline.OfflineCache,
     private val offlineDownloads: app.qsmusic.core.data.offline.OfflineDownloads,
@@ -55,6 +56,8 @@ class SettingsViewModel @Inject constructor(
 ) : ViewModel() {
     val spotifyProfile: StateFlow<SpotifyProfile?> = spotify.profile
     val spotifyLoggedIn: StateFlow<Boolean> = spotify.loggedIn
+    val qishuiProfile: StateFlow<app.qsmusic.core.data.qishui.QishuiProfile?> = qishui.profile
+    val qishuiLoggedIn: StateFlow<Boolean> = qishui.loggedIn
     val spotifyClient = spotify.client
     fun logoutSpotify() {
         spotifyEngine.release()

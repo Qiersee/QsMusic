@@ -716,6 +716,7 @@ private fun platformAccent(source: Source): Color = when (source) {
     Source.AppleMusic -> Color(0xFFFA243C)
     Source.YouTube -> Color(0xFFFF0000)
     Source.Bilibili -> Color(0xFFFB7299)
+    Source.Qishui -> Color(0xFF00E5A0)
     Source.Local -> Color(0xFF607D8B)
 }
 

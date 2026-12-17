@@ -48,19 +48,24 @@ class NeteaseException(val code: Int, message: String) : IOException(message)
 
 data class NeteaseLyrics(val lrc: String?, val translation: String?, val yrc: String?)
 
+/**
+ * Minimal NetEase Cloud Music client. Uses the same encrypted endpoints as the official
+ * web/desktop clients, with the user's own login cookie.
+ */
 @Singleton
 class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar) {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     private val client = OkHttpClient.Builder()
-        .followSslRedirects(false)
         .cookieJar(cookieJar)
         .proxy(Proxy.NO_PROXY)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
+    // eapi requests build their own Cookie header, but cookies the server sets (NMTID, MUSIC_U after
+    // QR login) must still be saved.
     private val eapiClient = client.newBuilder().cookieJar(object : CookieJar {
         override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = cookieJar.saveFromResponse(url, cookies)
         override fun loadForRequest(url: HttpUrl): List<Cookie> = emptyList()
@@ -70,6 +75,10 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
 
     private val sessionLock = Mutex()
 
+    /**
+     * Guests need an anonymous token (MUSIC_A) or NetEase answers search and login calls with
+     * risk-control errors such as 50000005. Done once; the token lives in the cookie jar.
+     */
     private suspend fun ensureSession() {
         if (cookieJar.valueOf("MUSIC_U") != null || cookieJar.valueOf("MUSIC_A") != null) return
         sessionLock.withLock {
@@ -81,6 +90,8 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
     }
 
     fun logout() = cookieJar.clear()
+
+    // ---------------------------------------------------------------- transport
 
     private suspend fun weapi(path: String, body: JsonObject): JsonObject {
         if (path != ANONYMOUS_PATH) ensureSession()
@@ -168,7 +179,7 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
                 val response = try {
                     client.newCall(build(base)).execute()
                 } catch (e: IOException) {
-                    failures += "${base.substringAfter("://")}：${e.javaClass.simpleName}"
+                    failures += "${base.substringAfter("://")}${if (base.startsWith("http:")) "(http)" else ""}：${e.javaClass.simpleName}"
                     continue
                 }
                 preferred = index
@@ -178,12 +189,15 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
         }
     }
 
-    private val weapiRoute = Route(listOf("https://music.163.com"))
+    private val weapiRoute = Route(listOf("https://music.163.com", "http://music.163.com"))
     private val eapiRoute = Route(
         listOf(
             "https://interfacepc.music.163.com",
             "https://interface.music.163.com",
             "https://interface3.music.163.com",
+            "http://interfacepc.music.163.com",
+            "http://interface.music.163.com",
+            "http://interface3.music.163.com",
         ),
     )
 
@@ -198,6 +212,9 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
         obj
     }
 
+    // ---------------------------------------------------------------- login
+
+    /** Returns the content to encode into the login QR code. */
     suspend fun createQrLogin(): Pair<String, String> {
         val res = eapi("/api/login/qrcode/unikey", buildJsonObject { put("type", 3) })
         val key = res.str("unikey") ?: throw NeteaseException(-1, UiText.MissingQrKey())
@@ -228,8 +245,9 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
         )
     }
 
-    suspend fun searchSongs(keyword: String, limit: Int = 30, offset: Int = 0): List<Track> {
+    // ---------------------------------------------------------------- content
 
+    suspend fun searchSongs(keyword: String, limit: Int = 30, offset: Int = 0): List<Track> {
         val res = eapi("/api/cloudsearch/pc", buildJsonObject {
             put("s", keyword); put("type", 1); put("limit", limit); put("offset", offset); put("total", true)
         })
@@ -265,7 +283,7 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
         val ids = playlist.arr("trackIds")?.mapNotNull { it.jsonObject.long("id") }.orEmpty()
         val inline = playlist.arr("tracks")?.mapNotNull { it.toTrack() }.orEmpty()
         if (ids.size <= inline.size) return inline
-
+        // Large playlists only return the first tracks inline; fetch the rest by id.
         return ids.chunked(500).flatMap { songDetails(it) }
     }
 
@@ -275,6 +293,7 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
         return res.arr("songs")?.mapNotNull { it.toTrack() }.orEmpty()
     }
 
+    /** Resolves a playable stream URL. Returns null when the song is unavailable to this account. */
     suspend fun songUrl(id: String, level: String = "lossless"): String? {
         val res = weapi("song/enhance/player/url/v1", buildJsonObject {
             put("ids", "[$id]"); put("level", level); put("encodeType", "flac")
@@ -294,15 +313,19 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
         )
     }
 
+
+    /** Today's 30 recommended songs. Needs a login. */
     suspend fun dailySongs(): List<Track> {
         val res = weapi("v3/discovery/recommend/songs", JsonObject(emptyMap()))
         return res.obj("data")?.arr("dailySongs")?.mapNotNull { it.toTrack() }.orEmpty()
     }
 
+    /** Songs this account played recently, newest first. Needs a login. */
     suspend fun recentSongs(limit: Int = 100): List<Track> {
         val res = weapi("play-record/song/list", buildJsonObject { put("limit", limit) })
         return res.obj("data")?.arr("list")?.mapNotNull { (it as? JsonObject)?.get("data")?.toTrack() }.orEmpty()
     }
+
 
     suspend fun searchArtists(keyword: String, limit: Int = 3): List<ArtistProfile> {
         val res = eapi("/api/cloudsearch/pc", buildJsonObject {
@@ -344,6 +367,7 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
         )
     }
 
+    /** Every song of an artist, [limit] at a time, by popularity or newest first. */
     suspend fun artistSongs(id: String, order: ArtistSongOrder, offset: Int, limit: Int = 100): TrackPage {
         val res = eapi("/api/v1/artist/songs", buildJsonObject {
             put("id", id); put("private_cloud", "true"); put("work_type", 1)
@@ -354,6 +378,8 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
         return TrackPage(tracks, total = res.int("total") ?: tracks.size, hasMore = res.bool("more") ?: false)
     }
 
+
+    /** Deletes a playlist the account created. */
     suspend fun deletePlaylist(id: String) {
         weapi("playlist/remove", buildJsonObject { put("ids", "[$id]") })
     }
@@ -375,6 +401,8 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
     suspend fun subscribePlaylist(id: String) {
         eapi("/api/playlist/subscribe", buildJsonObject { put("id", id) })
     }
+
+    /** Removes someone else's playlist from the library. */
     suspend fun unsubscribePlaylist(id: String) {
         eapi("/api/playlist/unsubscribe", buildJsonObject { put("id", id) })
     }
@@ -401,9 +429,11 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
         )
     }
 
+    /** Saves the order of the account's own playlists (NetEase keeps it server side). */
     suspend fun reorderPlaylists(ids: List<String>) {
         weapi("playlist/order/update", buildJsonObject { put("ids", ids.joinToString(",", "[", "]")) })
     }
+
 
     suspend fun likedSongIds(userId: Long): Set<String> =
         eapi("/api/song/like/get", buildJsonObject { put("uid", userId) }).arr("ids")
@@ -462,12 +492,14 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
         }.orEmpty()
     }
 
+    /** Adds songs to / removes songs from one of the account's playlists. */
     suspend fun editPlaylistTracks(playlistId: String, add: Boolean, ids: List<String>) {
         eapi("/api/playlist/manipulate/tracks", buildJsonObject {
             put("op", if (add) "add" else "del"); put("pid", playlistId)
             put("trackIds", ids.joinToString(",", "[", "]")); put("imme", "true")
         })
     }
+
 
     suspend fun artistAlbums(artistId: String, limit: Int = 100): List<Album> {
         val res = weapi("artist/albums/$artistId", buildJsonObject { put("limit", limit); put("offset", 0); put("total", true) })
@@ -500,6 +532,92 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
 
     private fun String.https() = replace("http://", "https://")
 
+    /** Personal FM / Roaming tracks. Needs a login. */
+    suspend fun personalFm(): List<Track> {
+        val res = weapi("v1/radio/get", JsonObject(emptyMap()))
+        return res.arr("data").orEmpty().mapNotNull { it.toTrack() }
+    }
+
+    /** High-quality curated playlists (public). */
+    suspend fun highQualityPlaylists(limit: Int = 16): List<Playlist> {
+        val res = weapi(
+            "playlist/highquality/list",
+            buildJsonObject {
+                put("cat", "全部")
+                put("limit", limit)
+                put("lasttime", 0)
+                put("total", true)
+            },
+        )
+        return res.arr("playlists").orEmpty().mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            Playlist(
+                source = Source.Netease,
+                id = o.long("id")?.toString() ?: return@mapNotNull null,
+                name = o.str("name").orEmpty(),
+                coverUrl = o.str("coverImgUrl")?.https(),
+                trackCount = o.int("trackCount") ?: 0,
+                creator = o.obj("creator")?.str("nickname"),
+            )
+        }
+    }
+
+    /** New song releases (public). */
+    suspend fun newSongs(limit: Int = 15): List<Track> {
+        val res = weapi("v1/discovery/new/songs", buildJsonObject { put("areaId", 0); put("total", true) })
+        return res.arr("data").orEmpty().take(limit).mapNotNull { it.toTrack() }
+    }
+
+    /** New album releases (public). */
+    suspend fun newAlbums(limit: Int = 16): List<Album> {
+        val res = weapi(
+            "album/new",
+            buildJsonObject {
+                put("area", "ALL")
+                put("limit", limit)
+                put("offset", 0)
+                put("total", true)
+            },
+        )
+        return res.arr("albums").orEmpty().mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            val id = o.long("id")?.toString() ?: return@mapNotNull null
+            val artists = o.arr("artists").orEmpty().mapNotNull { a ->
+                val ao = a as? JsonObject ?: return@mapNotNull null
+                Artist(ao.long("id")?.toString().orEmpty(), ao.str("name").orEmpty())
+            }
+            Album(
+                source = Source.Netease,
+                id = id,
+                name = o.str("name").orEmpty(),
+                coverUrl = o.str("picUrl")?.https(),
+                artists = artists,
+                publishTime = o.long("publishTime") ?: 0L,
+                trackCount = o.int("size") ?: 0,
+                type = o.str("type"),
+                company = o.str("company"),
+            )
+        }
+    }
+
+    /** Top popular artists (public). */
+    suspend fun topArtists(limit: Int = 16): List<ArtistProfile> {
+        val res = weapi("artist/top", buildJsonObject { put("limit", limit); put("offset", 0); put("total", true) })
+        return res.arr("artists").orEmpty().mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            val id = o.long("id")?.toString() ?: return@mapNotNull null
+            val img = (o.str("img1v1Url") ?: o.str("picUrl"))?.https()
+            ArtistProfile(
+                source = Source.Netease,
+                id = id,
+                name = o.str("name").orEmpty(),
+                avatarUrl = img,
+                coverUrl = o.str("picUrl")?.https() ?: img,
+                songCount = o.int("musicSize") ?: 0,
+            )
+        }
+    }
+
     suspend fun audioMatch(fingerprint: String, durationSec: Int): List<Pair<Track, Long>> = withContext(Dispatchers.IO) {
         var last: Exception? = null
         for (scheme in listOf("https", "http")) {
@@ -528,6 +646,8 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
         }
         throw IOException("NetEase: " + UiText.ConnectionFailed() + " (" + last?.javaClass?.simpleName + ")", last)
     }
+
+    // ---------------------------------------------------------------- parsing helpers
 
     private fun JsonElement.toTrack(): Track? {
         val o = this as? JsonObject ?: return null

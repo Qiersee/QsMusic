@@ -3,7 +3,9 @@ package app.qsmusic.core.data.youtube
 import app.qsmusic.core.model.UiText
 
 import app.qsmusic.core.data.artist.withCatalog
+import app.qsmusic.core.model.Album
 import app.qsmusic.core.model.Artist
+import app.qsmusic.core.model.ArtistProfile
 import app.qsmusic.core.model.Source
 import app.qsmusic.core.model.Track
 import kotlinx.coroutines.Dispatchers
@@ -128,7 +130,6 @@ class YouTubeMusicApi @Inject constructor(
             ?: return null
         val meta = runs(1)
         val artists = meta.filter { it.pageType() == "MUSIC_PAGE_TYPE_ARTIST" }
-
             .map { Artist(it.path("navigationEndpoint", "browseEndpoint", "browseId").orEmpty(), it.text()) }
             .ifEmpty { meta.firstOrNull()?.let { listOf(Artist("", it.text())) }.orEmpty() }
         val albumRun = meta.firstOrNull { it.pageType() == "MUSIC_PAGE_TYPE_ALBUM" }
@@ -148,6 +149,7 @@ class YouTubeMusicApi @Inject constructor(
             durationMs = duration,
         ).withCatalog(albumRun?.path("navigationEndpoint", "browseEndpoint", "browseId").orEmpty())
     }
+
 
     suspend fun userPlaylists(): List<app.qsmusic.core.model.Playlist> = withContext(Dispatchers.IO) {
         val res = browse("FEmusic_liked_playlists")
@@ -198,6 +200,83 @@ class YouTubeMusicApi @Inject constructor(
         }.getOrDefault(emptyList())
     }
 
+    data class YtHomeShelf(
+        val title: String,
+        val tracks: List<Track> = emptyList(),
+        val playlists: List<app.qsmusic.core.model.Playlist> = emptyList(),
+        val albums: List<Album> = emptyList(),
+        val artists: List<ArtistProfile> = emptyList(),
+    )
+
+    /** Parses authentic dynamic shelves from FEmusic_home (Quick Picks, Mixed for you, New releases, Albums, Artists). */
+    suspend fun homeShelves(): List<YtHomeShelf> = withContext(Dispatchers.IO) {
+        runCatching {
+            val res = browse("FEmusic_home")
+            homeContinuation = findContinuation(res)
+            val shelves = ArrayList<JsonObject>()
+            collect(res, "musicCarouselShelfRenderer", shelves)
+            shelves.mapNotNull { shelf ->
+                val title = (shelf.pathEl("header", "musicCarouselShelfBasicHeaderRenderer", "title", "runs") as? JsonArray)
+                    ?.joinToString("") { it.jsonObject.text() }
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val contents = shelf["contents"] as? JsonArray ?: return@mapNotNull null
+                val tracks = ArrayList<Track>()
+                val playlists = ArrayList<app.qsmusic.core.model.Playlist>()
+                val albums = ArrayList<Album>()
+                val artists = ArrayList<ArtistProfile>()
+                for (entry in contents) {
+                    val obj = entry as? JsonObject ?: continue
+                    val listItem = obj["musicResponsiveListItemRenderer"] as? JsonObject
+                    if (listItem != null) {
+                        parseSong(listItem)?.let(tracks::add)
+                        continue
+                    }
+                    val twoRow = obj["musicTwoRowItemRenderer"] as? JsonObject ?: continue
+                    val itemTitle = (twoRow.pathEl("title", "runs") as? JsonArray)?.firstOrNull()?.jsonObject?.text()?.takeIf { it.isNotBlank() } ?: continue
+                    val browseId = twoRow.path("navigationEndpoint", "browseEndpoint", "browseId") ?: continue
+                    val thumbs = twoRow.pathEl("thumbnailRenderer", "musicThumbnailRenderer", "thumbnail", "thumbnails") as? JsonArray
+                    val cover = thumbs?.lastOrNull()?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull?.let(::bigThumb)
+                    val subRuns = (twoRow.pathEl("subtitle", "runs") as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+                    val subText = subRuns.joinToString("") { it.text() }
+                    when {
+                        browseId.startsWith("VL") -> playlists += app.qsmusic.core.model.Playlist(
+                            source = Source.YouTube,
+                            id = PLAYLIST_PREFIX + browseId.removePrefix("VL"),
+                            name = itemTitle,
+                            coverUrl = cover,
+                            trackCount = 0,
+                            creator = subText.takeIf { it.isNotBlank() },
+                        )
+                        browseId.startsWith("MPREb_") -> {
+                            val artistList = subRuns.filter { it.pageType() == "MUSIC_PAGE_TYPE_ARTIST" }
+                                .map { Artist("yt:" + it.path("navigationEndpoint", "browseEndpoint", "browseId").orEmpty(), it.text()) }
+                                .ifEmpty {
+                                    subText.split("•").lastOrNull()?.trim()?.takeIf { it.isNotBlank() }?.let { listOf(Artist("", it)) }.orEmpty()
+                                }
+                            albums += Album(Source.YouTube, "yt:$browseId", itemTitle, cover, artistList)
+                        }
+                        browseId.startsWith("UC") -> artists += ArtistProfile(
+                            source = Source.YouTube,
+                            id = "yt:$browseId",
+                            name = itemTitle,
+                            avatarUrl = cover,
+                            coverUrl = cover,
+                        )
+                    }
+                }
+                if (tracks.isEmpty() && playlists.isEmpty() && albums.isEmpty() && artists.isEmpty()) null
+                else YtHomeShelf(
+                    title = title,
+                    tracks = tracks.distinctBy { it.id },
+                    playlists = playlists.distinctBy { it.id },
+                    albums = albums.distinctBy { it.id },
+                    artists = artists.distinctBy { it.id },
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
     suspend fun playlistTracks(playlistId: String, maxPages: Int = 20): List<Track> = withContext(Dispatchers.IO) {
         val out = ArrayList<Track>()
         var res = browse("VL" + playlistId.removePrefix(PLAYLIST_PREFIX))
@@ -212,6 +291,7 @@ class YouTubeMusicApi @Inject constructor(
         }
         out.distinctBy { it.id }
     }
+
 
     suspend fun likedVideoIds(): Set<String> = playlistTracks(PLAYLIST_PREFIX + "LM", maxPages = 5).map { it.id }.toSet()
 
@@ -281,7 +361,6 @@ class YouTubeMusicApi @Inject constructor(
             browseId?.let { put("browseId", it) }
             continuation?.let { put("continuation", it) }
         }
-
         val headers = runCatching { authHeaders() }.getOrElse { if (browseId != "FEmusic_liked_playlists" && browseId != "VLLM") mapOf("Origin" to "https://music.youtube.com") else throw it }
         return post("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false", body, WEB_UA, headers)
     }
@@ -339,7 +418,6 @@ class YouTubeMusicApi @Inject constructor(
         private const val KEY_CONFIRMED = "confirmed"
         const val WEB_REMIX_VERSION = "1.20251201.01.00"
         const val WEB_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-
         const val SONGS_FILTER = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"
 
         fun parseDuration(s: String): Long = s.split(':').fold(0L) { acc, p -> acc * 60 + (p.toLongOrNull() ?: 0) } * 1000

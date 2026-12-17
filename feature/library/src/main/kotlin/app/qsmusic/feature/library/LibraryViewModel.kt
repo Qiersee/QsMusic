@@ -44,6 +44,7 @@ enum class LibraryFilter(private val titleKey: UiText, val source: Source? = nul
     Apple(UiText.AppleMusic, Source.AppleMusic),
     YouTube(UiText.YoutubeMusic, Source.YouTube),
     Bilibili(UiText.Bilibili, Source.Bilibili),
+    Qishui(UiText.Qishui, Source.Qishui),
     Local(UiText.LocalMusic, Source.Local),
     Created(UiText.Created),
     Collected(UiText.Saved);
@@ -86,7 +87,7 @@ data class LibraryUiState(
             if (reorderDraft != null) return@filter true
             when (filter) {
                 LibraryFilter.All -> true
-                LibraryFilter.Netease, LibraryFilter.Spotify, LibraryFilter.QQ, LibraryFilter.Kugou, LibraryFilter.Apple, LibraryFilter.YouTube, LibraryFilter.Bilibili, LibraryFilter.Local -> it.source == filter.source
+                LibraryFilter.Netease, LibraryFilter.Spotify, LibraryFilter.QQ, LibraryFilter.Kugou, LibraryFilter.Apple, LibraryFilter.YouTube, LibraryFilter.Bilibili, LibraryFilter.Qishui, LibraryFilter.Local -> it.source == filter.source
                 LibraryFilter.Created -> !it.subscribed
                 LibraryFilter.Collected -> it.subscribed
             }

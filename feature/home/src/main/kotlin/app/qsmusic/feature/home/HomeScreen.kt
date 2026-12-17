@@ -313,6 +313,7 @@ private fun platformFullName(source: Source): String = when (source) {
     Source.AppleMusic -> "Apple Music"
     Source.YouTube -> "YouTube Music"
     Source.Bilibili -> UiText.Bilibili()
+    Source.Qishui -> UiText.Qishui()
     Source.Local -> UiText.LocalMusic()
 }
 
