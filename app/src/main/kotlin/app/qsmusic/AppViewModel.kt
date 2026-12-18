@@ -53,6 +53,26 @@ class AppViewModel @Inject constructor(
     val updateBanner: StateFlow<app.qsmusic.core.data.update.ReleaseInfo?> = _updateBanner.asStateFlow()
     fun dismissUpdateBanner() { _updateBanner.value = null }
 
+    private val _feedbackBanner = MutableStateFlow(false)
+    val feedbackBanner = _feedbackBanner.asStateFlow()
+    private val feedbackCheck = viewModelScope.launch {
+        try {
+            val client = app.qsmusic.core.data.feedback.FeedbackClient(appContext)
+            _feedbackBanner.value = kotlinx.coroutines.withTimeoutOrNull(12_000L) {
+                client.hasUnreadReply()
+            } == true
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            // A failed background check must not interrupt startup.
+        }
+    }
+
+    fun dismissFeedbackBanner() {
+        feedbackCheck.cancel()
+        _feedbackBanner.value = false
+    }
+
     init {
         viewModelScope.launch {
             val cfg = runCatching { settingsRepo.currentSettings() }.getOrDefault(AppSettings())

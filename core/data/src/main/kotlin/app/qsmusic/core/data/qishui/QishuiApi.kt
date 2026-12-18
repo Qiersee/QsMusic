@@ -1,5 +1,8 @@
 package app.qsmusic.core.data.qishui
 
+import app.qsmusic.core.data.log.NetworkTrace
+import app.qsmusic.core.data.log.Engine
+
 import android.content.Context
 import android.util.Base64
 import app.qsmusic.core.model.Artist
@@ -65,7 +68,7 @@ class QishuiApi @Inject constructor(
 ) {
     private val prefs = context.getSharedPreferences("qishui_prefs", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
-    private val http = OkHttpClient.Builder()
+    private val http = OkHttpClient.Builder().eventListenerFactory { NetworkTrace(Engine.QishuiApi) }
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(18, TimeUnit.SECONDS)
         .build()

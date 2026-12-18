@@ -1,5 +1,8 @@
 package app.qsmusic.core.data.recognize
 
+import app.qsmusic.core.data.log.NetworkTrace
+import app.qsmusic.core.data.log.Engine
+
 import app.qsmusic.core.model.UiText
 
 import app.qsmusic.core.model.Artist
@@ -57,7 +60,7 @@ data class RecognizedSong(
 @Singleton
 class SongRecognizer @Inject constructor() {
     private val json = Json { ignoreUnknownKeys = true }
-    private val http = OkHttpClient.Builder()
+    private val http = OkHttpClient.Builder().eventListenerFactory { NetworkTrace(Engine.SongRecognizer) }
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()

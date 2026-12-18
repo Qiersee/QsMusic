@@ -1,5 +1,8 @@
 package app.qsmusic.core.data.spotify
 
+import app.qsmusic.core.data.log.NetworkTrace
+import app.qsmusic.core.data.log.Engine
+
 import app.qsmusic.core.model.UiText
 
 import app.qsmusic.core.model.Album
@@ -44,7 +47,7 @@ import javax.inject.Singleton
 
 @Singleton
 class SpotifyApi @Inject constructor(private val auth: SpotifyAuth) {
-    private val http = OkHttpClient.Builder()
+    private val http = OkHttpClient.Builder().eventListenerFactory { NetworkTrace(Engine.SpotifyApi) }
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()

@@ -1,5 +1,8 @@
 package app.qsmusic.core.data.applemusic
 
+import app.qsmusic.core.data.log.NetworkTrace
+import app.qsmusic.core.data.log.Engine
+
 import app.qsmusic.core.model.UiText
 
 import android.content.Context
@@ -35,7 +38,7 @@ import javax.inject.Singleton
 @Singleton
 class AppleMusicApi @Inject constructor(@ApplicationContext context: Context) {
     private val prefs = context.getSharedPreferences("apple_music", Context.MODE_PRIVATE)
-    private val http = OkHttpClient.Builder()
+    private val http = OkHttpClient.Builder().eventListenerFactory { NetworkTrace(Engine.AppleMusicApi) }
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()

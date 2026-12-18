@@ -1,5 +1,8 @@
 package app.qsmusic.core.data.qq
 
+import app.qsmusic.core.data.log.NetworkTrace
+import app.qsmusic.core.data.log.Engine
+
 import app.qsmusic.core.model.UiText
 
 import android.content.Context
@@ -44,7 +47,7 @@ data class QqProfile(val uin: String, val nickname: String)
 @Singleton
 class QqMusicApi @Inject constructor(@ApplicationContext context: Context) {
     private val prefs = context.getSharedPreferences("qq_music_auth", Context.MODE_PRIVATE)
-    private val http = OkHttpClient.Builder()
+    private val http = OkHttpClient.Builder().eventListenerFactory { NetworkTrace(Engine.QqMusicApi) }
         .proxy(Proxy.NO_PROXY)
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS)

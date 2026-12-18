@@ -1,5 +1,8 @@
 package app.qsmusic.core.data.offline
 
+import app.qsmusic.core.data.log.NetworkTrace
+import app.qsmusic.core.data.log.Engine
+
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -59,7 +62,7 @@ class OfflineDownloads @Inject constructor(
     private val qishui: app.qsmusic.core.data.qishui.QishuiApi,
     @AppScope private val scope: CoroutineScope,
 ) {
-    private val http = OkHttpClient.Builder().readTimeout(30, TimeUnit.SECONDS).build()
+    private val http = OkHttpClient.Builder().eventListenerFactory { NetworkTrace(Engine.OfflineDownloads) }.readTimeout(30, TimeUnit.SECONDS).build()
     private val store = File(context.filesDir, "downloads.json")
     private val gate = Semaphore(2)
     private val jobs = java.util.concurrent.ConcurrentHashMap<String, Job>()

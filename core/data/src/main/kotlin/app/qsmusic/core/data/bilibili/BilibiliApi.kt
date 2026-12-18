@@ -1,5 +1,8 @@
 package app.qsmusic.core.data.bilibili
 
+import app.qsmusic.core.data.log.NetworkTrace
+import app.qsmusic.core.data.log.Engine
+
 import android.content.Context
 import app.qsmusic.core.model.Artist
 import app.qsmusic.core.model.AudioQuality
@@ -85,7 +88,7 @@ class BilibiliApi @Inject constructor(
 ) {
     private val prefs = context.getSharedPreferences("bilibili_account", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
-    private val http = OkHttpClient.Builder()
+    private val http = OkHttpClient.Builder().eventListenerFactory { NetworkTrace(Engine.BilibiliApi) }
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .followRedirects(true)

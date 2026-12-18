@@ -1,5 +1,7 @@
 package app.qsmusic.core.data.player
 
+import app.qsmusic.core.data.log.*
+
 import app.qsmusic.core.model.UiText
 
 import android.content.ComponentName
@@ -95,9 +97,9 @@ class PlayerController @Inject constructor(
                 if (pinnedChanged && it.pinnedSources.isNotEmpty()) applyPinnedNow()
             }
         }
-        scope.launch { spotifyEngine.error.collect { e -> if (e != null) { app.qsmusic.core.data.log.AppLogger.e("Spotify", e); _state.update { it.copy(error = e) }; spotifyEngine.clearError() } } }
-        scope.launch { appleEngine.error.collect { e -> if (e != null) { app.qsmusic.core.data.log.AppLogger.e("AppleMusic", e); _state.update { it.copy(error = e) }; appleEngine.clearError() } } }
-        scope.launch { youtubeEngine.error.collect { e -> if (e != null) { app.qsmusic.core.data.log.AppLogger.e("YouTube", e); _state.update { it.copy(error = e) }; youtubeEngine.clearError() } } }
+        scope.launch { spotifyEngine.error.collect { e -> if (e != null) { _state.update { it.copy(error = e) }; spotifyEngine.clearError() } } }
+        scope.launch { appleEngine.error.collect { e -> if (e != null) { _state.update { it.copy(error = e) }; appleEngine.clearError() } } }
+        scope.launch { youtubeEngine.error.collect { e -> if (e != null) { PlaybackTrace(Engine.YouTube).mark(Step.STREAM, ResultCode.PLAYBACK_FAILED); _state.update { it.copy(error = e) }; youtubeEngine.clearError() } } }
     }
 
     private var controller: MediaController? = null
@@ -124,8 +126,27 @@ class PlayerController @Inject constructor(
     private val multiPartChecked = HashSet<String>()
     private var fadeJob: Job? = null
 
+    private var mediaTrace = PlaybackTrace(Engine.Media3)
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
+            if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+                mediaTrace = PlaybackTrace(Engine.Media3)
+                mediaTrace.mark(Step.TRACK)
+            }
+            if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)) {
+                mediaTrace.mark(when (player.playbackState) {
+                    Player.STATE_BUFFERING -> Step.BUFFERING
+                    Player.STATE_READY -> Step.READY
+                    Player.STATE_ENDED -> Step.ENDED
+                    else -> Step.IDLE
+                })
+            }
+            if (events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED)) {
+                mediaTrace.mark(if (player.playWhenReady) Step.RESUME else Step.PAUSE)
+            }
+            if (events.contains(Player.EVENT_IS_PLAYING_CHANGED)) {
+                mediaTrace.mark(Step.PLAYING, if (player.isPlaying) ResultCode.OK else ResultCode.WAIT)
+            }
             val timelineChanged = events.containsAny(
                 Player.EVENT_TIMELINE_CHANGED,
                 Player.EVENT_MEDIA_ITEM_TRANSITION,
@@ -136,12 +157,14 @@ class PlayerController @Inject constructor(
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            val track = _state.value.track
-            app.qsmusic.core.data.log.AppLogger.e(
-                "Player",
-                "Playback error code=${error.errorCodeName} track=${track?.source}:${track?.id} title=${track?.title}",
-                error,
-            )
+            val http = generateSequence<Throwable>(error) { it.cause }.take(8)
+                .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()
+            if (http != null) mediaTrace.mark(Step.HTTP, ResultCode.ERROR, http.responseCode)
+            mediaTrace.mark(Step.STREAM, when (error.errorCode) {
+                in 4000..4999 -> ResultCode.DECODER
+                in 6000..6999 -> ResultCode.DRM
+                else -> failureKind(error)
+            }, error.errorCode)
             _state.update { it.copy(error = formatPlaybackError(error)) }
         }
     }

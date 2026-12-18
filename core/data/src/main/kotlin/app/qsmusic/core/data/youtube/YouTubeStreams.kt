@@ -1,5 +1,8 @@
 package app.qsmusic.core.data.youtube
 
+import app.qsmusic.core.data.log.NetworkTrace
+import app.qsmusic.core.data.log.Engine
+
 import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
@@ -32,7 +35,7 @@ import javax.inject.Singleton
 
 @Singleton
 class YouTubeStreams @Inject constructor() {
-    private val http = OkHttpClient.Builder()
+    private val http = OkHttpClient.Builder().eventListenerFactory { NetworkTrace(Engine.YouTubeStreams) }
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()

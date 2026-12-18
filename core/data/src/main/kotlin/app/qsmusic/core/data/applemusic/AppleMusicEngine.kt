@@ -1,5 +1,6 @@
 package app.qsmusic.core.data.applemusic
 
+import app.qsmusic.core.data.log.*
 import app.qsmusic.core.model.UiText
 
 import android.annotation.SuppressLint
@@ -40,6 +41,8 @@ class AppleMusicEngine @Inject constructor(
 ) {
     private val main = Handler(Looper.getMainLooper())
     private var web: WebView? = null
+    private var trace = PlaybackTrace(Engine.AppleMusic)
+    private var firstState = false
     private var ready = CompletableDeferred<Boolean>()
     private var playJob: Job? = null
     @Volatile private var startedTrackId: String? = null
@@ -57,6 +60,9 @@ class AppleMusicEngine @Inject constructor(
         private set
 
     fun play(trackId: String, positionMs: Long) {
+        trace = PlaybackTrace(Engine.AppleMusic)
+        firstState = false
+        trace.mark(Step.START)
         wantedTrackId = trackId
         wantedPositionMs = positionMs.coerceAtLeast(0)
         startedTrackId = null
@@ -69,6 +75,7 @@ class AppleMusicEngine @Inject constructor(
                 return@launch
             }
             if (wantedTrackId != trackId) return@launch
+            trace.mark(Step.COMMAND, ResultCode.BEGIN)
             startedTrackId = trackId
             js("window.qsam && qsam.play(${JSONObject.quote(trackId)}, $wantedPositionMs)")
         }
@@ -153,20 +160,22 @@ class AppleMusicEngine @Inject constructor(
     }
 
     private suspend fun ensureReady(): Boolean {
+        trace.mark(Step.AUTH, ResultCode.BEGIN)
         api.refreshLogin()
+        trace.mark(Step.AUTH, if (api.loggedIn.value) ResultCode.OK else ResultCode.AUTH_FAILED)
         if (!api.loggedIn.value) { _error.value = UiText.SignInToInSettings("Apple Music"); return false }
         if (web == null && !create()) return false
         val ok = withTimeoutOrNull(40_000) { ready.await() }
-        when (ok) {
-            null -> _error.value = "Apple Music: " + UiText.WebPlayerDidnTStartCheckYour()
-            false -> _error.value = "Apple Music: " + UiText.SessionExpiredSignInAgain()
-            else -> Unit
+        if (ok == null) {
+            trace.mark(Step.READY, ResultCode.TIMEOUT)
+            _error.value = "Apple Music: " + UiText.WebPlayerDidnTStartCheckYour()
         }
         return ok == true
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun create(): Boolean {
+        trace.mark(Step.WEBVIEW, ResultCode.BEGIN)
         val view = WebView(context)
         view.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         view.layout(0, 0, 1280, 800)
@@ -182,13 +191,32 @@ class AppleMusicEngine @Inject constructor(
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                 request.isForMainFrame && !trustedPage(request.url.toString(), PLAYER_ORIGIN)
 
+            override fun onReceivedError(view: WebView, request: android.webkit.WebResourceRequest, error: android.webkit.WebResourceError) {
+                if (web !== view || !request.isForMainFrame || ready.isCompleted) return
+                trace.mark(Step.PAGE, ResultCode.NETWORK, error.errorCode)
+                _error.value = "Apple Music: " + UiText.ConnectionFailed()
+                ready.complete(false)
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
+                if (web !== view) return
+                trace.mark(Step.PAGE)
                 if (web === view && trustedPage(url, PLAYER_ORIGIN) && trustedPage(view.url, PLAYER_ORIGIN)) view.evaluateJavascript(CONTROL, null)
             }
 
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
-                Log.w(TAG, "render process gone, crashed=${detail.didCrash()}")
-                if (web === view) { web = null; startedTrackId = null; ready = CompletableDeferred() }
+                if (web === view) {
+                    trace.mark(Step.RENDERER, ResultCode.RENDERER_GONE, if (detail.didCrash()) 1 else 0)
+                    web = null
+                    startedTrackId = null
+                    if (wantedTrackId != null) {
+                        _error.value = "Apple Music: " + UiText.PlaybackInterruptedCheckYourConnectionAndRetry()
+                        _playback.value = SpotifyPlayback(failed = true)
+                    }
+                    val pending = ready
+                    ready = CompletableDeferred()
+                    pending.complete(false)
+                }
                 view.destroy()
                 return true
             }
@@ -226,7 +254,8 @@ class AppleMusicEngine @Inject constructor(
             main.post { if (web === owner && trustedPage(owner.url, PLAYER_ORIGIN)) block() }
         }
         fun onReady(authorized: Boolean, storefront: String) = dispatch {
-            Log.i(TAG, "MusicKit ready")
+            trace.mark(Step.READY, if (authorized) ResultCode.OK else ResultCode.AUTH_FAILED)
+            if (!authorized) _error.value = "Apple Music: " + UiText.SessionExpiredSignInAgain()
             api.saveStorefront(storefront)
             if (authorized) _error.value = null
             if (!ready.isCompleted) ready.complete(authorized)
@@ -235,7 +264,12 @@ class AppleMusicEngine @Inject constructor(
         fun onError(message: String) = dispatch {
             startedTrackId = null
             _playback.value = SpotifyPlayback(failed = true)
-            Log.w(TAG, "Playback error")
+            trace.mark(Step.SDK, when {
+                message.contains("SUBSCRIPTION", true) -> ResultCode.ACCOUNT
+                message.contains("AUTHORIZ", true) -> ResultCode.AUTH_FAILED
+                message.contains("MEDIA_KEY", true) || message.contains("DRM", true) -> ResultCode.DRM
+                else -> ResultCode.PLAYBACK_FAILED
+            })
             _error.value = when {
                 message.contains("SUBSCRIPTION", ignoreCase = true) -> UiText.AppleMusicSubscriptionRequired()
                 message.contains("AUTHORIZATION", ignoreCase = true) || message.contains("UNAUTHORIZED", ignoreCase = true) ->
@@ -244,9 +278,14 @@ class AppleMusicEngine @Inject constructor(
                     "Apple Music: " + UiText.PlaybackUnsupportedByThisWebview() + " (" + message + ")"
                 else -> "Apple Music: " + UiText.PlaybackFailed() + " (" + message + ")"
             }
+            if (!ready.isCompleted) ready.complete(false)
         }
 
         fun onState(paused: Boolean, position: Double, duration: Double, trackId: String) = dispatch {
+            if (!firstState && !paused && trackId == wantedTrackId) {
+                firstState = true
+                trace.mark(Step.FIRST_STATE)
+            }
             _playback.value = SpotifyPlayback(trackId.ifBlank { null }, paused, position.toLong(), duration.toLong(), SystemClock.elapsedRealtime())
         }
     }

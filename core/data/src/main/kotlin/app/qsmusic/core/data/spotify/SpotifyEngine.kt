@@ -6,7 +6,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
+import app.qsmusic.core.data.log.*
+import kotlinx.coroutines.ensureActive
 import app.qsmusic.core.data.grantMediaOnly
 import app.qsmusic.core.data.installPlayerBridge
 import app.qsmusic.core.data.trustedPage
@@ -47,7 +48,7 @@ class SpotifyEngine @Inject constructor(
 ) {
     private val main = Handler(Looper.getMainLooper())
     private var web: WebView? = null
-    private var deviceReady = CompletableDeferred<String>()
+    private var deviceReady = CompletableDeferred<String?>()
     private var wantsSound = false
     private var playJob: Job? = null
     @Volatile private var startedTrackId: String? = null
@@ -65,6 +66,9 @@ class SpotifyEngine @Inject constructor(
         private set
 
     fun play(trackId: String, positionMs: Long) {
+        trace = PlaybackTrace(Engine.Spotify)
+        trace.mark(Step.START)
+        firstState = false
         wantsSound = true
         wantedTrackId = trackId
         wantedPositionMs = positionMs.coerceAtLeast(0)
@@ -73,24 +77,36 @@ class SpotifyEngine @Inject constructor(
         playJob?.cancel()
         playJob = scope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
             try {
+                val deadline = android.os.SystemClock.elapsedRealtime() + 24000L
                 for (attempt in 0..1) {
-                    val device = ensureDevice() ?: return@launch
+                    val device = ensureDevice(deadline) ?: return@launch
                     val pos = wantedPositionMs
                     try {
+                        phase(Step.COMMAND)
                         api.play(device, trackId, pos)
+                        ensureActive()
+                        if (!wantsSound || web == null) return@launch
+                        trace.mark(Step.COMMAND)
                         startedTrackId = trackId
                         if (pos != wantedPositionMs) seek(wantedPositionMs)
                         return@launch
                     } catch (e: SpotifyApi.DeviceUnavailable) {
                         if (attempt == 1) throw e
+                        trace.mark(Step.RETRY, ResultCode.UNAVAILABLE)
                         reset()
                     } catch (e: java.io.IOException) {
                         if (attempt == 1 || e.cause !is java.io.IOException) throw e
+                        trace.mark(Step.RETRY, failureKind(e))
                         kotlinx.coroutines.delay(800)
                     }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { fail(e.message ?: "Spotify: " + UiText.PlaybackFailed()) }
+            catch (e: Exception) {
+                ensureActive()
+                trace.mark(phase, failureKind(e))
+                fail(if (e is java.io.IOException && phase == Step.COMMAND && e.message != null) e.message!!
+                    else "Spotify: " + UiText.PlaybackFailed() + " [$phase]")
+            }
         }
     }
 
@@ -101,7 +117,12 @@ class SpotifyEngine @Inject constructor(
         _playback.value = SpotifyPlayback(failed = true)
     }
 
-    fun stalled() = fail("Spotify: " + UiText.PlaybackInterruptedCheckYourConnectionAndRetry())
+    fun stalled() {
+        trace.mark(Step.WATCHDOG, ResultCode.TIMEOUT)
+        playJob?.cancel()
+        reset()
+        fail("Spotify: " + UiText.PlaybackInterruptedCheckYourConnectionAndRetry())
+    }
 
     fun recover(id: String, position: Long) {
         reset()
@@ -109,13 +130,15 @@ class SpotifyEngine @Inject constructor(
     }
 
     fun pause() {
+        trace.mark(Step.PAUSE)
         wantsSound = false
         playJob?.cancel()
         playJob = null
-        js("window.qs && qs.pause()")
+        if (!deviceReady.isCompleted || failure != null) reset() else js("window.qs && qs.pause()")
     }
 
     fun resume(trackId: String? = wantedTrackId, positionMs: Long = wantedPositionMs) {
+        trace.mark(Step.RESUME)
         if (trackId != null && startedTrackId != trackId) {
             play(trackId, positionMs)
             return
@@ -125,6 +148,7 @@ class SpotifyEngine @Inject constructor(
     }
 
     fun seek(positionMs: Long) {
+        trace.mark(Step.SEEK)
         val pos = positionMs.coerceAtLeast(0)
         wantedPositionMs = pos
         if (startedTrackId != null) {
@@ -133,43 +157,112 @@ class SpotifyEngine @Inject constructor(
     }
 
     fun stop() {
+        trace.mark(Step.STOP)
         wantsSound = false
         wantedTrackId = null
         startedTrackId = null
         playJob?.cancel()
         playJob = null
         _playback.value = SpotifyPlayback()
-        js("window.qs && qs.pause()")
+        if (!deviceReady.isCompleted || failure != null) reset() else js("window.qs && qs.pause()")
     }
 
     fun release() = main.post {
         playJob?.cancel()
         playJob = null
-        startedTrackId = null
-        web?.destroy(); web = null
-        if (!deviceReady.isCompleted) deviceReady.cancel()
-        deviceReady = CompletableDeferred()
+        trace.mark(Step.RELEASE)
+        wantsSound = false
+        reset()
     }
 
     private fun reset() {
         startedTrackId = null
-        web?.destroy()
+        val previous = web
         web = null
+        previous?.destroy()
         deviceReady.cancel()
         deviceReady = CompletableDeferred()
     }
 
-    private suspend fun ensureDevice(): String? {
-        if (auth.accessToken() == null) { fail(UiText.SignInToInSettings("Spotify")); return null }
-        if (web == null && !create()) return null
-        val id = withTimeoutOrNull(20_000) { deviceReady.await() }
-        if (id == null) { reset(); fail("Spotify: " + UiText.WebPlayerDidnTStartCheckYour()) }
-        return id
+    private var trace = PlaybackTrace(Engine.Spotify)
+    private var phase = Step.START
+    private var failure: ResultCode? = null
+    private var firstState = false
+
+    private fun phase(next: Step) {
+        phase = next
+        trace.mark(next, ResultCode.BEGIN)
+    }
+
+    // Wake the current waiter before discarding the renderer. Never let an old view
+    // finish the next attempt's deferred.
+    private fun interrupted(reason: ResultCode) {
+        if (!deviceReady.isCompleted) {
+            failure = reason
+            deviceReady.complete(null)
+        } else if (failure == null) {
+            trace.mark(Step.DEVICE, reason)
+            reset()
+            if (wantsSound) fail("Spotify: " + UiText.PlaybackFailed() + " [$reason]")
+        }
+    }
+
+    private suspend fun ensureDevice(deadline: Long): String? {
+        phase(Step.AUTH)
+        val access = auth.accessToken()
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        if (access == null) {
+            trace.mark(phase, ResultCode.AUTH_FAILED)
+            fail(UiText.SignInToInSettings("Spotify"))
+            return null
+        }
+        trace.mark(phase)
+        // Keep all device attempts inside the external playback watchdog.
+        for (attempt in 1..2) {
+            failure = null
+            if (web == null) {
+                phase(Step.WEBVIEW)
+                if (!create()) return null
+            } else phase(Step.DEVICE)
+            val pending = deviceReady
+            val remaining = deadline - android.os.SystemClock.elapsedRealtime()
+            var id = withTimeoutOrNull(if (attempt == 1) minOf(remaining, 12000L) else remaining) { pending.await() }
+            if (!pending.isCompleted && phase !in listOf(Step.PAGE, Step.SCRIPT, Step.BRIDGE)) {
+                id = withTimeoutOrNull(deadline - android.os.SystemClock.elapsedRealtime()) { pending.await() }
+            }
+            if (pending !== deviceReady || !wantsSound) return null
+            if (!id.isNullOrBlank()) return id
+            // Resume outside WebView callbacks before tearing down a failed page.
+            kotlinx.coroutines.yield()
+            if (pending !== deviceReady || !wantsSound) return null
+            val reason = failure ?: ResultCode.TIMEOUT
+            val at = phase
+            trace.mark(at, reason, attempt)
+            reset()
+            if (attempt == 1 && retryStartup(reason, deadline - android.os.SystemClock.elapsedRealtime())) {
+                trace.mark(Step.RETRY, ResultCode.BEGIN, 2)
+                kotlinx.coroutines.delay(650)
+                continue
+            }
+            val hint = when (reason) {
+                ResultCode.JS_FAILED, ResultCode.UNSUPPORTED -> UiText.PlaybackUnsupportedByThisWebview()
+                ResultCode.SCRIPT_FAILED, ResultCode.DNS, ResultCode.NETWORK, ResultCode.TLS,
+                ResultCode.SERVER, ResultCode.CONNECT_FAILED -> UiText.ConnectionFailed()
+                else -> UiText.PlayerNotReady()
+            }
+            fail("Spotify: $hint [${at.name}/${reason.name}]")
+            return null
+        }
+        return null
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun create(): Boolean {
         val view = WebView(context)
+        web = view
+        trace.mark(Step.WEBVIEW, code = runCatching {
+            WebView.getCurrentWebViewPackage()?.versionName?.substringBefore('.')?.toIntOrNull() ?: 0
+        }.getOrDefault(0))
 
         view.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         view.layout(0, 0, 1, 1)
@@ -185,35 +278,82 @@ class SpotifyEngine @Inject constructor(
                 request.isForMainFrame
 
 
+            override fun onPageFinished(view: WebView, url: String?) {
+                if (web !== view || !trustedPage(url, PLAYER_ORIGIN) || !trustedPage(view.url, PLAYER_ORIGIN)) return
+                trace.mark(Step.PAGE)
+                phase(Step.BRIDGE)
+                view.evaluateJavascript("typeof window.startSpotify === 'function' && window.startSpotify()", null)
+            }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
+                if (web !== view || request.url.toString() != SDK_URL) return
+                val reason = when (error.errorCode) {
+                    ERROR_HOST_LOOKUP -> ResultCode.DNS
+                    ERROR_FAILED_SSL_HANDSHAKE -> ResultCode.TLS
+                    ERROR_TIMEOUT -> ResultCode.TIMEOUT
+                    else -> ResultCode.NETWORK
+                }
+                trace.mark(Step.SCRIPT, reason, error.errorCode)
+                if (!deviceReady.isCompleted) interrupted(reason)
+            }
+
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: android.webkit.WebResourceResponse) {
+                if (web !== view || request.url.toString() != SDK_URL) return
+                val reason = if (response.statusCode >= 500) ResultCode.SERVER else ResultCode.BLOCKED
+                trace.mark(Step.HTTP, reason, response.statusCode)
+                if (!deviceReady.isCompleted) interrupted(reason)
+            }
+
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
-                Log.w(TAG, "render process gone, crashed=${detail.didCrash()}")
-                if (web === view) { web = null; startedTrackId = null; deviceReady = CompletableDeferred() }
+                if (web === view) {
+                    web = null
+                    startedTrackId = null
+                    trace.mark(Step.RENDERER, ResultCode.RENDERER_GONE, if (detail.didCrash()) 1 else 0)
+                    if (!wantsSound) reset() else interrupted(ResultCode.RENDERER_GONE)
+                }
                 view.destroy()
                 return true
             }
         }
+
         view.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) {
-                if (web !== view || !trustedPage(view.url, PLAYER_ORIGIN)) request.deny()
-                else request.grantMediaOnly(setOf(PLAYER_ORIGIN, "https://sdk.scdn.co", "https://open.spotify.com"))
+                if (web !== view || !trustedPage(view.url, PLAYER_ORIGIN)) {
+                    request.deny()
+                    return
+                }
+                val granted = request.grantMediaOnly(setOf(PLAYER_ORIGIN, "https://sdk.scdn.co", "https://open.spotify.com"))
+                trace.mark(Step.MEDIA_PERMISSION, if (granted) ResultCode.OK else ResultCode.DENIED)
             }
         }
         val bridge = Bridge(view)
+        phase(Step.BRIDGE)
         if (!view.installPlayerBridge(PLAYER_ORIGIN) { event, reply ->
                 if (web !== view) return@installPlayerBridge
                 when (event.getString(0)) {
+                    "stage" -> when (event.getString(1)) {
+                        "SCRIPT" -> phase(Step.SCRIPT)
+                        "SDK" -> phase(Step.SDK)
+                        "CONNECT" -> phase(Step.CONNECT)
+                        else -> Unit
+                    }
+                    "startupError" -> if (!deviceReady.isCompleted) interrupted(
+                        if (event.getString(1) == "SCRIPT_FAILED") ResultCode.SCRIPT_FAILED else ResultCode.JS_FAILED
+                    )
                     "requestToken" -> bridge.requestToken(reply)
                     "onReady" -> bridge.onReady(event.getString(1))
-                    "onNotReady" -> bridge.onNotReady(event.getString(1))
-                    "onError" -> bridge.onError(event.getString(1), event.getString(2))
+                    "onNotReady" -> bridge.onNotReady()
+                    "onError" -> bridge.onError(event.getString(1))
                     "onState" -> bridge.onState(event.getBoolean(1), event.getDouble(2), event.getDouble(3), event.getString(4))
                 }
             }) {
-            view.destroy()
+            trace.mark(Step.BRIDGE, ResultCode.UNSUPPORTED)
+            reset()
             fail(UiText.PlaybackUnsupportedByThisWebview())
             return false
         }
-        web = view
+        trace.mark(Step.BRIDGE)
+        phase(Step.PAGE)
         view.loadDataWithBaseURL(BASE_URL, PAGE, "text/html", "utf-8", null)
 
         view.resumeTimers()
@@ -221,45 +361,61 @@ class SpotifyEngine @Inject constructor(
         return true
     }
 
-    private fun js(code: String) = main.post { web?.evaluateJavascript(code, null) }
+    private fun js(code: String) {
+        val target = web ?: return
+        main.post { if (web === target) target.evaluateJavascript(code, null) }
+    }
 
     private inner class Bridge(private val owner: WebView) {
         private fun dispatch(block: () -> Unit) {
             main.post { if (web === owner && trustedPage(owner.url, PLAYER_ORIGIN)) block() }
         }
         fun requestToken(reply: androidx.webkit.JavaScriptReplyProxy) {
-            val session = auth.sessionKey ?: return
+            trace.mark(Step.CREDENTIAL, ResultCode.BEGIN)
+            val session = auth.sessionKey
             scope.launch {
                 val token = runCatching { auth.accessToken() }.getOrNull()
                 dispatch {
-                    if (session != auth.sessionKey) return@dispatch
-                    if (token == null) fail("Spotify: " + UiText.TokenRefreshFailedCheckYourConnectionOr())
-                    else reply.postMessage(token)
+                    if (session == null || session != auth.sessionKey || token == null) {
+                        trace.mark(Step.CREDENTIAL, ResultCode.AUTH_FAILED)
+                        reset()
+                        fail("Spotify: " + UiText.TokenRefreshFailedCheckYourConnectionOr())
+                    } else if (runCatching { reply.postMessage(token) }.isFailure) {
+                        interrupted(ResultCode.CONNECT_FAILED)
+                    } else trace.mark(Step.CREDENTIAL)
                 }
             }
         }
 
         fun onReady(deviceId: String) = dispatch {
-            Log.i(TAG, "device ready")
-            _error.value = null
-            if (!deviceReady.isCompleted) deviceReady.complete(deviceId)
+            if (!deviceReady.isCompleted) {
+                if (deviceId.isBlank()) return@dispatch interrupted(ResultCode.NOT_READY)
+                trace.mark(Step.READY)
+                _error.value = null
+                deviceReady.complete(deviceId)
+            }
         }
 
-        fun onNotReady(deviceId: String) = dispatch {
-            Log.w(TAG, "device not ready")
-            reset()
-        }
+        fun onNotReady() = dispatch { interrupted(ResultCode.NOT_READY) }
 
-        fun onError(kind: String, message: String) = dispatch {
-            Log.w(TAG, "Playback error")
+        fun onError(kind: String) = dispatch {
             if (!wantsSound) return@dispatch
-            fail(when (kind) {
-                "account_error" -> UiText.SpotifyPremiumRequiredForPlayback()
-                "authentication_error" -> { auth.invalidate(); "Spotify: " + UiText.SessionExpiredSignInAgain() }
-                "initialization_error" -> "Spotify: " + UiText.PlaybackUnsupportedByThisWebview() + " (" + message + ")"
-                else -> "Spotify: " + UiText.PlaybackFailed() + " (" + message + ")"
+            if (kind == "connect") return@dispatch interrupted(ResultCode.CONNECT_FAILED)
+            val reason = when (kind) {
+                "account_error" -> ResultCode.ACCOUNT
+                "authentication_error" -> ResultCode.AUTH_FAILED
+                "initialization_error" -> ResultCode.UNSUPPORTED
+                "autoplay_failed" -> ResultCode.AUTOPLAY
+                else -> ResultCode.PLAYBACK_FAILED
+            }
+            trace.mark(Step.SDK, reason)
+            reset()
+            fail(when (reason) {
+                ResultCode.ACCOUNT -> UiText.SpotifyPremiumRequiredForPlayback()
+                ResultCode.AUTH_FAILED -> { auth.invalidate(); "Spotify: " + UiText.SessionExpiredSignInAgain() }
+                ResultCode.UNSUPPORTED -> "Spotify: " + UiText.PlaybackUnsupportedByThisWebview()
+                else -> "Spotify: " + UiText.PlaybackFailed() + " [$reason]"
             })
-            if (kind != "playback_error") reset()
         }
 
         fun onState(paused: Boolean, position: Double, duration: Double, trackId: String) = dispatch {
@@ -268,13 +424,17 @@ class SpotifyEngine @Inject constructor(
                 if (!paused) owner.evaluateJavascript("window.qs && qs.pause()", null)
                 return@dispatch
             }
+            if (!firstState && !paused && trackId == wantedTrackId) {
+                firstState = true
+                trace.mark(Step.FIRST_STATE)
+            }
             _playback.value = SpotifyPlayback(trackId.ifBlank { null }, paused, position.toLong(), duration.toLong(), android.os.SystemClock.elapsedRealtime())
         }
     }
 
     companion object {
         private const val PLAYER_ORIGIN = "https://qsmusic.app"
-        private const val TAG = "SpotifyEngine"
+        private const val SDK_URL = "https://sdk.scdn.co/spotify-player.js"
         private const val BASE_URL = "https://qsmusic.app/"
         private const val DESKTOP_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -283,10 +443,29 @@ class SpotifyEngine @Inject constructor(
             <!DOCTYPE html><html><head><meta charset="utf-8"></head><body>
             <script>
             function send() { QsPlayer.postMessage(JSON.stringify(Array.from(arguments))); }
-            QsPlayer.onmessage = function (event) { qsToken(event.data); };
             var tokenCallbacks = [];
             function qsToken(t) { var cbs = tokenCallbacks; tokenCallbacks = []; cbs.forEach(function (cb) { cb(t); }); }
+            var booted = false, sdkStarted = false;
+            window.startSpotify = function () {
+              if (booted) return;
+              if (typeof QsPlayer === 'undefined') {
+                setTimeout(window.startSpotify, 100);
+                return;
+              }
+              booted = true;
+              QsPlayer.onmessage = function (event) { qsToken(event.data); };
+              send('stage', 'SCRIPT');
+              var sdk = document.createElement('script');
+              sdk.onerror = function () { send('startupError', 'SCRIPT_FAILED'); };
+              sdk.onload = function () { if (!sdkStarted) send('stage', 'SDK'); };
+              sdk.src = '$SDK_URL';
+              document.head.appendChild(sdk);
+            };
             window.onSpotifyWebPlaybackSDKReady = function () {
+              if (sdkStarted) return;
+              sdkStarted = true;
+              try {
+              send('stage', 'SDK');
               var player = new Spotify.Player({
                 name: 'QsMusic',
                 volume: 1.0,
@@ -295,8 +474,8 @@ class SpotifyEngine @Inject constructor(
               window.qs = player;
               player.addListener('ready', function (e) { send("onReady", e.device_id); });
               player.addListener('not_ready', function (e) { send("onNotReady", e.device_id); });
-              ['initialization_error', 'authentication_error', 'account_error', 'playback_error'].forEach(function (k) {
-                player.addListener(k, function (e) { send("onError", k, (e && e.message) || ''); });
+              ['initialization_error', 'authentication_error', 'account_error', 'playback_error', 'autoplay_failed'].forEach(function (k) {
+                player.addListener(k, function (e) { send("onError", k); });
               });
               function report(s) {
                 if (!s) return;
@@ -311,12 +490,13 @@ class SpotifyEngine @Inject constructor(
                 player.getCurrentState().then(report).catch(function () {}).finally(function () { polling = false; });
               }, 2000);
               player.activateElement && player.activateElement();
+              send('stage', 'CONNECT');
               player.connect().then(function (ok) {
-                if (!ok) send("onError", 'connect', '连接失败');
-              }).catch(function (e) { send("onError", 'connect', String(e)); });
+                if (!ok) send("onError", 'connect');
+              }).catch(function (e) { send("onError", 'connect'); });
+              } catch (e) { send('startupError', 'JS_FAILED'); }
             };
             </script>
-            <script src="https://sdk.scdn.co/spotify-player.js"></script>
             </body></html>
         """.trimIndent()
     }

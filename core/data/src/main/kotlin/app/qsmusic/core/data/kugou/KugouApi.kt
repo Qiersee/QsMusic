@@ -1,5 +1,8 @@
 package app.qsmusic.core.data.kugou
 
+import app.qsmusic.core.data.log.NetworkTrace
+import app.qsmusic.core.data.log.Engine
+
 import app.qsmusic.core.model.UiText
 
 import android.content.Context
@@ -52,7 +55,7 @@ sealed interface KugouQrStatus {
 @Singleton
 class KugouApi @Inject constructor(@ApplicationContext context: Context) {
     private val prefs = context.getSharedPreferences("kugou_auth", Context.MODE_PRIVATE)
-    private val http = OkHttpClient.Builder()
+    private val http = OkHttpClient.Builder().eventListenerFactory { NetworkTrace(Engine.KugouApi) }
         .proxy(Proxy.NO_PROXY)
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS)

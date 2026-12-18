@@ -1,5 +1,8 @@
 package app.qsmusic.core.data.feedback
 
+import app.qsmusic.core.data.log.NetworkTrace
+import app.qsmusic.core.data.log.Engine
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -11,6 +14,7 @@ import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import android.util.Base64
 import app.qsmusic.core.data.log.AppLogger
+import app.qsmusic.core.data.log.PlaybackTrace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -75,9 +79,57 @@ private object Installation {
     }
 }
 
+internal fun hasNewReply(status: Int, revision: Int, seen: Int, replies: Int, known: Int, latestIsReply: Boolean): Boolean {
+    if (status !in 0..3 || revision <= seen || replies == 0) return false
+    // Older installations only know the combined revision for replies and status changes.
+    return if (known >= 0) replies > known else replies > seen || latestIsReply
+}
+
 class FeedbackClient(context: Context) {
     private val app = context.applicationContext
     val registered get() = Installation.exists(app)
+    private val reads by lazy { app.getSharedPreferences("feedback_reads", Context.MODE_PRIVATE) }
+
+    private fun adminReplies(ticket: JSONObject): List<Long> {
+        val messages = ticket.getJSONArray("messages")
+        return (0 until messages.length()).map { messages.getJSONObject(it) }
+            .filter { it.getInt("admin") == 1 }.map { it.getLong("created") }
+    }
+
+    suspend fun markRead(ticket: JSONObject) {
+        val id = ticket.getLong("id")
+        val revision = ticket.getInt("revision")
+        if (revision > ticket.getInt("seen")) {
+            get("/tickets/$id/seen", JSONObject().put("revision", revision))
+        }
+        reads.edit().putInt(id.toString(), adminReplies(ticket).size).apply()
+    }
+
+    suspend fun hasUnreadReply(): Boolean = withContext(Dispatchers.IO) {
+        if (!registered) return@withContext false
+        var remaining = get("/unread").getInt("count")
+        var path = "/tickets"
+        while (remaining > 0) {
+            val page = get(path)
+            val rows = page.getJSONArray("items")
+            for (index in 0 until rows.length()) {
+                val row = rows.getJSONObject(index)
+                if (row.getInt("unread") == 0) continue
+                remaining--
+                if (row.getInt("status") !in 0..3) continue
+                val id = row.getLong("id")
+                val ticket = get("/tickets/$id")
+                val replies = adminReplies(ticket)
+                if (hasNewReply(ticket.getInt("status"), ticket.getInt("revision"), ticket.getInt("seen"),
+                        replies.size, reads.getInt(id.toString(), -1), replies.lastOrNull() == ticket.getLong("updated"))) {
+                    return@withContext true
+                }
+            }
+            if (!page.getBoolean("more") || rows.length() == 0) break
+            path = "/tickets?before=" + rows.getJSONObject(rows.length() - 1).getLong("id")
+        }
+        false
+    }
     val device: String get() {
         val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName
         return "QsMusic $version · Android " + Build.VERSION.RELEASE + " · " + Build.MANUFACTURER + " " + Build.MODEL
@@ -90,7 +142,10 @@ class FeedbackClient(context: Context) {
         else if (data != null) builder.post(data.toString().toRequestBody("application/json".toMediaType()))
         http.newCall(builder.build()).execute().use {
             if (!it.isSuccessful) throw FeedbackError(it.code)
-            if (delete && path == "/account") Installation.forget(app)
+            if (delete && path == "/account") {
+                Installation.forget(app)
+                reads.edit().clear().apply()
+            } else if (delete) reads.edit().remove(path.substringAfterLast('/')).apply()
             it.body.bytes()
         }
     }
@@ -107,7 +162,8 @@ class FeedbackClient(context: Context) {
         val error = Regex("""^(?:Caused by: )?((?:java|android|kotlin|androidx|app\.qsmusic)[\w.]+(?:Exception|Error))[: ]?""")
         val frame = Regex("""^\s*at (app\.qsmusic\.[\w.$]+)\(""")
         AppLogger.readTail(160).lineSequence().mapNotNull { line ->
-            event.find(line)?.let { it.groupValues[1] + " " + it.groupValues[2] }
+            PlaybackTrace.summary(line)
+                ?: event.find(line)?.let { it.groupValues[1] + " " + it.groupValues[2] }
                 ?: error.find(line)?.groupValues?.get(1)
                 ?: frame.find(line)?.groupValues?.get(1)
         }.take(32).joinToString("\n").take(4000)
@@ -135,7 +191,7 @@ class FeedbackClient(context: Context) {
     private companion object {
         const val base = "https://feedback.qiersee.com/api"
         val http by lazy {
-            OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+            OkHttpClient.Builder().eventListenerFactory { NetworkTrace(Engine.FeedbackClient) }.followRedirects(false).followSslRedirects(false)
                 .callTimeout(24, TimeUnit.SECONDS).build()
         }
     }

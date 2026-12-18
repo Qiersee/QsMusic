@@ -1,5 +1,8 @@
 package app.qsmusic.core.data.player
 
+import app.qsmusic.core.data.log.NetworkTrace
+import app.qsmusic.core.data.log.Engine
+
 import app.qsmusic.core.model.UiText
 
 import android.app.PendingIntent
@@ -74,7 +77,7 @@ class PlaybackService : MediaSessionService() {
                 AudioEffectsEngine.updateSettings(s.eqEnabled, s.eqBands, s.loudnessNormalization)
             }
         }
-        val httpClient = OkHttpClient.Builder()
+        val httpClient = OkHttpClient.Builder().eventListenerFactory { NetworkTrace(Engine.PlaybackService) }
             .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
@@ -227,6 +230,7 @@ class PlaybackService : MediaSessionService() {
             release()
         }
         session = null
+        app.qsmusic.core.data.log.AppLogger.i("PlaybackService", "onDestroy")
         super.onDestroy()
     }
 }

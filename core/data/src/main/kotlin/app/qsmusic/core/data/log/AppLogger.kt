@@ -3,7 +3,6 @@ package app.qsmusic.core.data.log
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
-import android.os.Process
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -183,24 +182,8 @@ object AppLogger {
             runCatching { sb.append(redact(file.readText(Charsets.UTF_8))) }
         }
 
-        val logcat = readProcessLogcat()
-        if (logcat.isNotBlank()) {
-            sb.append("\n=== Recent Process Logcat ===\n")
-            sb.append(redact(logcat))
-            if (!sb.endsWith('\n')) sb.append('\n')
-        }
         return sb.toString()
     }
-
-    private fun readProcessLogcat(): String = runCatching {
-        val pid = Process.myPid().toString()
-        val proc = ProcessBuilder("logcat", "-d", "-v", "time", "-t", "200", "--pid=$pid")
-            .redirectErrorStream(true)
-            .start()
-        val text = proc.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        proc.waitFor()
-        text.trim()
-    }.getOrDefault("")
 
     fun defaultExportFileName(): String {
         val stamp = synchronized(fileFormat) { fileFormat.format(Date()) }

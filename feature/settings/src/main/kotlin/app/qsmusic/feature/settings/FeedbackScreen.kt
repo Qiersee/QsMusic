@@ -2,6 +2,8 @@ package app.qsmusic.feature.settings
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
@@ -101,9 +103,7 @@ private class Inbox(val client: FeedbackClient) : ViewModel() {
         ticket = data
         page = Page.DETAIL
         picture = null
-        if (data.getInt("revision") > data.getInt("seen")) {
-            client.get("/tickets/$id/seen", JSONObject().put("revision", data.getInt("revision")))
-        }
+        client.markRead(data)
         if (data.optBoolean("photo")) picture = client.picture(id)
     }
 
@@ -171,96 +171,123 @@ fun FeedbackScreen(contentPadding: PaddingValues, onBack: () -> Unit) {
     BackHandler(onBack = back)
     val title = stringResource(if (vm.page == Page.LIST) R.string.feedback_mine else R.string.feedback_title)
     key(vm.page) {
-        SettingsPage(title, contentPadding, back) {
-            if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Qs.colors.accent)
-            if (vm.error != 0 && vm.page != Page.DETAIL) Text(stringResource(vm.error), color = Qs.colors.accent)
-            when (vm.page) {
-                Page.NEW -> {
-                    SettingsGroup {
-                        CategorySelector(categories, vm.category, !vm.busy) {
-                            focus.clearFocus()
-                            vm.category = it
-                        }
-                        SettingsDivider()
-                        Box(Modifier.fillMaxWidth()) {
-                            Editor(vm.draft, R.string.feedback_body, !vm.busy) { vm.draft = it }
-                            if (vm.draft.isEmpty()) Flight(Modifier.align(Alignment.BottomEnd)
-                                .padding(end = 22.dp, bottom = 34.dp).size(112.dp, 58.dp))
-                        }
-                        vm.photo?.second?.let { Picture(it) }
-                        SettingsRow(stringResource(R.string.feedback_photo), icon = if (vm.photo == null) Icons.drawable.ic_plus else Icons.drawable.ic_close,
-                            value = if (vm.photo != null) UiText.Remove() else null, showChevron = false,
-                            onClick = {
-                                if (!vm.busy) {
-                                    focus.clearFocus()
-                                    if (vm.photo == null) picker.launch("image/*") else vm.photo = null
-                                }
-                            })
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsPage(title, contentPadding, back, actions = { backdrop ->
+            if (vm.page != Page.NEW) {
+                GlassIconButton(backdrop, R.drawable.ic_feedback_refresh, stringResource(R.string.feedback_refresh),
+                    onClick = {
+                        val id = vm.ticket?.optLong("id")
+                        if (vm.page == Page.DETAIL && id != null) vm.work { vm.open(id) }
+                        else vm.refresh()
+                    }, enabled = !vm.busy)
+            }
+        }) {
+            Column(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 640.dp).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Qs.colors.accent)
+                if (vm.error != 0 && vm.page != Page.DETAIL) Text(stringResource(vm.error), color = Qs.colors.accent)
+                when (vm.page) {
+                    Page.NEW -> {
                         SettingsGroup {
-                            SettingsSwitchRow(stringResource(R.string.feedback_device), vm.device, icon = Icons.drawable.ic_info,
-                                onCheckedChange = { if (!vm.busy) vm.device = it }, subtitle = if (vm.device) vm.deviceText else null)
+                            CategorySelector(categories, vm.category, !vm.busy) {
+                                focus.clearFocus()
+                                vm.category = it
+                            }
                             SettingsDivider()
-                            SettingsSwitchRow(stringResource(R.string.feedback_logs), vm.diagnostic != null, icon = Icons.drawable.ic_list,
-                                onCheckedChange = { enabled -> vm.work { vm.diagnostic = if (enabled) vm.client.diagnostics() else null } })
-                            vm.diagnostic?.let {
-                                Text(if (it.isBlank()) stringResource(R.string.feedback_none) else it,
-                                    Modifier.padding(16.dp), color = Qs.colors.secondaryLabel, style = MaterialTheme.typography.bodySmall)
+                            Editor(vm.draft, R.string.feedback_body, !vm.busy) { vm.draft = it }
+                            SettingsDivider()
+                            vm.photo?.second?.let { Picture(it) }
+                            SettingsRow(stringResource(R.string.feedback_photo), icon = if (vm.photo == null) R.drawable.ic_feedback_photo else Icons.drawable.ic_close,
+                                value = if (vm.photo != null) UiText.Remove() else null, showChevron = false,
+                                onClick = {
+                                    if (!vm.busy) {
+                                        focus.clearFocus()
+                                        if (vm.photo == null) picker.launch("image/*") else vm.photo = null
+                                    }
+                                })
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SettingsGroup {
+                                SettingsSwitchRow(stringResource(R.string.feedback_device), vm.device, icon = Icons.drawable.ic_info,
+                                    onCheckedChange = { if (!vm.busy) vm.device = it }, subtitle = if (vm.device) vm.deviceText else null)
+                                SettingsDivider()
+                                SettingsSwitchRow(stringResource(R.string.feedback_logs), vm.diagnostic != null, icon = Icons.drawable.ic_list,
+                                    onCheckedChange = { enabled -> vm.work { vm.diagnostic = if (enabled) vm.client.diagnostics() else null } })
+                                vm.diagnostic?.let {
+                                    Text(if (it.isBlank()) stringResource(R.string.feedback_none) else it,
+                                        Modifier.padding(horizontal = 16.dp, vertical = 12.dp).heightIn(max = 180.dp)
+                                            .verticalScroll(rememberScrollState()), color = Qs.colors.label.copy(alpha = .65f), style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            Text(stringResource(R.string.feedback_privacy), Modifier.padding(horizontal = 14.dp),
+                                color = Qs.colors.label.copy(alpha = .68f), style = MaterialTheme.typography.bodySmall)
+                        }
+                        Submit(vm.draft.isNotBlank() && !vm.busy, vm::send)
+                        if (vm.client.registered) SettingsGroup {
+                            SettingsRow(stringResource(R.string.feedback_mine), onClick = { vm.refresh() })
+                        }
+                    }
+                    Page.LIST -> {
+                        SettingsGroup {
+                            Row(Modifier.fillMaxWidth().clickable(enabled = !vm.busy) {
+                                vm.page = Page.NEW
+                                vm.error = 0
+                            }.padding(horizontal = 18.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(40.dp).background(Qs.colors.accent, RoundedCornerShape(50)),
+                                    contentAlignment = Alignment.Center) {
+                                    Icon(painterResource(Icons.drawable.ic_plus), null, Modifier.size(21.dp),
+                                        tint = androidx.compose.ui.graphics.Color.White)
+                                }
+                                Text(stringResource(R.string.feedback_new), Modifier.weight(1f).padding(horizontal = 12.dp),
+                                    color = Qs.colors.label, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                                Flight(Modifier.size(82.dp, 44.dp))
                             }
                         }
-                        Text(stringResource(R.string.feedback_privacy), Modifier.padding(horizontal = 14.dp),
-                            color = Qs.colors.label.copy(alpha = .68f), style = MaterialTheme.typography.bodySmall)
-                    }
-                    Submit(vm.draft.isNotBlank() && !vm.busy, vm::send)
-                    if (vm.client.registered) SettingsGroup {
-                        SettingsRow(stringResource(R.string.feedback_mine), onClick = { vm.refresh() })
-                    }
-                }
-                Page.LIST -> {
-                    Button(onClick = { vm.page = Page.NEW; vm.error = 0 }, enabled = !vm.busy,
-                        modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Qs.colors.accent)) {
-                        Icon(painterResource(Icons.drawable.ic_plus), null, Modifier.size(17.dp))
-                        Spacer(Modifier.width(7.dp))
-                        Text(stringResource(R.string.feedback_new))
-                    }
-                    SettingsGroup {
-                        SettingsRow(stringResource(R.string.feedback_refresh), onClick = { vm.refresh() })
-                        if (vm.items.isEmpty() && !vm.busy && vm.error == 0) SettingsRow(stringResource(R.string.feedback_empty))
-                        vm.items.forEach { t ->
-                            SettingsDivider()
-                            val id = t.getLong("id")
-                            val status = states[t.getInt("status")]
-                            TicketRow(t, categories[t.getInt("category")], status) { vm.work { vm.open(id) } }
+                        if (vm.items.isEmpty() && !vm.busy && vm.error == 0) {
+                            Text(stringResource(R.string.feedback_empty), Modifier.align(Alignment.CenterHorizontally)
+                                .padding(vertical = 48.dp), color = Qs.colors.label.copy(alpha = .65f))
                         }
-                        if (vm.more) SettingsRow(UiText.More(), onClick = { vm.refresh(true) })
+                        if (vm.items.isNotEmpty() || vm.more) SettingsGroup {
+                            vm.items.forEachIndexed { index, t ->
+                                if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 18.dp),
+                                    color = Qs.colors.label.copy(alpha = .10f))
+                                val id = t.getLong("id")
+                                key(id) {
+                                    TicketRow(t, categories[t.getInt("category")], states[t.getInt("status")]) {
+                                        vm.work { vm.open(id) }
+                                    }
+                                }
+                            }
+                            if (vm.more) SettingsRow(UiText.More(), onClick = { vm.refresh(true) })
+                        }
+                        if (vm.client.registered) DeleteAction(stringResource(R.string.feedback_erase), !vm.busy) { deleting = true }
                     }
-                    if (vm.client.registered) SettingsGroup {
-                        SettingsRow(stringResource(R.string.feedback_erase), destructive = true,
-                            onClick = { if (!vm.busy) deleting = true })
+                    Page.DETAIL -> vm.ticket?.let { t ->
+                        Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TicketHeading(t, categories[t.getInt("category")], states[t.getInt("status")])
+                            val info = listOf(t.optString("fixed"), t.optString("device")).filter { it.isNotBlank() }
+                            if (info.isNotEmpty()) Text(info.joinToString(" · "), color = Qs.colors.label.copy(alpha = .65f),
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                        Bubble(t)
+                        vm.picture?.let { Picture(it) }
+                        val messages = t.getJSONArray("messages")
+                        repeat(messages.length()) { Bubble(messages.getJSONObject(it)) }
+                        SettingsGroup {
+                            Editor(vm.reply, R.string.feedback_reply, !vm.busy) { vm.reply = it }
+                            if (vm.error != 0) Text(stringResource(vm.error), Modifier.padding(horizontal = 16.dp), color = Qs.colors.accent)
+                            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Counter(vm.reply)
+                                Spacer(Modifier.weight(1f))
+                                Submit(vm.reply.isNotBlank() && !vm.busy, vm::send, Modifier)
+                            }
+                        }
+                        DeleteAction(UiText.Delete(), !vm.busy) { deleting = true }
                     }
                 }
-                Page.DETAIL -> vm.ticket?.let { t ->
-                    val id = t.getLong("id")
-                    SettingsGroup {
-                        SettingsRow("#$id · " + categories[t.getInt("category")], value = states[t.getInt("status")],
-                            subtitle = listOf(t.optString("fixed"), t.optString("device")).filter { it.isNotBlank() }.joinToString(" · "))
-                        SettingsDivider()
-                        SettingsRow(stringResource(R.string.feedback_refresh), onClick = { vm.work { vm.open(id) } })
-                    }
-                    Bubble(t)
-                    vm.picture?.let { Picture(it) }
-                    val messages = t.getJSONArray("messages")
-                    repeat(messages.length()) { Bubble(messages.getJSONObject(it)) }
-                    SettingsGroup { Editor(vm.reply, R.string.feedback_reply, !vm.busy) { vm.reply = it } }
-                    if (vm.error != 0) Text(stringResource(vm.error), color = Qs.colors.accent)
-                    Submit(vm.reply.isNotBlank() && !vm.busy, vm::send)
-                    SettingsGroup {
-                        SettingsRow(UiText.Delete(), destructive = true, onClick = { if (!vm.busy) deleting = true })
-                    }
-                }
+                Spacer(Modifier.imePadding().height(24.dp))
             }
-            Spacer(Modifier.imePadding().height(24.dp))
         }
     }
     if (deleting) AlertDialog(onDismissRequest = { deleting = false },
@@ -283,9 +310,19 @@ fun FeedbackScreen(contentPadding: PaddingValues, onBack: () -> Unit) {
 }
 
 @Composable
-private fun Submit(enabled: Boolean, send: () -> Unit) {
-    Button(onClick = send, enabled = enabled, modifier = Modifier.fillMaxWidth().height(50.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Qs.colors.accent)) {
+private fun ColumnScope.DeleteAction(label: String, enabled: Boolean, onClick: () -> Unit) {
+    TextButton(onClick, enabled = enabled, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp),
+        colors = ButtonDefaults.textButtonColors(contentColor = Qs.colors.label.copy(alpha = .65f))) {
+        Icon(painterResource(Icons.drawable.ic_trash), null, Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun Submit(enabled: Boolean, send: () -> Unit, modifier: Modifier = Modifier.fillMaxWidth()) {
+    Button(onClick = send, enabled = enabled, modifier = modifier.heightIn(min = 48.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = Qs.colors.accent, contentColor = androidx.compose.ui.graphics.Color.White)) {
         Icon(painterResource(Icons.drawable.ic_arrow_up), null, Modifier.size(17.dp))
         Spacer(Modifier.width(7.dp))
         Text(stringResource(R.string.feedback_send), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
@@ -299,12 +336,26 @@ private fun Picture(bitmap: Bitmap) {
 
 @Composable
 private fun Editor(text: String, hint: Int, enabled: Boolean, change: (String) -> Unit) {
+    val creating = hint == R.string.feedback_body
     TextField(text, { if (it.length <= 3000) change(it) }, enabled = enabled, modifier = Modifier.fillMaxWidth(),
-        minLines = if (hint == R.string.feedback_body) 5 else 3, maxLines = 9, placeholder = { Text(stringResource(hint), color = Qs.colors.label.copy(alpha = .62f)) },
-        supportingText = { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { Text(text.length.toString() + " / 3000") } },
+        textStyle = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+        minLines = if (creating) 5 else 2, maxLines = 9,
+        placeholder = { Text(stringResource(hint), color = Qs.colors.label.copy(alpha = .65f)) },
         colors = TextFieldDefaults.colors(focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
             unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent, cursorColor = Qs.colors.accent,
             focusedTextColor = Qs.colors.label, unfocusedTextColor = Qs.colors.label, focusedContainerColor = groupCardColor, unfocusedContainerColor = groupCardColor))
+    if (creating) Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.Bottom) {
+        if (text.isEmpty()) Flight(Modifier.size(80.dp, 42.dp))
+        Spacer(Modifier.weight(1f))
+        Counter(text)
+    }
+}
+
+@Composable
+private fun Counter(text: String) {
+    Text("${text.length} / 3000", style = MaterialTheme.typography.bodySmall,
+        color = if (text.length >= 2900) Qs.colors.accent else Qs.colors.label.copy(alpha = .65f))
 }
 
 @Composable
@@ -313,10 +364,13 @@ private fun Bubble(data: JSONObject) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (admin) Alignment.Start else Alignment.End) {
         val author = stringResource(if (admin) R.string.feedback_developer else R.string.feedback_you)
         Text(author + " · " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(data.getLong("created"))),
-            style = MaterialTheme.typography.bodySmall, color = Qs.colors.secondaryLabel)
-        Text(data.getString("body"), Modifier.widthIn(max = 340.dp).padding(top = 6.dp)
-            .background(if (admin) groupCardColor else Qs.colors.accent.copy(alpha = .12f), RoundedCornerShape(18.dp))
-            .padding(14.dp), color = Qs.colors.label)
+            style = MaterialTheme.typography.bodySmall, color = Qs.colors.label.copy(alpha = .65f))
+        Text(data.getString("body"), Modifier.padding(start = if (admin) 0.dp else 32.dp, end = if (admin) 32.dp else 0.dp, top = 5.dp).widthIn(max = 460.dp)
+            .background(if (admin) groupCardColor else Qs.colors.accent.copy(alpha = .12f), RoundedCornerShape(
+                topStart = if (admin) 5.dp else 19.dp, topEnd = if (admin) 19.dp else 5.dp,
+                bottomStart = 19.dp, bottomEnd = 19.dp))
+            .padding(horizontal = 16.dp, vertical = 12.dp), color = Qs.colors.label,
+            style = MaterialTheme.typography.bodyLarge, lineHeight = 24.sp)
     }
 }
 
@@ -348,18 +402,35 @@ private fun CategorySelector(labels: List<String>, selected: Int, enabled: Boole
 @Composable
 private fun TicketRow(ticket: JSONObject, category: String, status: String, open: () -> Unit) {
     val unread = ticket.getInt("unread") != 0
-    val date = DateFormat.getDateInstance(DateFormat.SHORT).format(Date(ticket.getLong("updated")))
-    Column(Modifier.fillMaxWidth().clickable(onClick = open).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val date = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(ticket.getLong("updated")))
+    Column(Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        TicketHeading(ticket, category, status)
+        Text(ticket.getString("summary").trim(), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            fontSize = 16.sp, lineHeight = 23.sp, fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
+            color = Qs.colors.label)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("#" + ticket.getLong("id") + "  ·  " + category, Modifier.weight(1f),
-                style = MaterialTheme.typography.labelMedium, color = Qs.colors.secondaryLabel)
-            Text(date, style = MaterialTheme.typography.bodySmall, color = Qs.colors.secondaryLabel)
+            Text(date, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Qs.colors.label.copy(alpha = .65f))
+            if (unread) Text("●  " + stringResource(R.string.feedback_unread),
+                color = Qs.colors.accent, style = MaterialTheme.typography.labelMedium)
+            Icon(painterResource(Icons.drawable.ic_chevron_right), null,
+                Modifier.padding(start = 8.dp).size(13.dp), tint = Qs.colors.label.copy(alpha = .65f))
         }
-        Text(ticket.getString("summary"), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Qs.colors.label)
-        Text(if (unread) "● " + stringResource(R.string.feedback_unread) + " · " + status else status,
-            style = MaterialTheme.typography.labelMedium, color = if (unread) Qs.colors.accent else Qs.colors.secondaryLabel)
+    }
+}
+
+@Composable
+private fun TicketHeading(ticket: JSONObject, category: String, status: String) {
+    val state = ticket.getInt("status")
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(category + "  #" + ticket.getLong("id"), Modifier.weight(1f).padding(end = 10.dp),
+            color = Qs.colors.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Row(Modifier.widthIn(max = 154.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (state == 4) Icon(painterResource(Icons.drawable.ic_check), null,
+                Modifier.padding(end = 4.dp).size(14.dp), tint = Qs.colors.label.copy(alpha = .65f))
+            Text(status, style = MaterialTheme.typography.labelMedium,
+                color = if (state == 2) Qs.colors.accent else Qs.colors.label.copy(alpha = .65f))
+        }
     }
 }
 

@@ -14,11 +14,14 @@ internal fun trustedPage(url: String?, origin: String): Boolean = runCatching {
         uri.host != null && "https://" + uri.host == origin
 }.getOrDefault(false)
 
-internal fun PermissionRequest.grantMediaOnly(origins: Set<String>) {
+internal fun PermissionRequest.grantMediaOnly(origins: Set<String>): Boolean {
     val media = PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID
     if (media in resources && origins.any { trustedPage(origin.toString(), it) }) {
         grant(arrayOf(media))
-    } else deny()
+        return true
+    }
+    deny()
+    return false
 }
 
 internal fun WebView.installPlayerBridge(

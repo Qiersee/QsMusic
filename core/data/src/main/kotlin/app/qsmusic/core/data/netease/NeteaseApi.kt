@@ -1,5 +1,8 @@
 package app.qsmusic.core.data.netease
 
+import app.qsmusic.core.data.log.NetworkTrace
+import app.qsmusic.core.data.log.Engine
+
 import app.qsmusic.core.model.UiText
 
 import app.qsmusic.core.model.Album
@@ -57,7 +60,7 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    private val client = OkHttpClient.Builder()
+    private val client = OkHttpClient.Builder().eventListenerFactory { NetworkTrace(Engine.NeteaseApi) }
         .cookieJar(cookieJar)
         .proxy(Proxy.NO_PROXY)
         .connectTimeout(15, TimeUnit.SECONDS)

@@ -1,5 +1,8 @@
 package app.qsmusic.core.data.lyrics
 
+import app.qsmusic.core.data.log.NetworkTrace
+import app.qsmusic.core.data.log.Engine
+
 import android.content.Context
 import app.qsmusic.core.data.kugou.KugouApi
 import app.qsmusic.core.data.netease.NeteaseApi
@@ -174,7 +177,7 @@ class LyricsRepository @Inject constructor(
         offsetPrefs.edit().remove(trackKey).apply()
         _offsets.update { it - trackKey }
     }
-    private val http = OkHttpClient.Builder()
+    private val http = OkHttpClient.Builder().eventListenerFactory { NetworkTrace(Engine.LyricsRepository) }
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         .build()

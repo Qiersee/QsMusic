@@ -273,6 +273,11 @@ fun QsMusicApp() {
     val appSettings by appVm.settings.collectAsState()
     val appMessage by appVm.message.collectAsState()
     val updateBanner by appVm.updateBanner.collectAsState()
+    val feedbackBanner by appVm.feedbackBanner.collectAsState()
+    val inFeedback = activeEntry?.destination?.route == Routes.FEEDBACK
+    LaunchedEffect(inFeedback) {
+        if (inFeedback) appVm.dismissFeedbackBanner()
+    }
     val appContext = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(appMessage) {
         appMessage?.let { android.widget.Toast.makeText(appContext, it, android.widget.Toast.LENGTH_SHORT).show(); appVm.consumeMessage() }
@@ -760,17 +765,27 @@ fun QsMusicApp() {
                 )
                 }
                 }
-                UpdateBannerOverlay(
-                    release = updateBanner,
+                val showReply = feedbackBanner && !inFeedback
+                StartupBannerOverlay(
+                    label = when {
+                        showReply -> androidx.compose.ui.res.stringResource(app.qsmusic.R.string.feedback_reply_banner)
+                        updateBanner != null -> "检测到新版本 →"
+                        else -> null
+                    },
                     backdrop = backdrop,
-                    onDismiss = appVm::dismissUpdateBanner,
-                    onOpen = { rel ->
-                        appVm.dismissUpdateBanner()
-                        runCatching {
-                            appContext.startActivity(
-                                android.content.Intent(android.content.Intent.ACTION_VIEW, rel.url.toUri())
-                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                            )
+                    onDismiss = { if (showReply) appVm.dismissFeedbackBanner() else appVm.dismissUpdateBanner() },
+                    onOpen = {
+                        if (showReply) {
+                            appVm.dismissFeedbackBanner()
+                            nav.navigate(Routes.FEEDBACK) { launchSingleTop = true }
+                        } else updateBanner?.let { rel ->
+                            appVm.dismissUpdateBanner()
+                            runCatching {
+                                appContext.startActivity(
+                                    android.content.Intent(android.content.Intent.ACTION_VIEW, rel.url.toUri())
+                                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }
                         }
                     },
                     modifier = Modifier
@@ -787,23 +802,23 @@ fun QsMusicApp() {
 }
 
 @Composable
-private fun UpdateBannerOverlay(
-    release: app.qsmusic.core.data.update.ReleaseInfo?,
+private fun StartupBannerOverlay(
+    label: String?,
     backdrop: com.kyant.backdrop.Backdrop,
     onDismiss: () -> Unit,
-    onOpen: (app.qsmusic.core.data.update.ReleaseInfo) -> Unit,
+    onOpen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var latest by remember { mutableStateOf(release) }
-    if (release != null) latest = release
-    LaunchedEffect(release) {
-        if (release != null) {
+    var latest by remember { mutableStateOf(label) }
+    if (label != null) latest = label
+    LaunchedEffect(label) {
+        if (label != null) {
             kotlinx.coroutines.delay(5_000L)
             onDismiss()
         }
     }
     androidx.compose.animation.AnimatedVisibility(
-        visible = release != null,
+        visible = label != null,
         enter = androidx.compose.animation.slideInHorizontally(
             animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
             initialOffsetX = { it + 80 },
@@ -817,7 +832,7 @@ private fun UpdateBannerOverlay(
         ) + androidx.compose.animation.fadeOut(tween(150)),
         modifier = modifier,
     ) {
-        val rel = latest ?: return@AnimatedVisibility
+        val title = latest ?: return@AnimatedVisibility
         androidx.compose.foundation.layout.Row(
             modifier = Modifier
                 .liquidGlass(backdrop)
@@ -843,11 +858,11 @@ private fun UpdateBannerOverlay(
             Box(
                 modifier = Modifier
                     .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
-                    .clickable { onOpen(rel) }
+                    .clickable(enabled = label != null, onClick = onOpen)
                     .padding(horizontal = 4.dp, vertical = 4.dp),
             ) {
                 androidx.compose.material3.Text(
-                    text = "检测到新版本 →",
+                    text = title,
                     style = androidx.compose.material3.MaterialTheme.typography.labelLarge.copy(
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                     ),

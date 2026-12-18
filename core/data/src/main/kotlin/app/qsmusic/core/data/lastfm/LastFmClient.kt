@@ -1,5 +1,8 @@
 package app.qsmusic.core.data.lastfm
 
+import app.qsmusic.core.data.log.NetworkTrace
+import app.qsmusic.core.data.log.Engine
+
 import android.content.Context
 import app.qsmusic.core.recommend.ListeningStatsRepository
 import app.qsmusic.core.recommend.ScrobbleRecord
@@ -44,7 +47,7 @@ class LastFmClient @Inject constructor(
     @ApplicationContext context: Context,
     private val statsRepo: ListeningStatsRepository,
 ) {
-    private val http = OkHttpClient.Builder()
+    private val http = OkHttpClient.Builder().eventListenerFactory { NetworkTrace(Engine.LastFmClient) }
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
         .build()

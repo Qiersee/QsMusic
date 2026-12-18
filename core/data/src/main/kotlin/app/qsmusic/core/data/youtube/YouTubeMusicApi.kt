@@ -1,5 +1,8 @@
 package app.qsmusic.core.data.youtube
 
+import app.qsmusic.core.data.log.NetworkTrace
+import app.qsmusic.core.data.log.Engine
+
 import app.qsmusic.core.model.UiText
 
 import app.qsmusic.core.data.artist.withCatalog
@@ -38,7 +41,7 @@ class YouTubeMusicApi @Inject constructor(
     @dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context,
 ) {
     private val prefs = context.getSharedPreferences("youtube_auth", android.content.Context.MODE_PRIVATE)
-    private val http = OkHttpClient.Builder()
+    private val http = OkHttpClient.Builder().eventListenerFactory { NetworkTrace(Engine.YouTubeMusicApi) }
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()

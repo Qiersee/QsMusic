@@ -1,5 +1,8 @@
 package app.qsmusic.core.data.spotify
 
+import app.qsmusic.core.data.log.NetworkTrace
+import app.qsmusic.core.data.log.Engine
+
 import app.qsmusic.core.model.UiText
 
 import android.content.Context
@@ -30,7 +33,7 @@ data class SpotifyProfile(val id: String, val name: String, val avatarUrl: Strin
 @Singleton
 class SpotifyAuth @Inject constructor(@ApplicationContext context: Context) {
     private val prefs = context.getSharedPreferences("spotify_auth", Context.MODE_PRIVATE)
-    private val http = OkHttpClient.Builder()
+    private val http = OkHttpClient.Builder().eventListenerFactory { NetworkTrace(Engine.SpotifyAuth) }
         .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
         .build()

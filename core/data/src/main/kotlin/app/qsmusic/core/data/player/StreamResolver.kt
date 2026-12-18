@@ -1,5 +1,6 @@
 package app.qsmusic.core.data.player
 
+import app.qsmusic.core.data.log.*
 import app.qsmusic.core.model.UiText
 
 import android.net.Uri
@@ -37,6 +38,8 @@ class StreamResolver(
         }
         val quality = uri.getQueryParameter("q")?.let { runCatching { app.qsmusic.core.model.AudioQuality.valueOf(it) }.getOrNull() }
             ?: runBlocking { settings.currentQuality() }
+        val trace = PlaybackTrace(Engine.Resolver)
+        trace.mark(Step.RESOLVE, ResultCode.BEGIN)
         val url = try {
             when (uri.host) {
                 Source.Netease.name.lowercase() -> runBlocking {
@@ -57,12 +60,10 @@ class StreamResolver(
                 else -> throw IOException(UiText.PlaybackUnavailableFromThisSource())
             }
         } catch (e: Throwable) {
-            app.qsmusic.core.data.log.AppLogger.e("StreamResolver", "Failed to resolve ${uri.host}/$id quality=$quality", e)
+            trace.mark(Step.RESOLVE, failureKind(e))
             throw e
         }
-        val scheme = runCatching { Uri.parse(url).scheme }.getOrNull()
-        val host = runCatching { Uri.parse(url).host }.getOrNull()
-        app.qsmusic.core.data.log.AppLogger.i("StreamResolver", "Resolved ${uri.host}/$id quality=$quality -> $scheme://$host")
+        trace.mark(Step.RESOLVE)
         val builder = dataSpec.buildUpon().setUri(Uri.parse(url))
         if (uri.host == Source.Bilibili.name.lowercase()) {
             builder.setHttpRequestHeaders(
