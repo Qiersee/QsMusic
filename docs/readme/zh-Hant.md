@@ -7,9 +7,11 @@
 
 </details>
 
-這個專案的開發時間很短，還在持續改進，有些地方尚不成熟。
-
 喜歡的歌散落在不同平台，聽歌時卻只想打開一個播放器。QsMusic 讓你在同一個 Android 應用程式裡搜尋、管理歌單、收藏和播放音樂。
+
+**[官網下載 APK](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [版本紀錄](https://github.com/Qiersee/QsMusic/releases) · Android 13 以上
+
+這個專案的開發時間很短，還在持續改進，有些地方尚不成熟。
 
 ## 介面預覽
 
@@ -22,11 +24,23 @@
 ## 聽音樂
 
 - **跨平台搜尋** — 搜尋歌曲、專輯或藝人，也可以指定音樂來源。
+- **瀏覽平台** — 在「平台」頁選擇音樂服務，查看推薦、排行榜或個人歌單。此頁面仍在預覽階段。
 - **個人資料庫** — 瀏覽歌單、收藏和最近播放，自訂首頁內容與順序。
-- **播放與歌詞** — 查看同步歌詞、調整時間差、管理待播佇列或設定睡眠計時器。
+- **播放佇列** — 調整接下來要聽的歌曲，或自訂睡眠計時器的時間。
+- **播放與音效** — 將本機音樂加入佇列，調整等化器和響度平衡，也能單獨設定迷你播放器的玻璃材質。
+- **同步歌詞** — 長按播放器底部的歌詞按鈕切換來源。可調整時間偏移、顯示懸浮歌詞，並讓有逐詞時間標記的西文歌詞逐字母亮起。
+- **離線聆聽** — 設定自動快取和容量上限。支援下載的平台還能批次下載歌曲並指定儲存資料夾。
 - **探索音樂** — 辨識正在播放的歌曲，依裝置上的聆聽紀錄取得推薦。
 
-預設支援網易雲音樂、QQ 音樂、酷狗音樂、Apple Music 和 YouTube Music。截圖也展示了選用的 Spotify 整合。登入、搜尋、播放和資料庫功能因平台、帳號權限、訂閱、地區及裝置而異。
+預設支援網易雲音樂、QQ 音樂、酷狗音樂、嗶哩嗶哩、汽水音樂、Apple Music 和 YouTube Music。截圖也展示了選用的 Spotify 整合。登入、搜尋、播放和資料庫功能因平台、帳號權限、訂閱、地區及裝置而異。
+
+換手機時，可用 ZIP 移轉設定、播放與搜尋紀錄、聆聽統計及歌詞偏好。備份未加密，不含登入憑證、音樂檔案或雲端歌單。匯入會覆寫對應的本機資料。
+
+## 用 QsmCore 打造播放器
+
+[QsmCore](https://github.com/Qiersee/QsmCore) 是從 QsMusic 獨立出來的 Kotlin/JVM 程式庫，提供跨曲庫搜尋、播放佇列、切換音源時保留進度、同步歌詞與 Android 介接工具。可先用兩個本機範例音源離線試聽。商業平台的用戶端、登入與授權需自行實作。
+
+[中文入門](https://github.com/Qiersee/QsmCore/blob/main/README_CN.md) · [API](https://github.com/Qiersee/QsmCore/blob/main/docs/api.md) · [Android](https://github.com/Qiersee/QsmCore/blob/main/docs/android.md) · [加入音源](https://github.com/Qiersee/QsmCore/blob/main/docs/provider_CN.md)
 
 ## 介面語言
 

@@ -7,9 +7,11 @@
 
 </details>
 
-Le projet est encore jeune. Nous continuons à l’améliorer et certaines fonctions restent à affiner.
-
 Vos morceaux préférés sont éparpillés entre plusieurs services ? QsMusic réunit la recherche, les playlists, les favoris et la lecture dans une seule application Android.
+
+**[Télécharger l’APK](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [Notes de version](https://github.com/Qiersee/QsMusic/releases) · Android 13 ou version ultérieure
+
+Le projet est encore jeune. Nous continuons à l’améliorer et certaines fonctions restent à affiner.
 
 ## Aperçu
 
@@ -22,11 +24,23 @@ Vos morceaux préférés sont éparpillés entre plusieurs services ? QsMusic r�
 ## Écouter de la musique
 
 - **Recherche multiservice** — Recherchez un titre, un album ou un artiste et filtrez les résultats par service.
+- **Explorer un service** — L’onglet Plateformes, en avant-première, regroupe les recommandations, les classements et vos playlists par service.
 - **Bibliothèque** — Retrouvez playlists, favoris et écoutes récentes. Choisissez les éléments de l’accueil et leur ordre.
-- **Lecture et paroles** — Suivez les paroles synchronisées, ajustez leur décalage, gérez la file d’attente ou programmez l’arrêt de la lecture.
+- **File de lecture** — Réorganisez les titres à venir ou réglez la minuterie de sommeil.
+- **Lecture et son** — Ajoutez des morceaux locaux à la file, réglez l’égaliseur et la normalisation du volume, puis choisissez l’effet de verre du mini-lecteur.
+- **Suivre les paroles** — Maintenez le bouton des paroles en bas du lecteur pour changer de source. Ajustez le décalage ou affichez les paroles en surimpression. Avec un minutage par mot, le texte en alphabet latin peut s’éclairer lettre par lettre.
+- **Écoute hors ligne** — Configurez le cache automatique et sa taille maximale. Si le service le permet, téléchargez plusieurs titres dans le dossier de votre choix.
 - **Découverte** — Identifiez un morceau en cours de lecture et recevez des suggestions selon votre historique local.
 
-Les services proposés par défaut sont NetEase Cloud Music, QQ Music, KuGou Music, Apple Music et YouTube Music. Les captures montrent aussi Spotify, en option. Les possibilités de connexion, recherche, lecture et gestion de la bibliothèque varient selon le service, les droits du compte, l’abonnement, la région et l’appareil.
+Les services proposés par défaut sont NetEase Cloud Music, QQ Music, KuGou Music, Bilibili, Soda Music, Apple Music et YouTube Music. Les captures montrent aussi Spotify, en option. Les possibilités de connexion, recherche, lecture et gestion de la bibliothèque varient selon le service, les droits du compte, l’abonnement, la région et l’appareil.
+
+Une sauvegarde ZIP permet de transférer les réglages, les historiques de lecture et de recherche, les statistiques et les préférences de paroles. Cette archive non chiffrée exclut les identifiants, les fichiers audio et les playlists en ligne. L’importation remplace les données locales correspondantes.
+
+## Créer un lecteur avec QsmCore
+
+Issue de QsMusic, la bibliothèque Kotlin/JVM [QsmCore](https://github.com/Qiersee/QsmCore) permet de rechercher dans plusieurs catalogues, de gérer la file de lecture, de conserver la position lors d’un changement de source et de synchroniser les paroles. Elle propose des adaptateurs Android et deux sources de démonstration hors ligne. Pour les services commerciaux, vous fournissez les clients, la connexion et les autorisations.
+
+[Bien démarrer](https://github.com/Qiersee/QsmCore) · [API](https://github.com/Qiersee/QsmCore/blob/main/docs/api.md) · [Android](https://github.com/Qiersee/QsmCore/blob/main/docs/android.md) · [Ajouter une source](https://github.com/Qiersee/QsmCore/blob/main/docs/provider.md)
 
 ## Langue de l’interface
 

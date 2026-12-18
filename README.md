@@ -7,9 +7,11 @@
 
 </details>
 
-此项目的开发时间很短，尚在进步，仍有不成熟的地方。
+喜欢的歌散落在不同平台，听歌时却只想打开一个播放器。用 QsMusic，你可以在 Android 上搜索多个曲库，把手机里的音乐和在线歌曲加入同一条播放队列。
 
-喜欢的歌散落在不同平台，听歌时却只想打开一个播放器。QsMusic 把搜索、歌单、收藏和播放放在同一个 Android 应用里。
+**[官网下载 APK](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [版本记录](https://github.com/Qiersee/QsMusic/releases) · Android 13 及以上
+
+这个项目的开发时间很短，仍有不成熟的地方，请海涵。
 
 ## 界面预览
 
@@ -22,11 +24,23 @@
 ## 听歌
 
 - **跨平台搜索**　按歌曲、专辑或艺人查找，也可以指定音源。
+- **浏览平台**　在「平台」页选择一个音乐服务，浏览它的推荐、榜单或个人歌单。这个页面仍在预览中。
 - **个人资料库**　浏览歌单、收藏和最近播放，按自己的习惯调整首页内容。
-- **播放与歌词**　查看同步歌词、调整歌词时间、管理待播队列，或设置睡眠定时。
+- **播放队列**　调整接下来要听的歌曲，也可以在睡前设定音乐停止播放的时间。
+- **播放与音效**　把本地音乐加入队列，调整均衡器和响度均衡，为迷你播放器单独选择玻璃材质。
+- **跟着歌词唱**　长按播放器底部的歌词按钮切换来源。支持调整时间偏移、显示悬浮歌词，也能让带逐词时间戳的西文歌词逐字母高亮。
+- **离线收听**　设置自动缓存和容量上限。在支持下载的平台上，可以批量下载歌曲并选择保存目录。
 - **发现音乐**　通过听歌识曲查找正在播放的歌曲，结合本地收听记录获取推荐。
 
-默认支持接入网易云音乐、QQ 音乐、酷狗音乐、Apple Music 和 YouTube Music。截图包含可选的 Spotify 集成。各平台的登录、搜索、播放与资料库功能有所不同，可用范围取决于账号权限、订阅、地区和设备环境。
+可接入网易云音乐、QQ 音乐、酷狗音乐、哔哩哔哩、汽水音乐、Apple Music 和 YouTube Music。Spotify 默认关闭，需自行配置 Client ID。各平台可用功能取决于账号权限、订阅、地区和设备环境。
+
+换手机时，可以用 ZIP 迁移设置、播放与搜索记录、听歌统计和歌词偏好。备份未加密，不含登录凭据、音乐文件或云端歌单。导入会覆盖对应的本地数据。
+
+## 用 QsmCore 构建播放器
+
+想在自己的播放器里搜索多个曲库、切换音源时保留进度，或同步显示歌词？我们把这些能力从 QsMusic 独立成了 [QsmCore](https://github.com/Qiersee/QsmCore)。这个 Kotlin/JVM 库提供播放队列和 Android 适配器，可先用两个本地示例音源离线体验。接入商业平台时，需自行提供服务客户端、登录和授权逻辑。
+
+[中文入门](https://github.com/Qiersee/QsmCore/blob/main/README_CN.md) · [API](https://github.com/Qiersee/QsmCore/blob/main/docs/api.md) · [Android](https://github.com/Qiersee/QsmCore/blob/main/docs/android.md) · [接入音源](https://github.com/Qiersee/QsmCore/blob/main/docs/provider_CN.md)
 
 ## 界面语言
 

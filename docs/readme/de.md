@@ -7,9 +7,11 @@
 
 </details>
 
-Das Projekt ist noch jung. Wir arbeiten weiter daran, denn einige Funktionen brauchen noch Feinschliff.
-
 Deine Lieblingsmusik ist auf mehrere Dienste verteilt? Mit QsMusic kannst du in einer Android-App Musik suchen und abspielen, Playlists verwalten und Favoriten speichern.
+
+**[APK herunterladen](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [Versionshinweise](https://github.com/Qiersee/QsMusic/releases) · Ab Android 13
+
+Das Projekt ist noch jung. Wir arbeiten weiter daran, denn einige Funktionen brauchen noch Feinschliff.
 
 ## Einblicke
 
@@ -22,11 +24,23 @@ Deine Lieblingsmusik ist auf mehrere Dienste verteilt? Mit QsMusic kannst du in 
 ## Musik hören
 
 - **Dienstübergreifende Suche** — Suche nach Titeln, Alben oder Künstlern und grenze die Ergebnisse auf einen Dienst ein.
+- **Dienste erkunden** — Im Tab „Plattformen“ findest du je nach Dienst Empfehlungen, Charts und eigene Playlists. Der Tab ist als Vorschau verfügbar.
 - **Mediathek** — Öffne Playlists, Favoriten und zuletzt gehörte Titel. Bestimme Inhalt und Reihenfolge der Startseite.
-- **Wiedergabe und Liedtexte** — Lies synchronisierte Texte, passe den Zeitversatz an, bearbeite die Warteschlange oder stelle den Einschlaftimer.
+- **Warteschlange** — Ändere die Reihenfolge der Titel oder stelle den Sleep-Timer ein.
+- **Wiedergabe und Klang** — Füge lokale Titel zur Warteschlange hinzu, passe Equalizer und Lautstärkeanpassung an und wähle den Glaseffekt für den Miniplayer separat aus.
+- **Liedtexte mitlesen** — Halte die Liedtexttaste unten im Player gedrückt, um die Quelle zu wechseln. Passe den Zeitversatz an oder blende den Text über anderen Apps ein. Bei Zeitangaben pro Wort lassen sich lateinische Buchstaben einzeln hervorheben.
+- **Offline hören** — Lege ein Limit für den automatischen Cache fest. Bei unterstützten Diensten kannst du mehrere Titel auf einmal in einen Ordner deiner Wahl herunterladen.
 - **Musik entdecken** — Erkenne gerade laufende Musik und erhalte Empfehlungen anhand deines lokalen Hörverlaufs.
 
-Standardmäßig verfügbar sind NetEase Cloud Music, QQ Music, KuGou Music, Apple Music und YouTube Music. Die Bilder zeigen auch die optionale Spotify-Anbindung. Anmeldung, Suche, Wiedergabe und Mediathek hängen vom Dienst, den Kontorechten, dem Abo, der Region und dem Gerät ab.
+Standardmäßig verfügbar sind NetEase Cloud Music, QQ Music, KuGou Music, Bilibili, Soda Music, Apple Music und YouTube Music. Die Bilder zeigen auch die optionale Spotify-Anbindung. Anmeldung, Suche, Wiedergabe und Mediathek hängen vom Dienst, den Kontorechten, dem Abo, der Region und dem Gerät ab.
+
+Mit einer ZIP-Datei überträgst du Einstellungen, Hör- und Suchverlauf, Hörstatistiken und Liedtextoptionen. Das unverschlüsselte Archiv enthält keine Zugangsdaten, Musikdateien oder Cloud-Playlists. Der Import überschreibt die entsprechenden lokalen Daten.
+
+## Einen Player mit QsmCore entwickeln
+
+Die aus QsMusic hervorgegangene Kotlin/JVM-Bibliothek [QsmCore](https://github.com/Qiersee/QsmCore) durchsucht mehrere Kataloge, verwaltet die Warteschlange, behält beim Quellenwechsel die Wiedergabeposition bei und synchronisiert Liedtexte. Sie bietet Android-Adapter und zwei Offline-Demoquellen. Clients, Anmeldung und Autorisierung für kommerzielle Dienste implementierst du selbst.
+
+[Einstieg](https://github.com/Qiersee/QsmCore) · [API](https://github.com/Qiersee/QsmCore/blob/main/docs/api.md) · [Android](https://github.com/Qiersee/QsmCore/blob/main/docs/android.md) · [Quelle hinzufügen](https://github.com/Qiersee/QsmCore/blob/main/docs/provider.md)
 
 ## Sprache
 

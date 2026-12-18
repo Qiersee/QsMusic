@@ -7,9 +7,11 @@
 
 </details>
 
-QsMusic is still young. We’re improving it, and some features may feel unfinished.
-
 Your favorite songs may live on different services. With QsMusic you can search, manage playlists, save favorites and play music in one Android app.
+
+**[Download APK](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [Release notes](https://github.com/Qiersee/QsMusic/releases) · Android 13 or later
+
+QsMusic is still young. We’re improving it, and some features may feel unfinished.
 
 ## Screenshots
 
@@ -22,11 +24,23 @@ Your favorite songs may live on different services. With QsMusic you can search,
 ## Listening
 
 - **Search across services** — Find songs, albums or artists, or narrow results to one service.
+- **Explore one service** — Open the Platforms tab to browse recommendations, charts or personal playlists. This tab is in preview.
 - **Your library** — Browse playlists, favorites and recent plays. Choose what appears on Home and in what order.
-- **Playback and lyrics** — Follow synced lyrics, adjust their timing, edit the queue or set a sleep timer.
+- **Up next** — Reorder the queue or set a custom sleep timer.
+- **Playback and sound** — Queue local tracks, tune the equalizer, enable loudness normalization and choose a separate glass style for the mini player.
+- **Follow the lyrics** — Hold the lyrics button at the bottom of the player to switch sources. Adjust the timing, show floating lyrics or highlight Latin letters in sequence when word timings are available.
+- **Listen offline** — Turn on automatic caching and set a size limit. Where downloads are available, save tracks in batches to a folder you choose.
 - **Discover music** — Identify a song playing nearby and get recommendations based on your local listening history.
 
-NetEase Cloud Music, QQ Music, KuGou Music, Apple Music and YouTube Music are available by default. The screenshots also show the optional Spotify integration. Sign-in, search, playback and library features vary by service, account permissions, subscription, region and device.
+NetEase Cloud Music, QQ Music, KuGou Music, Bilibili, Soda Music, Apple Music and YouTube Music are available by default. The screenshots also show the optional Spotify integration. Sign-in, search, playback and library features vary by service, account permissions, subscription, region and device.
+
+Move settings, listening and search history, listening stats and lyric preferences with a ZIP backup. The archive is unencrypted and excludes credentials, music files and cloud playlists. Importing replaces the corresponding local data.
+
+## Build a player with QsmCore
+
+[QsmCore](https://github.com/Qiersee/QsmCore) is a Kotlin/JVM library extracted from QsMusic. Search multiple catalogs, manage a queue, keep your position when switching sources and display timed lyrics. Try the two demo sources offline or use the Android adapters. You supply the clients, sign-in and authorization for commercial services.
+
+[Get started](https://github.com/Qiersee/QsmCore) · [API](https://github.com/Qiersee/QsmCore/blob/main/docs/api.md) · [Android](https://github.com/Qiersee/QsmCore/blob/main/docs/android.md) · [Add a provider](https://github.com/Qiersee/QsmCore/blob/main/docs/provider.md)
 
 ## App language
 

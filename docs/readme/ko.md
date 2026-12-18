@@ -7,9 +7,11 @@
 
 </details>
 
-개발을 시작한 지 얼마 되지 않아 아직 부족한 부분이 있습니다. 계속 개선하고 있습니다.
-
 좋아하는 노래가 여러 서비스에 흩어져 있어도 하나의 앱에서 들을 수 있습니다. QsMusic은 검색, 플레이리스트, 즐겨찾기와 재생을 한곳에 모은 Android 음악 플레이어입니다.
+
+**[APK 다운로드](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [출시 기록](https://github.com/Qiersee/QsMusic/releases) · Android 13 이상
+
+개발을 시작한 지 얼마 되지 않아 아직 부족한 부분이 있습니다. 계속 개선하고 있습니다.
 
 ## 화면 미리 보기
 
@@ -22,11 +24,23 @@
 ## 음악 듣기
 
 - **통합 검색** — 곡, 앨범, 아티스트를 검색하거나 특정 서비스로 결과를 좁힐 수 있습니다.
+- **서비스별 탐색** — 미리보기 단계인 ‘플랫폼’ 탭에서 서비스별 추천, 차트, 내 플레이리스트를 살펴보세요.
 - **내 보관함** — 플레이리스트, 즐겨찾기, 최근 재생 목록을 확인하고 홈에 표시할 항목과 순서를 정하세요.
-- **재생과 가사** — 재생에 맞춰 가사를 보고 표시 시간을 조정하세요. 재생 대기열과 취침 타이머도 관리할 수 있습니다.
+- **재생 대기열** — 재생 순서를 바꾸거나 원하는 시간에 음악이 멈추도록 취침 타이머를 설정하세요.
+- **재생과 음향** — 기기의 곡을 대기열에 추가하고 이퀄라이저와 음량 평준화를 설정하세요. 미니 플레이어의 유리 질감도 따로 선택할 수 있습니다.
+- **가사 따라가기** — 플레이어 하단의 가사 버튼을 길게 눌러 출처를 바꾸세요. 가사 시간 조정과 플로팅 가사를 지원하며, 단어별 시간 정보가 있는 로마자 가사는 한 글자씩 강조할 수 있습니다.
+- **오프라인 감상** — 자동 캐시와 용량 한도를 설정하세요. 다운로드를 지원하는 서비스에서는 저장 폴더를 선택해 여러 곡을 한 번에 받을 수 있습니다.
 - **음악 발견** — 주변에서 들리는 곡을 찾거나 기기의 청취 기록을 바탕으로 추천을 받으세요.
 
-기본으로 NetEase Cloud Music, QQ Music, KuGou Music, Apple Music, YouTube Music을 지원합니다. 화면 예시에는 선택 사항인 Spotify도 포함됩니다. 로그인, 검색, 재생, 보관함 기능은 서비스, 계정 권한, 구독, 지역과 기기에 따라 다릅니다.
+기본으로 NetEase Cloud Music, QQ Music, KuGou Music, Bilibili, Soda Music, Apple Music, YouTube Music을 지원합니다. 화면 예시에는 선택 사항인 Spotify도 포함됩니다. 로그인, 검색, 재생, 보관함 기능은 서비스, 계정 권한, 구독, 지역과 기기에 따라 다릅니다.
+
+ZIP 백업으로 설정, 재생 및 검색 기록, 감상 통계와 가사 설정을 옮길 수 있습니다. 백업은 암호화되지 않으며 로그인 정보, 음악 파일, 클라우드 플레이리스트는 포함하지 않습니다. 가져오면 해당 기기 데이터가 덮어써집니다.
+
+## QsmCore로 플레이어 만들기
+
+QsMusic에서 분리한 Kotlin/JVM 라이브러리인 [QsmCore](https://github.com/Qiersee/QsmCore)는 여러 음원 서비스 검색, 재생 대기열, 음원 전환 시 재생 위치 유지, 동기화 가사를 지원합니다. Android 어댑터와 오프라인 데모 음원 두 개를 제공합니다. 상용 서비스 클라이언트와 로그인, 권한 부여는 직접 구현해야 합니다.
+
+[시작하기](https://github.com/Qiersee/QsmCore) · [API](https://github.com/Qiersee/QsmCore/blob/main/docs/api.md) · [Android](https://github.com/Qiersee/QsmCore/blob/main/docs/android.md) · [음원 제공자 추가](https://github.com/Qiersee/QsmCore/blob/main/docs/provider.md)
 
 ## 화면 언어
 
