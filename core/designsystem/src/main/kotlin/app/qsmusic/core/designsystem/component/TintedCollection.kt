@@ -97,9 +97,14 @@ fun TintedCollectionHeader(
                     .size(232.dp)
                     .graphicsLayer {
                         translationY = 12.dp.toPx()
-                        renderEffect = BlurEffect(18.dp.toPx(), 18.dp.toPx(), TileMode.Decal)
+                        if (android.os.Build.VERSION.SDK_INT >= 31) {
+                            renderEffect = BlurEffect(18.dp.toPx(), 18.dp.toPx(), TileMode.Decal)
+                        } else {
+                            shadowElevation = 14.dp.toPx()
+                            shape = RoundedCornerShape(14.dp)
+                        }
                     }
-                    .background(Color.Black.copy(alpha = 0.32f), RoundedCornerShape(14.dp)),
+                    .background(Color.Black.copy(alpha = if (android.os.Build.VERSION.SDK_INT < 31) 0.08f else 0.32f), RoundedCornerShape(14.dp)),
             )
             FadeInCover(coverUrl, 250.dp, palette, Modifier.sharedCover(coverUrl))
         }

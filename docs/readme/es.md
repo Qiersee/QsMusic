@@ -9,7 +9,7 @@
 
 ¿Tienes tus canciones favoritas repartidas entre varios servicios? QsMusic reúne la búsqueda, las listas, los favoritos y la reproducción en una sola aplicación para Android.
 
-**[Descargar APK](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [Notas de versión](https://github.com/Qiersee/QsMusic/releases) · Android 13 o posterior
+**[Descargar APK](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [Notas de versión](https://github.com/Qiersee/QsMusic/releases) · Android 10 o posterior
 
 El proyecto es reciente. Seguimos mejorándolo y todavía hay funciones que necesitan ajustes.
 
@@ -48,7 +48,9 @@ La aplicación admite diez idiomas y usa el del sistema por defecto. Puedes camb
 
 ## Requisitos
 
-Android 13 o posterior. Algunos servicios utilizan el WebView del sistema para iniciar sesión y reproducir música.
+Android 10 o posterior. Algunos servicios utilizan el WebView del sistema para iniciar sesión y reproducir música.
+
+Android 10 y 11 usan un efecto ligero de cristal esmerilado en la navegación, el minirreproductor y los menús. Android 12 usa el desenfoque del sistema. Android 13 y versiones posteriores también admiten la refracción del cristal.
 
 ### Compilar desde el código fuente
 
@@ -72,6 +74,8 @@ En Windows, ejecuta `.\gradlew.bat :app:assembleDebug`. El APK se genera en `app
 La sesión, las preferencias, el historial y parte de la biblioteca se guardan en el dispositivo. Tras iniciar sesión, las listas y los favoritos pueden sincronizarse en segundo plano. Las búsquedas, la reproducción, las letras y las portadas usan servicios externos. Algunas consultas envían títulos y nombres de artistas a otras plataformas.
 
 El reconocimiento solicita acceso al micrófono o al audio del sistema según el modo elegido. La huella acústica se calcula en el dispositivo y se envía a Shazam. Captura solo audio autorizado. Antes de compartir capturas o registros, elimina datos de cuenta, códigos QR de acceso, cookies y tokens.
+
+Desde Acerca de QsMusic puedes enviar comentarios anónimos. Tu mensaje y los datos opcionales (captura, dispositivo o diagnóstico) se envían a feedback.qiersee.com. Elimina tus mensajes en Mis consultas. Al desinstalar o borrar los datos pierdes el acceso y los mensajes permanecen en el servidor.
 
 ## Aviso legal
 

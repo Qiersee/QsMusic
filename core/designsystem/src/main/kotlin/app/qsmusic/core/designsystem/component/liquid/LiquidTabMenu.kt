@@ -48,6 +48,8 @@ import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.util.lerp
 import app.qsmusic.core.designsystem.component.GlassTab
 import app.qsmusic.core.designsystem.theme.Qs
+import app.qsmusic.core.designsystem.component.rememberFrostedBackdrop
+import app.qsmusic.core.designsystem.component.drawFrostedTint
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
@@ -82,6 +84,8 @@ fun LiquidTabMenu(
     val count = items.size
     if (count == 0) return
     val colors = Qs.colors
+    val legacy = android.os.Build.VERSION.SDK_INT < 31
+    val tabTint = colors.glassTint
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val touchSlop = LocalViewConfiguration.current.touchSlop
@@ -272,7 +276,7 @@ fun LiquidTabMenu(
                 Modifier
                     .matchParentSize()
                     .drawBackdrop(
-                        backdrop = backdrop,
+                        backdrop = rememberFrostedBackdrop(backdrop),
                         shape = { Capsule() },
                         effects = {
                             val p = open.value.fastCoerceIn(0f, 1f)
@@ -288,11 +292,11 @@ fun LiquidTabMenu(
                         },
                         highlight = { Highlight.Default.copy(alpha = lerp(buttonRim, rimAlpha, open.value.fastCoerceIn(0f, 1f))) },
                         shadow = { Shadow(alpha = 0.35f) },
-                        onDrawSurface = { drawRect(colors.glassTint) },
+                        onDrawSurface = { if (legacy) drawFrostedTint(colors.background) else drawRect(tabTint) },
                     ),
             ) { ItemsLayer(mirror = false) }
 
-            Box(
+            if (!legacy) Box(
                 Modifier
                     .matchParentSize()
                     .clearAndSetSemantics {}
@@ -311,7 +315,7 @@ fun LiquidTabMenu(
                             )
                         },
                         highlight = { Highlight.Default.copy(alpha = drag.pressProgress * rimAlpha) },
-                        onDrawSurface = { drawRect(colors.glassTint) },
+                        onDrawSurface = { drawRect(tabTint) },
                     ),
             ) { ItemsLayer(mirror = true) }
 
@@ -328,7 +332,7 @@ fun LiquidTabMenu(
                     }
                     .graphicsLayer { alpha = bubble.value }
                     .drawBackdrop(
-                        backdrop = rememberCombinedBackdrop(backdrop, itemsBackdrop),
+                        backdrop = if (legacy) com.kyant.backdrop.backdrops.emptyBackdrop() else rememberCombinedBackdrop(backdrop, itemsBackdrop),
                         shape = { Capsule() },
                         effects = {
                             val progress = drag.pressProgress
@@ -349,6 +353,7 @@ fun LiquidTabMenu(
                             val progress = drag.pressProgress
                             drawRect(if (colors.isDark) Color.White.copy(0.1f) else Color.Black.copy(0.1f), alpha = 1f - progress)
                             drawRect(Color.Black.copy(alpha = 0.03f * progress))
+                            if (legacy) drawRect(colors.accent.copy(alpha = 0.09f + progress * 0.09f))
                         },
                     ),
             )

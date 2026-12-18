@@ -509,8 +509,12 @@ private fun AnchoredPopup(
                 val origin = if (coordinates != null && anchorBounds.topLeft != anchorInWindow) {
                     val screenPosition = coordinates.positionOnScreen()
                     if (screenPosition.isFinite && anchorBounds.topLeft == screenPosition.round()) {
-                        val frame = view.context.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
-                        IntOffset(frame.left, frame.top)
+                        if (android.os.Build.VERSION.SDK_INT >= 30) {
+                            val frame = view.context.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
+                            IntOffset(frame.left, frame.top)
+                        } else {
+                            screenPosition.round() - coordinates.positionInWindow().round()
+                        }
                     } else IntOffset.Zero
                 } else IntOffset.Zero
                 val requestedAnchor = currentAnchorBoundsProvider?.invoke() ?: anchorBoundsInWindow

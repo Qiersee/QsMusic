@@ -50,6 +50,7 @@ private val bridged = WeakHashMap<Backdrop, GlasmioLayerBackdrop>()
 
 @Composable
 fun Modifier.qsBackdropSource(backdrop: KyantLayerBackdrop): Modifier {
+    if (android.os.Build.VERSION.SDK_INT < 31) return layerBackdrop(backdrop)
     val glasmio = rememberGlasmioLayerBackdrop()
     remember(backdrop, glasmio) { synchronized(bridged) { bridged[backdrop] = glasmio } }
     return this
@@ -67,14 +68,14 @@ internal fun QsGlasmioTheme(faint: Boolean = false, content: @Composable () -> U
     val glass = remember(colors.isDark, colors.accent, faint) { tone(defaultGlassColors(colors.isDark, colors.accent)) }
     val chromeDark = LocalChromeOnDark.current
     if (chromeDark == null) {
-        GlasmioTheme(isDark = colors.isDark, colors = glass, content = content)
+        GlasmioTheme(appearance = io.github.neoruaa.glasmio.core.LocalGlassAppearance.current, isDark = colors.isDark, colors = glass, content = content)
         return
     }
     val f = chromeDark.coerceIn(0f, 1f)
     val light = remember(colors.accent) { defaultGlassColors(false, colors.accent) }
     val dark = remember(colors.accent) { defaultGlassColors(true, colors.accent) }
     val mixed = remember(light, dark, f, faint) { tone(lerpGlassColors(light, dark, f)) }
-    GlasmioTheme(isDark = f >= 0.5f, colors = mixed, content = content)
+    GlasmioTheme(appearance = io.github.neoruaa.glasmio.core.LocalGlassAppearance.current, isDark = f >= 0.5f, colors = mixed, content = content)
 }
 
 private const val FaintContainerAlpha = 0.08f
@@ -231,12 +232,25 @@ fun ProvideGlasmio(backdrop: Backdrop, content: @Composable () -> Unit) {
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun QsGlasmioSheet(
     title: String,
     onDismissRequest: () -> Unit,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
+    if (android.os.Build.VERSION.SDK_INT < 31) {
+        androidx.compose.material3.ModalBottomSheet(
+            onDismissRequest = onDismissRequest,
+            sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = Qs.colors.secondaryBackground,
+            contentColor = Qs.colors.label,
+        ) {
+            SheetHeader(title = { androidx.compose.material3.Text(title, maxLines = 1) }, onCancel = onDismissRequest)
+            content()
+        }
+        return
+    }
     val sheetBackdrop = rememberGlasmioLayerBackdrop()
     val sheetBg = if (Qs.colors.isDark) androidx.compose.ui.graphics.Color(0xFF1C1C1E) else androidx.compose.ui.graphics.Color.White
     val closeBtnBg = if (Qs.colors.isDark) androidx.compose.ui.graphics.Color(0xFF2C2C2E) else androidx.compose.ui.graphics.Color(0xFFF2F2F7)

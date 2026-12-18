@@ -33,7 +33,11 @@ class LocalMusicRepository @Inject constructor(
     val tracks: StateFlow<List<Track>> = _tracks.asStateFlow()
 
     fun hasPermission(): Boolean =
-        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
+        ContextCompat.checkSelfPermission(
+            context,
+            if (android.os.Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
+            else Manifest.permission.READ_EXTERNAL_STORAGE,
+        ) == PackageManager.PERMISSION_GRANTED
 
     suspend fun scan(): List<Track> = withContext(Dispatchers.IO) {
         if (!hasPermission()) {

@@ -9,7 +9,7 @@
 
 喜歡的歌散落在不同平台，聽歌時卻只想打開一個播放器。QsMusic 讓你在同一個 Android 應用程式裡搜尋、管理歌單、收藏和播放音樂。
 
-**[官網下載 APK](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [版本紀錄](https://github.com/Qiersee/QsMusic/releases) · Android 13 以上
+**[官網下載 APK](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [版本紀錄](https://github.com/Qiersee/QsMusic/releases) · Android 10 以上
 
 這個專案的開發時間很短，還在持續改進，有些地方尚不成熟。
 
@@ -48,7 +48,9 @@
 
 ## 系統需求
 
-需要 Android 13 或更新版本。部分平台的登入與播放需使用系統 WebView。
+需要 Android 10 或更新版本。部分平台的登入與播放需使用系統 WebView。
+
+Android 10 和 11 在底欄、迷你播放器和選單使用輕量霧面效果，Android 12 使用系統模糊效果，Android 13 以上支援液態玻璃折射。
 
 ### 從原始碼建置
 
@@ -72,6 +74,8 @@ Windows 請執行 `.\gradlew.bat :app:assembleDebug`。安裝檔位於 `app/buil
 應用程式會在裝置上儲存登入狀態、偏好、聆聽紀錄和部分資料庫快取。登入後可能在背景同步歌單與收藏。搜尋、播放、歌詞與封面請求會連線到外部服務，部分查詢會將歌名與藝人資訊傳送到其他平台。
 
 聽歌辨識會依所選模式要求麥克風或系統音訊擷取權限，在本機計算音訊指紋後傳送給 Shazam。請只擷取有權使用的音訊。分享截圖或記錄前請移除帳號資料、登入 QR 碼、Cookie 和權杖。
+
+在「關於 QsMusic」可匿名回饋。訊息和選擇附上的截圖、裝置資訊或診斷摘要會送至 feedback.qiersee.com。可在「我的回饋」刪除紀錄。解除安裝或清除資料後將無法存取，伺服器上的紀錄仍會保留。
 
 ## 免責聲明
 

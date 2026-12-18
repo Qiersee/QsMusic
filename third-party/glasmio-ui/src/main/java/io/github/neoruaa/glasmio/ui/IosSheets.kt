@@ -119,9 +119,9 @@ private fun resolveSheetHorizontalInsets(
     val composeLeft = WindowInsets.glasmioSafeDrawing.getLeft(density, layoutDirection)
     val composeRight = WindowInsets.glasmioSafeDrawing.getRight(density, layoutDirection)
     val rootInsets = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) view.rootWindowInsets else null
-    val platformInsets = rootInsets?.getInsetsIgnoringVisibility(
+    val platformInsets = if (Build.VERSION.SDK_INT >= 30) rootInsets?.getInsetsIgnoringVisibility(
         android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout(),
-    )
+    ) else null
     val cutout = rootInsets?.displayCutout
     // Query the window manager when window geometry changes, including multi-window resize.
     val metricsInsets = remember(view, windowSize, rootInsets, LocalConfiguration.current) {
@@ -130,9 +130,9 @@ private fun resolveSheetHorizontalInsets(
                 ?.currentWindowMetrics?.windowInsets
         } else null
     }
-    val metricsPlatformInsets = metricsInsets?.getInsetsIgnoringVisibility(
+    val metricsPlatformInsets = if (Build.VERSION.SDK_INT >= 30) metricsInsets?.getInsetsIgnoringVisibility(
         android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout(),
-    )
+    ) else null
     val metricsCutout = metricsInsets?.displayCutout
     val left = maxOf(
         composeLeft,
@@ -477,8 +477,8 @@ fun GlasmioBottomSheet(
                     val floatingShape = ContinuousRoundedRectangle(32.dp)
                     val compactEdgeShape = ContinuousRoundedRectangle(topStart = 38.dp, topEnd = 38.dp)
                     val minimumBottom = with(density) { 20.dp.toPx() }
-                    val leftRadius = systemInsets?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius ?: 0
-                    val rightRadius = systemInsets?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius ?: 0
+                    val leftRadius = if (Build.VERSION.SDK_INT >= 31) systemInsets?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius ?: 0 else 0
+                    val rightRadius = if (Build.VERSION.SDK_INT >= 31) systemInsets?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius ?: 0 else 0
                     val isLtr = layoutDirection == LayoutDirection.Ltr
                     var cachedKey = Long.MIN_VALUE
                     var cachedShape: Shape = compactEdgeShape

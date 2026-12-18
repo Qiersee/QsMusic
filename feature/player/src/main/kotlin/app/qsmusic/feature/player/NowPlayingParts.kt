@@ -330,7 +330,10 @@ internal fun VolumeScrubber(enabled: Boolean) {
                 volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC) / max.toFloat()
             }
         }
-        context.registerReceiver(receiver, IntentFilter("android.media.VOLUME_CHANGED_ACTION"), Context.RECEIVER_EXPORTED)
+        androidx.core.content.ContextCompat.registerReceiver(
+            context, receiver, IntentFilter("android.media.VOLUME_CHANGED_ACTION"),
+            androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
+        )
         onDispose { runCatching { context.unregisterReceiver(receiver) } }
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -466,12 +469,19 @@ internal fun AppleLyrics(
             itemsIndexed(items) { i, item ->
                 val d = if (current < 0) 0 else abs(i - current)
                 val on = i == current
+                val softFocus = android.os.Build.VERSION.SDK_INT >= 31
                 val alpha by animateFloatAsState(
-                    when { on -> 1f; free -> 0.55f; i < current -> 0.28f; else -> 0.34f },
+                    when {
+                        on -> 1f
+                        free -> 0.55f
+                        !softFocus -> (if (i < current) 0.34f else 0.42f) - min(d, 5) * 0.04f
+                        i < current -> 0.28f
+                        else -> 0.34f
+                    },
                     tween(380),
                     label = "lyAlpha",
                 )
-                val blur by animateFloatAsState(if (free || on) 0f else min(d, 5) * 1.2f, tween(420), label = "lyBlur")
+                val blur by animateFloatAsState(if (!softFocus || free || on) 0f else min(d, 5) * 1.2f, tween(420), label = "lyBlur")
                 val scale by animateFloatAsState(if (on || !motion) 1f else 0.97f, spring(dampingRatio = 0.7f, stiffness = 240f), label = "lyScale")
                 val lineLift by animateFloatAsState(
                     if (on && motion) -3f else 0f,

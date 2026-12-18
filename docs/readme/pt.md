@@ -9,7 +9,7 @@
 
 Suas músicas favoritas estão espalhadas por vários serviços? O QsMusic reúne busca, playlists, favoritos e reprodução em um único aplicativo Android.
 
-**[Baixar APK](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [Notas da versão](https://github.com/Qiersee/QsMusic/releases) · Android 13 ou superior
+**[Baixar APK](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [Notas da versão](https://github.com/Qiersee/QsMusic/releases) · Android 10 ou superior
 
 O projeto é recente. Continuamos a aprimorá-lo e algumas funções ainda precisam de ajustes.
 
@@ -48,7 +48,9 @@ O aplicativo oferece dez idiomas e segue o sistema por padrão. Para mudar, aces
 
 ## Requisitos
 
-Android 13 ou posterior. Alguns serviços usam o WebView do sistema para login e reprodução.
+Android 10 ou posterior. Alguns serviços usam o WebView do sistema para login e reprodução.
+
+O Android 10 e o 11 usam um efeito leve de vidro fosco na navegação, no miniplayer e nos menus. O Android 12 usa o desfoque do sistema. A partir do Android 13, há também refração do vidro.
 
 ### Compilar o código-fonte
 
@@ -72,6 +74,8 @@ No Windows, execute `.\gradlew.bat :app:assembleDebug`. O APK fica em `app/build
 O dispositivo armazena a sessão, as preferências, o histórico e parte da biblioteca em cache. Após o login, playlists e favoritos podem ser sincronizados em segundo plano. Busca, reprodução, letras e capas usam serviços externos. Algumas consultas enviam títulos e nomes de artistas a outras plataformas.
 
 O reconhecimento de músicas pede acesso ao microfone ou ao áudio do sistema conforme o modo escolhido. O aplicativo calcula a impressão digital acústica no dispositivo e a envia ao Shazam. Capture apenas áudio autorizado. Remova dados da conta, códigos QR de login, cookies e tokens antes de compartilhar capturas de tela ou registros.
+
+Em Sobre o QsMusic, envie feedback anônimo para feedback.qiersee.com. A mensagem pode incluir uma captura, dados do dispositivo ou diagnóstico, se você escolher. Exclua os registros em Minhas solicitações. Desinstalar ou limpar os dados remove o acesso e mantém os registros no servidor.
 
 ## Aviso legal
 

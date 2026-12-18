@@ -24,7 +24,7 @@ junit = "4.13.2"
 
 compileSdk = "37"
 compileSdkMinor = "2"
-minSdk = "33"
+minSdk = "29"
 targetSdk = "37"
 
 [libraries]

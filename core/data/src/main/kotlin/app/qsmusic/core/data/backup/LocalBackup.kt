@@ -1,10 +1,9 @@
 package app.qsmusic.core.data.backup
 
-import android.app.LocaleManager
+import app.qsmusic.core.data.AppLanguage
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.os.LocaleList
 import app.qsmusic.core.data.library.LibraryRepository
 import app.qsmusic.core.data.lyrics.LyricsRepository
 import app.qsmusic.core.data.player.PlaybackMemory
@@ -36,7 +35,6 @@ class LocalBackup @Inject constructor(
     private val recommendations: RecommendationEngine,
 ) {
     private val lock = Mutex()
-    private val locales = context.getSystemService(LocaleManager::class.java)
     private val covers = File(context.filesDir, "covers")
     private val groups = listOf("search_history", "library_order", "lyric_offsets", "lyric_providers", "playlist_covers")
     private val historyCodec = ListSerializer(Track.serializer())
@@ -91,7 +89,7 @@ class LocalBackup @Inject constructor(
         val preferences = settings.backupPreferences()
         val info = buildJsonObject {
             put("format", "QsMusic-1")
-            put("language", locales?.applicationLocales?.toLanguageTags().orEmpty())
+            put("language", AppLanguage.tag(context))
             put("settings", preferences.json())
             put("history", Json.encodeToJsonElement(historyCodec, memory.history.value))
             data.forEach { (key, value) -> put(key, value.json()) }
@@ -165,7 +163,7 @@ class LocalBackup @Inject constructor(
             lyrics.reloadPreferences()
             recommendations.reloadAfterRestore()
             library.notifyBackupRestored()
-            locales?.applicationLocales = LocaleList.forLanguageTags(language)
+            AppLanguage.select(context, language)
         }
     }
 }

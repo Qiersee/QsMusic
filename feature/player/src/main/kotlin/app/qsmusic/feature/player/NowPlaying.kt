@@ -423,7 +423,7 @@ private fun NowPlayingSheet(
             prog >= 0.999f -> 0f
             else -> lerpF(mini.height / 2f, with(density) { 40.dp.toPx() }, prog)
         }
-        val miniTint = Qs.colors.glassTint
+        val miniTint = if (android.os.Build.VERSION.SDK_INT < 31) Qs.colors.background.copy(alpha = 0.92f) else Qs.colors.glassTint
         val motionInCover = motion?.inCover == true
         val motionA = if (motionInCover) 0f else motionShown * (1f - m) * smooth01((prog - 0.8f) / 0.2f)
         val coverMotionA = if (motionInCover) motionShown * smooth01((prog - 0.8f) / 0.2f) else 0f
@@ -1146,14 +1146,15 @@ private fun GoToMenu(
                 }
                 .shadow(24.dp, RoundedCornerShape(26.dp), clip = false, ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f))
                 .drawBackdrop(
-                    backdrop = backdrop,
+                    backdrop = app.qsmusic.core.designsystem.component.rememberFrostedBackdrop(backdrop),
                     shape = { RoundedCornerShape(26.dp) },
                     effects = {
                         vibrancy()
                         blur(24.dp.toPx())
                     },
                     onDrawSurface = {
-                        drawRect(Color.White.copy(alpha = 0.16f))
+                        if (android.os.Build.VERSION.SDK_INT < 31) drawRect(Color(0xB8262629))
+                        else drawRect(Color.White.copy(alpha = 0.16f))
                         drawRect(Color.Black.copy(alpha = 0.12f))
                     },
                 )

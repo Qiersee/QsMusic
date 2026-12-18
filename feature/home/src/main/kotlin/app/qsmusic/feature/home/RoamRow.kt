@@ -36,6 +36,9 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -147,6 +150,53 @@ private const val FADE_MS = 1_200
 
 @Composable
 private fun RoamBackdrop(modifier: Modifier) {
+    if (android.os.Build.VERSION.SDK_INT >= 33) {
+        ShaderBackdrop(modifier)
+        return
+    }
+    val clock = ambientTime()
+    val audio = remember { LevelSmoother() }
+    Box(modifier.drawWithCache {
+        val w = size.width
+        val h = size.height
+        val radius = (h * 0.5f).coerceAtLeast(1f)
+        val glows = listOf(Color(0xFF4B9FFF), Color(0xFFAD65FD), Color(0xFFFF648E)).map { color ->
+            Brush.radialGradient(listOf(color, color.copy(alpha = 0f)), androidx.compose.ui.geometry.Offset.Zero, radius)
+        }
+        val ribbon = androidx.compose.ui.graphics.Path()
+        val line = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.8.dp.toPx())
+        val ink = Brush.horizontalGradient(
+            listOf(Color.Transparent, Color(0xA571CFFF), Color(0xB3E3BAFF), Color.Transparent),
+        )
+        onDrawBehind {
+            if (size.minDimension <= 0f) return@onDrawBehind
+            val t = clock.floatValue
+            val pulse = audio.at(t).coerceIn(0f, 1f)
+            glows.forEachIndexed { i, glow ->
+                val phase = t * 0.42f + i * 2.094f
+                val x = w * (0.5f + 0.36f * kotlin.math.sin(phase))
+                val y = h * (0.50f + 0.07f * kotlin.math.cos(phase * 2f))
+                translate(x, y) {
+                    scale(1.85f + pulse * 0.35f, 0.80f + pulse * 0.12f, androidx.compose.ui.geometry.Offset.Zero) {
+                        drawCircle(glow, radius, androidx.compose.ui.geometry.Offset.Zero)
+                    }
+                }
+            }
+            repeat(8) { i ->
+                val wave = (0.11f + 0.14f * pulse) * kotlin.math.sin(t * 0.85f + i * 0.28f)
+                val y = h * (0.60f + 0.014f * i)
+                ribbon.rewind()
+                ribbon.moveTo(0f, y)
+                ribbon.cubicTo(0.35f * w, y - h * wave, 0.65f * w, y + h * wave, w, y)
+                drawPath(ribbon, ink, style = line)
+            }
+        }
+    })
+}
+
+@androidx.annotation.RequiresApi(33)
+@Composable
+private fun ShaderBackdrop(modifier: Modifier) {
     var current by remember { mutableIntStateOf(RoamStyleClock.take()) }
     var previous by remember { mutableStateOf<Int?>(null) }
     val progress = remember { Animatable(0f) }
@@ -188,6 +238,7 @@ private fun RoamBackdrop(modifier: Modifier) {
     }
 }
 
+@androidx.annotation.RequiresApi(33)
 @Composable
 private fun ShaderLayer(
     shader: () -> RuntimeShader,

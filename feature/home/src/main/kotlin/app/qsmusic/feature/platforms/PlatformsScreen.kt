@@ -482,7 +482,7 @@ fun PlatformsScreen(
                             )
                         }
                         .drawBackdrop(
-                            backdrop = pageBackdrop,
+                            backdrop = app.qsmusic.core.designsystem.component.rememberFrostedBackdrop(pageBackdrop),
                             shape = { RectangleShape },
                             effects = {
                                 vibrancy()
@@ -1016,7 +1016,7 @@ private fun PlatformSwitcherMenu(
                     spotColor = Color.Black.copy(alpha = 0.22f),
                 )
                 .drawBackdrop(
-                    backdrop = backdrop,
+                    backdrop = app.qsmusic.core.designsystem.component.rememberFrostedBackdrop(backdrop),
                     shape = { shape },
                     effects = {
                         vibrancy()

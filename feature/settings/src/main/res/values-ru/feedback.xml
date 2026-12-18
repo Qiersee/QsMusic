@@ -1,0 +1,28 @@
+<resources>
+    <string name="feedback_title">Обратная связь</string>
+    <string name="feedback_mine">Мои обращения</string>
+    <string name="feedback_new">Новое обращение</string>
+    <string name="feedback_privacy">Вход не нужен. После удаления приложения или данных доступ к переписке пропадёт. Не отправляйте личные данные.</string>
+    <string name="feedback_type">Категория</string>
+    <string name="feedback_categories">Ошибка/Воспроизведение/Интерфейс/Предложение/Другое</string>
+    <string name="feedback_states">Отправлено/Принято/Нужны детали/В работе/Решено/Закрыто</string>
+    <string name="feedback_body">Опишите проблему или идею…</string>
+    <string name="feedback_photo">Прикрепить снимок</string>
+    <string name="feedback_device">Устройство и версия</string>
+    <string name="feedback_logs">Сводка диагностики</string>
+    <string name="feedback_none">Нет данных диагностики</string>
+    <string name="feedback_send">Отправить</string>
+    <string name="feedback_reply">Ответить…</string>
+    <string name="feedback_empty">Обращений пока нет</string>
+    <string name="feedback_erase">Удалить анонимный аккаунт и обращения</string>
+    <string name="feedback_confirm">Записи и снимки будут удалены навсегда.</string>
+    <string name="feedback_error">Повторите попытку позже</string>
+    <string name="feedback_refresh">Обновить</string>
+    <string name="feedback_unread">Не прочитано</string>
+    <string name="feedback_developer">Разработчик</string>
+    <string name="feedback_you">Вы</string>
+    <string name="feedback_limit">Достигнут лимит</string>
+    <string name="core_title">QsmCore стал отдельным от QsMusic проектом</string>
+    <string name="core_body">Создавайте собственный музыкальный плеер для разных платформ на основе нашего ядра.</string>
+    <string name="core_link">Открыть на GitHub</string>
+</resources>

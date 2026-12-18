@@ -57,6 +57,26 @@ import kotlin.math.sin
 /** False while the full-screen player covers the app, so hidden animations can pause. */
 val LocalMusicMotionActive = staticCompositionLocalOf { true }
 
+// The animated background needs only a color field. Filter once per cover, not on every frame.
+private fun softArtwork(input: android.graphics.Bitmap): android.graphics.Bitmap {
+    var level = input
+    for (side in intArrayOf(96, 48, 24, 12, 6)) {
+        level = android.graphics.Bitmap.createScaledBitmap(level, side, side, true)
+    }
+    val result = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(result)
+    val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+    canvas.drawBitmap(level, null, android.graphics.Rect(0, 0, 64, 64), paint)
+    // Feather the rotating tiles so their rectangular edges never cross the lyrics.
+    paint.shader = android.graphics.RadialGradient(
+        32f, 32f, 32f, intArrayOf(-1, -1, 0), floatArrayOf(0f, 0.46f, 1f),
+        android.graphics.Shader.TileMode.CLAMP,
+    )
+    paint.blendMode = android.graphics.BlendMode.DST_IN
+    canvas.drawRect(0f, 0f, 64f, 64f, paint)
+    return result
+}
+
 private data class ArtLayer(val key: String, val image: ImageBitmap, val color: Color, val weight: Float)
 
 /** One scene shared by every backdrop, so track changes cross-fade instead of cutting. */
@@ -121,7 +141,13 @@ private fun rememberCoverBitmap(url: String?): Pair<String, ImageBitmap>? {
     val loaded by produceState<Pair<String, ImageBitmap>?>(null, url) {
         value = url?.let { u ->
             val request = ImageRequest.Builder(context).data(u).size(300).allowHardware(false).build()
-            (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image?.toBitmap()?.asImageBitmap()?.let { u to it }
+            val image = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image ?: return@let null
+            val art = if (android.os.Build.VERSION.SDK_INT < 31) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    softArtwork(image.toBitmap())
+                }
+            } else image.toBitmap()
+            u to art.asImageBitmap()
         }
     }
     return loaded?.takeIf { it.first == url }
@@ -173,7 +199,9 @@ fun AlbumBackdrop(coverUrl: String?, modifier: Modifier = Modifier, isPlaying: B
                 .size(maxWidth / 4, maxHeight / 4)
                 .graphicsLayer {
                     transformOrigin = TransformOrigin(0f, 0f); scaleX = 4f; scaleY = 4f
-                    renderEffect = BlurEffect(18.dp.toPx(), 18.dp.toPx(), TileMode.Mirror)
+                    if (android.os.Build.VERSION.SDK_INT >= 31) {
+                        renderEffect = BlurEffect(18.dp.toPx(), 18.dp.toPx(), TileMode.Mirror)
+                    }
                 },
         ) {
             val now = frame

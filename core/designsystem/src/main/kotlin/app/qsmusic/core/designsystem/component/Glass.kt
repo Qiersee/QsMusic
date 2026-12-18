@@ -12,6 +12,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -68,6 +70,26 @@ import kotlin.math.tanh
 @Composable
 fun Modifier.liquidGlass(backdrop: Backdrop, cornerRadius: Int = 50, liquid: Boolean = false): Modifier {
     val tint = Qs.colors.glassTint
+    if (android.os.Build.VERSION.SDK_INT < 31) {
+        val shape = RoundedCornerShape(cornerRadius)
+        val colors = Qs.colors
+        val base = androidx.compose.ui.graphics.lerp(colors.background, tint.copy(alpha = 1f), 0.38f)
+        return shadow(5.dp, shape, clip = false)
+            .clip(shape)
+            .border(
+                0.75.dp,
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.44f), colors.label.copy(alpha = 0.08f), Color.White.copy(alpha = 0.21f)),
+                ),
+                shape,
+            )
+            .drawBackdrop(
+                backdrop = rememberFrostedBackdrop(backdrop, liquid),
+                shape = { shape },
+                effects = {},
+                onDrawSurface = { drawFrostedTint(base, liquid) },
+            )
+    }
     return this.drawBackdrop(
         backdrop = backdrop,
         shape = { RoundedCornerShape(cornerRadius) },

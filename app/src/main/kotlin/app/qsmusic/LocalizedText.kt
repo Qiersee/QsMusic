@@ -1,9 +1,9 @@
 package app.qsmusic
 
-import android.app.Application
+import android.content.Context
 import app.qsmusic.core.model.UiText
 
-internal fun Application.installLocalizedText() {
+internal fun Context.installLocalizedText() {
     UiText.resolve = { key, args ->
         when (key) {
             UiText.All -> getString(R.string.qs_all)

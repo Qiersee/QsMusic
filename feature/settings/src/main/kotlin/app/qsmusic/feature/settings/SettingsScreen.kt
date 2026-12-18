@@ -714,6 +714,7 @@ fun AboutScreen(
     contentPadding: PaddingValues,
     onBack: () -> Unit,
     onOpenDisclaimer: () -> Unit = {},
+    onOpenFeedback: () -> Unit = {},
     onOpenCore: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
@@ -741,6 +742,8 @@ fun AboutScreen(
             }
         }
         SettingsGroup {
+            FeedbackRow(onOpenFeedback)
+            SettingsDivider()
             SettingsRow("QsmCore", icon = R.drawable.ic_lyrics, iconColor = SystemPurple, onClick = onOpenCore)
             SettingsDivider()
             SettingsRow(
@@ -1291,9 +1294,8 @@ fun HiddenPlaylistsScreen(contentPadding: PaddingValues, onBack: () -> Unit, vie
 @Composable
 private fun AppLanguageRow() {
     val context = LocalContext.current
-    val manager = context.getSystemService(android.app.LocaleManager::class.java) ?: return
-    val locales = manager.applicationLocales
-    val current = if (locales.isEmpty) "" else locales[0].toLanguageTag()
+    val activity = androidx.activity.compose.LocalActivity.current
+    val current = app.qsmusic.core.data.AppLanguage.tag(context)
     val choices = linkedMapOf(
         "" to UiText.SystemDefault(),
         "zh-Hans" to "简体中文",
@@ -1313,7 +1315,7 @@ private fun AppLanguageRow() {
         options = choices.keys.toList(),
         label = { choices[it] ?: it },
         onSelect = { tag ->
-            if (tag != current) manager.applicationLocales = android.os.LocaleList.forLanguageTags(tag)
+            if (tag != current) app.qsmusic.core.data.AppLanguage.select(context, tag) { activity?.recreate() }
         },
         icon = R.drawable.ic_settings,
     )

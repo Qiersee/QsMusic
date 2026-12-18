@@ -1,0 +1,28 @@
+<resources>
+    <string name="feedback_title">フィードバック</string>
+    <string name="feedback_mine">送信履歴</string>
+    <string name="feedback_new">新規作成</string>
+    <string name="feedback_privacy">ログイン不要。削除やデータ消去後は履歴を復元できません。個人情報やパスワードは送信しないでください。</string>
+    <string name="feedback_type">種類</string>
+    <string name="feedback_categories">不具合/再生/画面/要望/その他</string>
+    <string name="feedback_states">送信済み/受付済み/追加情報待ち/対応中/解決済み/終了</string>
+    <string name="feedback_body">問題や要望を入力…</string>
+    <string name="feedback_photo">スクリーンショットを追加</string>
+    <string name="feedback_device">端末とバージョンを添付</string>
+    <string name="feedback_logs">診断概要を添付</string>
+    <string name="feedback_none">診断記録なし</string>
+    <string name="feedback_send">送信</string>
+    <string name="feedback_reply">返信を入力…</string>
+    <string name="feedback_empty">履歴はありません</string>
+    <string name="feedback_erase">匿名アカウントと履歴をすべて削除</string>
+    <string name="feedback_confirm">履歴と画像は完全に削除されます。</string>
+    <string name="feedback_error">しばらくしてから再試行してください</string>
+    <string name="feedback_refresh">更新</string>
+    <string name="feedback_unread">未読</string>
+    <string name="feedback_developer">開発者</string>
+    <string name="feedback_you">自分</string>
+    <string name="feedback_limit">送信上限に達しました</string>
+    <string name="core_title">QsmCore が QsMusic から独立しました</string>
+    <string name="core_body">このコアを使って、さまざまなプラットフォームで独自の音楽プレーヤーを作れます。</string>
+    <string name="core_link">GitHub で見る</string>
+</resources>

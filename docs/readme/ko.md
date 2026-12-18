@@ -9,7 +9,7 @@
 
 좋아하는 노래가 여러 서비스에 흩어져 있어도 하나의 앱에서 들을 수 있습니다. QsMusic은 검색, 플레이리스트, 즐겨찾기와 재생을 한곳에 모은 Android 음악 플레이어입니다.
 
-**[APK 다운로드](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [출시 기록](https://github.com/Qiersee/QsMusic/releases) · Android 13 이상
+**[APK 다운로드](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [출시 기록](https://github.com/Qiersee/QsMusic/releases) · Android 10 이상
 
 개발을 시작한 지 얼마 되지 않아 아직 부족한 부분이 있습니다. 계속 개선하고 있습니다.
 
@@ -48,7 +48,9 @@ QsMusic에서 분리한 Kotlin/JVM 라이브러리인 [QsmCore](https://github.c
 
 ## 사용 환경
 
-Android 13 이상이 필요합니다. 일부 서비스는 로그인과 재생에 시스템 WebView를 사용합니다.
+Android 10 이상이 필요합니다. 일부 서비스는 로그인과 재생에 시스템 WebView를 사용합니다.
+
+Android 10과 11에서는 하단 바, 미니 플레이어, 메뉴에 가벼운 반투명 유리 효과를 적용합니다. Android 12에서는 시스템 흐림 효과를 사용하며 Android 13 이상에서는 유리 굴절 효과도 지원합니다.
 
 ### 소스에서 빌드하기
 
@@ -72,6 +74,8 @@ Windows에서는 `.\gradlew.bat :app:assembleDebug` 을 실행하세요. APK는 
 로그인 상태, 환경설정, 청취 기록과 보관함 캐시 일부를 기기에 저장합니다. 로그인 후 플레이리스트와 즐겨찾기가 백그라운드에서 동기화될 수 있습니다. 검색, 재생, 가사 및 표지 요청은 외부 서비스를 사용하며 일부 요청은 곡명과 아티스트 정보를 다른 서비스에 전송합니다.
 
 음악 인식 방식에 따라 마이크 또는 시스템 오디오 캡처 권한을 요청합니다. 기기에서 오디오 지문을 생성해 Shazam에 보냅니다. 사용 권한이 있는 오디오만 캡처하세요. 화면이나 로그를 공유하기 전에 계정 정보, 로그인 QR 코드, 쿠키와 토큰을 지우세요.
+
+QsMusic 정보에서 익명으로 의견을 보낼 수 있습니다. 메시지와 선택한 스크린샷, 기기 정보 또는 진단 요약은 feedback.qiersee.com으로 전송됩니다. 내 의견에서 기록을 삭제할 수 있습니다. 앱 또는 데이터를 삭제하면 접근 권한이 사라지고 서버 기록은 남습니다.
 
 ## 면책 조항
 

@@ -9,7 +9,7 @@
 
 喜欢的歌散落在不同平台，听歌时却只想打开一个播放器。用 QsMusic，你可以在 Android 上搜索多个曲库，把手机里的音乐和在线歌曲加入同一条播放队列。
 
-**[官网下载 APK](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [版本记录](https://github.com/Qiersee/QsMusic/releases) · Android 13 及以上
+**[官网下载 APK](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [版本记录](https://github.com/Qiersee/QsMusic/releases) · Android 10 及以上
 
 这个项目的开发时间很短，仍有不成熟的地方，请海涵。
 
@@ -48,7 +48,9 @@
 
 ## 运行环境
 
-需要 Android 13 或更高版本。部分平台的登录和播放依赖系统 WebView。
+需要 Android 10 或更高版本。部分平台的登录和播放依赖系统 WebView。
+
+Android 10 和 11 在底栏、迷你播放器和菜单上使用轻量磨砂效果，Android 12 使用系统模糊，Android 13 及以上支持液态玻璃折射。
 
 ### 从源码构建
 
@@ -72,6 +74,8 @@ Windows 下使用 `.\gradlew.bat :app:assembleDebug`。生成的安装包位于 
 应用会在设备上保存登录状态、偏好、听歌记录和部分资料库缓存。登录后，应用可能在后台同步歌单和收藏。搜索、播放、歌词及封面请求会访问相应的外部服务，部分查询会向其他平台发送歌曲和艺人信息。
 
 听歌识曲会按所选方式请求麦克风或系统音频采集权限，在设备上计算音频签名并发送给 Shazam。请仅采集有权使用的音频。分享问题截图或日志前，请移除账号、登录二维码、Cookie 和令牌。
+
+在「我的 → 关于 QsMusic → 反馈与建议」中可以匿名反馈。提交时，正文和你选择附带的截图、设备信息或诊断摘要会发送至 feedback.qiersee.com。可在「我的反馈」中删除记录。卸载或清除数据会失去访问权，不会自动删除服务器上的记录。
 
 ## 免责声明
 

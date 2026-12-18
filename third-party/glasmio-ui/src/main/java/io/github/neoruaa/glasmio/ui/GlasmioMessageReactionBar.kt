@@ -149,7 +149,7 @@ internal fun GlasmioMessageReactionBar(
                             alpha = p
                             val blurPx = (3f * (1f - p)).dp.toPx()
                             clip = blurPx > 0.01f
-                            renderEffect = if (blurPx > 0.01f) {
+                            renderEffect = if (android.os.Build.VERSION.SDK_INT >= 31 && blurPx > 0.01f) {
                                 createAnimatedBlurComposeRenderEffect(blurPx, android.graphics.Shader.TileMode.DECAL)
                             } else null
                         }
@@ -193,7 +193,7 @@ internal fun GlasmioMessageReactionBar(
                             alpha = progress[MessageContextMotion.Channel.EmojiAlpha.ordinal].coerceIn(0f, 1f)
                             val blurPx = (3f * (1f - progress[MessageContextMotion.Channel.EmojiBlur.ordinal]).coerceIn(0f, 1f)).dp.toPx()
                             clip = blurPx > 0.01f
-                            renderEffect = if (blurPx > 0.01f) {
+                            renderEffect = if (android.os.Build.VERSION.SDK_INT >= 31 && blurPx > 0.01f) {
                                 createAnimatedBlurComposeRenderEffect(blurPx, android.graphics.Shader.TileMode.DECAL)
                             } else null
                         }

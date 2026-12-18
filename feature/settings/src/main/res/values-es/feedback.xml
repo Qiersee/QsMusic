@@ -1,0 +1,28 @@
+<resources>
+    <string name="feedback_title">Comentarios</string>
+    <string name="feedback_mine">Mis consultas</string>
+    <string name="feedback_new">Nueva consulta</string>
+    <string name="feedback_privacy">Sin registro. Al desinstalar o borrar los datos perderás el acceso. Evita enviar datos privados.</string>
+    <string name="feedback_type">Categoría</string>
+    <string name="feedback_categories">Error/Reproducción/Interfaz/Sugerencia/Otro</string>
+    <string name="feedback_states">Enviada/Aceptada/Falta información/En curso/Resuelta/Cerrada</string>
+    <string name="feedback_body">Describe tu consulta…</string>
+    <string name="feedback_photo">Adjuntar captura</string>
+    <string name="feedback_device">Incluir dispositivo y versión</string>
+    <string name="feedback_logs">Incluir diagnóstico</string>
+    <string name="feedback_none">Sin diagnóstico</string>
+    <string name="feedback_send">Enviar</string>
+    <string name="feedback_reply">Responder…</string>
+    <string name="feedback_empty">Sin consultas</string>
+    <string name="feedback_erase">Eliminar cuenta anónima y consultas</string>
+    <string name="feedback_confirm">Los datos y capturas se eliminarán para siempre.</string>
+    <string name="feedback_error">Inténtalo más tarde</string>
+    <string name="feedback_refresh">Actualizar</string>
+    <string name="feedback_unread">Sin leer</string>
+    <string name="feedback_developer">Desarrollador</string>
+    <string name="feedback_you">Yo</string>
+    <string name="feedback_limit">Límite alcanzado</string>
+    <string name="core_title">QsmCore ya es independiente de QsMusic</string>
+    <string name="core_body">Crea tu propio reproductor de música para más plataformas con nuestro núcleo.</string>
+    <string name="core_link">Ver en GitHub</string>
+</resources>

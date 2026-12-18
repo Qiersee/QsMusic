@@ -476,7 +476,7 @@ fun GlasmioContextMenu(
                 alpha = if (morphMotion != null && (!morphMotion.initialized || !morphSourceAcquired || menuScreenOrigin == null)) 0f else menuAlpha.coerceIn(0f, 1f)
                 val blurPx = if (morphMotion == null) (8.dp * (1f - progress)).coerceAtLeast(0.dp).toPx() else 0f
                 clip = blurPx > 0.01f
-                renderEffect = if (blurPx > 0.01f) {
+                renderEffect = if (android.os.Build.VERSION.SDK_INT >= 31 && blurPx > 0.01f) {
                     createAnimatedBlurComposeRenderEffect(blurPx, android.graphics.Shader.TileMode.DECAL)
                 } else null
             },

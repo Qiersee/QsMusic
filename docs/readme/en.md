@@ -9,7 +9,7 @@
 
 Your favorite songs may live on different services. With QsMusic you can search, manage playlists, save favorites and play music in one Android app.
 
-**[Download APK](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [Release notes](https://github.com/Qiersee/QsMusic/releases) · Android 13 or later
+**[Download APK](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [Release notes](https://github.com/Qiersee/QsMusic/releases) · Android 10 or later
 
 QsMusic is still young. We’re improving it, and some features may feel unfinished.
 
@@ -48,7 +48,9 @@ QsMusic supports ten languages and follows your system by default. To override i
 
 ## Requirements
 
-Android 13 or later. Some services use the system WebView for sign-in and playback.
+Android 10 or later. Some services use the system WebView for sign-in and playback.
+
+Android 10 and 11 use a lightweight frosted effect for navigation, the mini player and menus. Android 12 uses native blur. Android 13 and later also support glass refraction.
 
 ### Build from source
 
@@ -72,6 +74,8 @@ On Windows, run `.\gradlew.bat :app:assembleDebug`. The APK is saved to `app/bui
 QsMusic stores your session, preferences, listening history and parts of your library on the device. After sign-in, playlists and favorites may sync in the background. Searches, playback, lyrics and artwork requests contact external services. Some queries share song and artist names with other platforms.
 
 Song recognition requests microphone or system audio access, depending on the capture mode. QsMusic computes an audio fingerprint locally and sends it to Shazam. Only capture audio you have permission to use. Remove account details, sign-in QR codes, cookies and tokens before sharing screenshots or logs.
+
+Send anonymous feedback from About QsMusic. Your message and any screenshot, device details or diagnostic summary you choose to include go to feedback.qiersee.com. Delete records in My feedback. Uninstalling or clearing app data removes access but leaves server records intact.
 
 ## Disclaimer
 

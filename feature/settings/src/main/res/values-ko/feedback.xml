@@ -1,0 +1,28 @@
+<resources>
+    <string name="feedback_title">의견 보내기</string>
+    <string name="feedback_mine">내 의견</string>
+    <string name="feedback_new">새 의견</string>
+    <string name="feedback_privacy">로그인 없이 이용합니다. 앱 또는 데이터를 삭제하면 기록을 복구할 수 없습니다. 개인정보나 비밀번호를 보내지 마세요.</string>
+    <string name="feedback_type">유형</string>
+    <string name="feedback_categories">오류/재생/화면/제안/기타</string>
+    <string name="feedback_states">제출됨/접수됨/추가 정보 필요/처리 중/해결됨/종료됨</string>
+    <string name="feedback_body">문제나 제안을 입력하세요…</string>
+    <string name="feedback_photo">스크린샷 첨부</string>
+    <string name="feedback_device">기기 및 버전 포함</string>
+    <string name="feedback_logs">진단 요약 포함</string>
+    <string name="feedback_none">진단 기록 없음</string>
+    <string name="feedback_send">보내기</string>
+    <string name="feedback_reply">답장 작성…</string>
+    <string name="feedback_empty">아직 의견이 없습니다</string>
+    <string name="feedback_erase">익명 계정 및 모든 의견 삭제</string>
+    <string name="feedback_confirm">기록과 이미지가 영구 삭제됩니다.</string>
+    <string name="feedback_error">잠시 후 다시 시도하세요</string>
+    <string name="feedback_refresh">새로고침</string>
+    <string name="feedback_unread">읽지 않음</string>
+    <string name="feedback_developer">개발자</string>
+    <string name="feedback_you">나</string>
+    <string name="feedback_limit">전송 한도에 도달했습니다</string>
+    <string name="core_title">QsmCore가 QsMusic에서 독립했습니다</string>
+    <string name="core_body">더 많은 플랫폼에서 코어를 활용해 나만의 음악 플레이어를 만들어 보세요.</string>
+    <string name="core_link">GitHub에서 보기</string>
+</resources>

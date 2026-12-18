@@ -1,0 +1,28 @@
+<resources>
+    <string name="feedback_title">Feedback</string>
+    <string name="feedback_mine">My feedback</string>
+    <string name="feedback_new">New feedback</string>
+    <string name="feedback_privacy">No login needed. Uninstalling or clearing data removes access to your feedback. Leave out personal information and passwords.</string>
+    <string name="feedback_type">Category</string>
+    <string name="feedback_categories">Bug/Playback/Interface/Suggestion/Other</string>
+    <string name="feedback_states">Submitted/Accepted/More info needed/In progress/Resolved/Closed</string>
+    <string name="feedback_body">Describe your issue or suggestion…</string>
+    <string name="feedback_photo">Attach screenshot</string>
+    <string name="feedback_device">Include device and version</string>
+    <string name="feedback_logs">Include diagnostic summary</string>
+    <string name="feedback_none">No diagnostics available</string>
+    <string name="feedback_send">Send</string>
+    <string name="feedback_reply">Write a reply…</string>
+    <string name="feedback_empty">No feedback yet</string>
+    <string name="feedback_erase">Delete anonymous account and all feedback</string>
+    <string name="feedback_confirm">Records and screenshots will be permanently deleted.</string>
+    <string name="feedback_error">Could not complete. Try again later.</string>
+    <string name="feedback_refresh">Refresh</string>
+    <string name="feedback_unread">Unread</string>
+    <string name="feedback_developer">Developer</string>
+    <string name="feedback_you">You</string>
+    <string name="feedback_limit">Rate or message limit reached</string>
+    <string name="core_title">QsmCore is now independent of QsMusic</string>
+    <string name="core_body">Use our core to build your own music player on more platforms.</string>
+    <string name="core_link">View on GitHub</string>
+</resources>

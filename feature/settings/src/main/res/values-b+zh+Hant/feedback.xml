@@ -1,0 +1,28 @@
+<resources>
+    <string name="feedback_title">意見回饋</string>
+    <string name="feedback_mine">我的回饋</string>
+    <string name="feedback_new">新增回饋</string>
+    <string name="feedback_privacy">免登入。解除安裝或清除資料後無法找回回饋。請勿提供帳號、密碼或個人資料。</string>
+    <string name="feedback_type">回饋類型</string>
+    <string name="feedback_categories">功能異常/播放問題/介面問題/功能建議/其他</string>
+    <string name="feedback_states">已提交/已受理/需要更多資訊/處理中/已解決/已關閉</string>
+    <string name="feedback_body">請描述問題或建議…</string>
+    <string name="feedback_photo">加入截圖</string>
+    <string name="feedback_device">附上裝置與版本資訊</string>
+    <string name="feedback_logs">附上診斷摘要</string>
+    <string name="feedback_none">暫無診斷紀錄</string>
+    <string name="feedback_send">傳送</string>
+    <string name="feedback_reply">繼續回覆…</string>
+    <string name="feedback_empty">尚無回饋</string>
+    <string name="feedback_erase">刪除匿名帳戶與所有回饋</string>
+    <string name="feedback_confirm">將永久刪除相關紀錄與截圖。</string>
+    <string name="feedback_error">操作未完成，請稍後再試</string>
+    <string name="feedback_refresh">重新整理</string>
+    <string name="feedback_unread">未讀</string>
+    <string name="feedback_developer">開發者</string>
+    <string name="feedback_you">我</string>
+    <string name="feedback_limit">傳送過於頻繁或已達上限</string>
+    <string name="core_title">QsmCore 已從 QsMusic 獨立出來</string>
+    <string name="core_body">使用我們的 Core，在更多平台打造自己的音樂播放器。</string>
+    <string name="core_link">前往 GitHub</string>
+</resources>

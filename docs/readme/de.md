@@ -9,7 +9,7 @@
 
 Deine Lieblingsmusik ist auf mehrere Dienste verteilt? Mit QsMusic kannst du in einer Android-App Musik suchen und abspielen, Playlists verwalten und Favoriten speichern.
 
-**[APK herunterladen](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [Versionshinweise](https://github.com/Qiersee/QsMusic/releases) · Ab Android 13
+**[APK herunterladen](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [Versionshinweise](https://github.com/Qiersee/QsMusic/releases) · Ab Android 10
 
 Das Projekt ist noch jung. Wir arbeiten weiter daran, denn einige Funktionen brauchen noch Feinschliff.
 
@@ -48,7 +48,9 @@ Die App bietet zehn Sprachen und folgt standardmäßig der Systemsprache. Unter 
 
 ## Voraussetzungen
 
-Android 13 oder neuer. Einige Dienste nutzen für Anmeldung und Wiedergabe die WebView des Systems.
+Android 10 oder neuer. Einige Dienste nutzen für Anmeldung und Wiedergabe die WebView des Systems.
+
+Android 10 und 11 nutzen einen leichten Milchglaseffekt für die Navigation, den Miniplayer und Menüs. Android 12 nutzt die Unschärfefunktion des Systems. Ab Android 13 kommt die Lichtbrechung im Glas hinzu.
 
 ### Aus dem Quellcode bauen
 
@@ -72,6 +74,8 @@ Unter Windows verwendest du `.\gradlew.bat :app:assembleDebug`. Die APK liegt un
 Sitzung, Einstellungen, Hörverlauf und Teile der Mediathek werden lokal gespeichert. Nach der Anmeldung können Playlists und Favoriten im Hintergrund synchronisiert werden. Suche, Wiedergabe, Liedtexte und Cover nutzen externe Dienste. Manche Anfragen senden Titel und Künstlernamen an weitere Plattformen.
 
 Je nach Modus benötigt die Musikerkennung Zugriff auf das Mikrofon oder den Systemton. Die App erstellt lokal einen akustischen Fingerabdruck und sendet ihn an Shazam. Erfasse nur erlaubte Audioinhalte. Entferne vor dem Teilen von Bildern oder Protokollen Kontodaten, Anmelde-QR-Codes, Cookies und Token.
+
+Unter „Über QsMusic“ kannst du anonym Feedback geben. Deine Nachricht und ausgewählte Anhänge (Screenshot, Geräteinformationen oder Diagnose) werden an feedback.qiersee.com gesendet. Unter „Meine Anfragen“ kannst du sie löschen. Durch Deinstallation oder Löschen der App-Daten verlierst du den Zugriff, die Einträge bleiben auf dem Server.
 
 ## Haftungshinweise
 

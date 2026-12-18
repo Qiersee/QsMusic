@@ -109,7 +109,12 @@ fun QsMusicTheme(mode: ThemeMode, content: @Composable () -> Unit) {
             outlineVariant = colors.separator,
         )
     }
-    CompositionLocalProvider(LocalQsColors provides colors) {
+    CompositionLocalProvider(
+        LocalQsColors provides colors,
+        io.github.neoruaa.glasmio.core.LocalGlassAppearance provides io.github.neoruaa.glasmio.core.GlassAppearance(
+            reduceTransparency = android.os.Build.VERSION.SDK_INT < 31,
+        ),
+    ) {
         MaterialTheme(colorScheme = scheme, typography = QsTypography) {
             CompositionLocalProvider(
                 androidx.compose.foundation.LocalOverscrollFactory provides app.qsmusic.core.designsystem.component.rememberElasticOverscrollFactory(),

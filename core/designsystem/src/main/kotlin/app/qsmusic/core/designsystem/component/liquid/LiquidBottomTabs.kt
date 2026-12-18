@@ -62,6 +62,8 @@ import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.util.lerp
 import app.qsmusic.core.designsystem.component.GlassTab
 import app.qsmusic.core.designsystem.theme.Qs
+import app.qsmusic.core.designsystem.component.rememberFrostedBackdrop
+import app.qsmusic.core.designsystem.component.drawFrostedTint
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
@@ -95,6 +97,7 @@ fun LiquidBottomTabs(
     val tabsCount = tabs.size
     if (tabsCount == 0) return
     val colors = Qs.colors
+    val legacy = android.os.Build.VERSION.SDK_INT < 31
     val accentColor = colors.accent
     val containerColor = colors.glassTint
     val rimAlpha = if (colors.isDark) 0.22f else 1f
@@ -208,7 +211,7 @@ fun LiquidBottomTabs(
             Modifier
                 .graphicsLayer { translationX = panelOffset }
                 .drawBackdrop(
-                    backdrop = backdrop,
+                    backdrop = rememberFrostedBackdrop(backdrop),
                     shape = { Capsule() },
                     effects = {
                         vibrancy()
@@ -220,7 +223,7 @@ fun LiquidBottomTabs(
                         scaleX = scale; scaleY = scale
                     },
                     highlight = { Highlight.Default.copy(alpha = rimAlpha) },
-                    onDrawSurface = { drawRect(containerColor) },
+                    onDrawSurface = { if (legacy) drawFrostedTint(colors.background) else drawRect(containerColor) },
                 )
                 .then(highlight.modifier)
                 .height((64f * S).dp)
@@ -229,7 +232,7 @@ fun LiquidBottomTabs(
             verticalAlignment = Alignment.CenterVertically,
         ) { row(false) }
 
-        Row(
+        if (!legacy) Row(
             Modifier
                 .clearAndSetSemantics {}
                 .alpha(0f)
@@ -264,7 +267,7 @@ fun LiquidBottomTabs(
                         else size.width - (drag.value + 1f) * tabWidth + panelOffset
                 }
                 .drawBackdrop(
-                    backdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop),
+                    backdrop = if (legacy) com.kyant.backdrop.backdrops.emptyBackdrop() else rememberCombinedBackdrop(backdrop, tabsBackdrop),
                     shape = { Capsule() },
                     effects = {
                         val progress = drag.pressProgress
@@ -284,6 +287,7 @@ fun LiquidBottomTabs(
                         val progress = drag.pressProgress
                         drawRect(if (colors.isDark) Color.White.copy(0.1f) else Color.Black.copy(0.1f), alpha = 1f - progress)
                         drawRect(Color.Black.copy(alpha = 0.03f * progress))
+                        if (legacy) drawRect(colors.accent.copy(alpha = 0.09f + progress * 0.09f))
                     },
                 )
                 .height((56f * S).dp)

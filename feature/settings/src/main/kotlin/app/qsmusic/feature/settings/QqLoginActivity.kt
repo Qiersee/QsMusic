@@ -40,7 +40,9 @@ class QqLoginActivity : ComponentActivity() {
 
         val root = FrameLayout(this).apply { setBackgroundColor(Color.WHITE) }
         root.setOnApplyWindowInsetsListener { v, insets ->
-            val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime())
+            val bars = androidx.core.view.WindowInsetsCompat.toWindowInsetsCompat(insets, v).getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.ime(),
+            )
             v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }

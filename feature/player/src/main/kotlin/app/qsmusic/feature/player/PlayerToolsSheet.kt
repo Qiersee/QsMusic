@@ -217,7 +217,7 @@ internal fun PlayerToolsSheet(
                 .offset { IntOffset(0, (((1f - anim.value) * slidePx) + dragOffset.value).roundToInt().coerceAtLeast(0)) }
                 .graphicsLayer { alpha = anim.value.coerceIn(0f, 1f) }
                 .drawBackdrop(
-                    backdrop = backdrop,
+                    backdrop = app.qsmusic.core.designsystem.component.rememberFrostedBackdrop(backdrop),
                     shape = { shape },
                     effects = {
                         vibrancy()

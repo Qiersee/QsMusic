@@ -9,7 +9,7 @@
 
 Vos morceaux préférés sont éparpillés entre plusieurs services ? QsMusic réunit la recherche, les playlists, les favoris et la lecture dans une seule application Android.
 
-**[Télécharger l’APK](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [Notes de version](https://github.com/Qiersee/QsMusic/releases) · Android 13 ou version ultérieure
+**[Télécharger l’APK](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [Notes de version](https://github.com/Qiersee/QsMusic/releases) · Android 10 ou version ultérieure
 
 Le projet est encore jeune. Nous continuons à l’améliorer et certaines fonctions restent à affiner.
 
@@ -48,7 +48,9 @@ Dix langues sont disponibles. L’application utilise la langue du système par 
 
 ## Configuration requise
 
-Android 13 ou version ultérieure. Certains services utilisent le composant WebView du système pour la connexion et la lecture.
+Android 10 ou version ultérieure. Certains services utilisent le composant WebView du système pour la connexion et la lecture.
+
+Android 10 et 11 utilisent un léger effet de verre dépoli pour la navigation, le mini-lecteur et les menus. Android 12 utilise le flou du système. Android 13 et les versions ultérieures gèrent aussi la réfraction du verre.
 
 ### Compiler les sources
 
@@ -72,6 +74,8 @@ Sous Windows, utilisez `.\gradlew.bat :app:assembleDebug`. L’APK se trouve dan
 L’appareil conserve la session, les préférences, l’historique et une partie de la bibliothèque en cache. Après la connexion, les playlists et les favoris peuvent se synchroniser en arrière-plan. La recherche, la lecture, les paroles et les pochettes font appel à des services externes. Certaines requêtes transmettent les titres et noms d’artistes à d’autres plateformes.
 
 La reconnaissance demande l’accès au micro ou au son du système selon le mode choisi. L’empreinte audio calculée sur l’appareil est envoyée à Shazam. Ne capturez que des sons que vous avez le droit d’utiliser. Avant de partager captures ou journaux, retirez les données de compte, QR codes de connexion, cookies et jetons.
+
+Depuis À propos de QsMusic, vous pouvez envoyer un message anonyme à feedback.qiersee.com avec, au choix, une capture, les informations de l’appareil ou un diagnostic. Supprimez les messages dans Mes demandes. La désinstallation ou l’effacement des données supprime l’accès et laisse les messages sur le serveur.
 
 ## Avertissement
 

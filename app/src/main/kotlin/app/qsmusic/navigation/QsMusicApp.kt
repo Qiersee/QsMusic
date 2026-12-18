@@ -161,6 +161,7 @@ private object Routes {
     const val DOWNLOADS = "downloads"
     const val SETTINGS_PRIORITY = "settings/priority"
     const val SETTINGS_HIDDEN = "settings/hidden"
+    const val FEEDBACK = "settings/feedback"
     const val SETTINGS_LOGS = "settings/logs"
     const val SETTINGS_ACCOUNT = "settings/netease"
     const val STATS = "stats"
@@ -561,6 +562,7 @@ fun QsMusicApp() {
                         composable(Routes.DOWNLOADS) { app.qsmusic.feature.settings.DownloadsScreen(contentPadding, onBack = back) }
                         composable(Routes.SETTINGS_PRIORITY) { app.qsmusic.feature.settings.PrioritySettingsScreen(contentPadding, onBack = back) }
                         composable(Routes.SETTINGS_HIDDEN) { app.qsmusic.feature.settings.HiddenPlaylistsScreen(contentPadding, onBack = back) }
+                        composable(Routes.FEEDBACK) { app.qsmusic.feature.settings.FeedbackScreen(contentPadding, onBack = back) }
                         composable(Routes.SETTINGS_LOGS) { app.qsmusic.feature.settings.LogSettingsScreen(contentPadding, onBack = back) }
                         composable(Routes.SETTINGS_ACCOUNT) {
                             NeteaseAccountScreen(contentPadding, onBack = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.Netease)) })
@@ -570,6 +572,7 @@ fun QsMusicApp() {
                                 contentPadding,
                                 onBack = back,
                                 onOpenDisclaimer = { nav.navigate(Routes.DISCLAIMER) },
+                                onOpenFeedback = { nav.navigate(Routes.FEEDBACK) },
                                 onOpenCore = { nav.navigate("settings/qsmcore") },
                             )
                         }
@@ -908,7 +911,19 @@ private fun GlasmioChrome(
         val t = minimize.value.coerceIn(0f, 1f)
         val glassLeftAlpha = ((t - 0.55f) / 0.45f).coerceIn(0f, 1f)
         val navBarAlpha = (1f - glassLeftAlpha).coerceIn(0f, 1f)
-        if (navBarAlpha > 0.01f) {
+        if (android.os.Build.VERSION.SDK_INT < 31 && navBarAlpha > 0.01f) {
+            app.qsmusic.core.designsystem.component.liquid.LiquidBottomTabs(
+                tabs = TopLevel.entries.map { it.tab },
+                selectedIndex = selected.ordinal,
+                onSelect = { if (t > 0.5f) onExpand() else onSelect(TopLevel.entries[it]) },
+                backdrop = backdrop,
+                modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().graphicsLayer {
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+                    scaleX = 1f - 0.68f * t
+                    alpha = navBarAlpha
+                },
+            )
+        } else if (navBarAlpha > 0.01f) {
             val platter: Modifier? = if (navBarMaterial == app.qsmusic.core.model.NavBarMaterial.Frosted) {
                 Modifier.liquidGlass(backdrop)
             } else {

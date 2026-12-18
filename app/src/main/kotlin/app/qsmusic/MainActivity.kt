@@ -24,9 +24,18 @@ class MainActivity : ComponentActivity() {
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(app.qsmusic.core.data.AppLanguage.localized(base))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        if (android.os.Build.VERSION.SDK_INT < 33) {
+            app.qsmusic.core.data.AppLanguage.localized(applicationContext).installLocalizedText()
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
 
         setContent {
             val app: AppViewModel = hiltViewModel()

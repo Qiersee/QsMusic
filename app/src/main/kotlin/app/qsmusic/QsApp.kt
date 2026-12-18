@@ -15,7 +15,7 @@ class QsApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         app.qsmusic.core.data.log.AppLogger.init(this)
-        installLocalizedText()
+        app.qsmusic.core.data.AppLanguage.localized(this).installLocalizedText()
         app.qsmusic.core.data.library.LibrarySyncService.schedule(this)
     }
 

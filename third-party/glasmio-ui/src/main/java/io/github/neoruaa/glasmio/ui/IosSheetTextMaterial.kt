@@ -261,7 +261,7 @@ private class SheetTextMaterialNode(
     override fun ContentDrawScope.draw() {
         if (size.width <= 0f || size.height <= 0f) return
         val canvas = drawContext.canvas
-        if (canvas.nativeCanvas.quickReject(-1f, -1f, size.width + 1f, size.height + 1f)) return
+        if (android.os.Build.VERSION.SDK_INT >= 30 && canvas.nativeCanvas.quickReject(-1f, -1f, size.width + 1f, size.height + 1f)) return
 
         val sourceCoordinates = coordinates?.takeIf { it.isAttached }
         val currentBackdrop = backdrop
