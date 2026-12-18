@@ -2,8 +2,6 @@ package app.qsmusic.core.data
 
 import java.net.HttpURLConnection
 import java.net.URL
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 
 object AppUpdates {
@@ -27,8 +25,7 @@ object AppUpdates {
             if (parts[4].isEmpty()) null else parts[4].toIntOrNull() ?: return null)
     }
 
-    internal fun select(body: String, installed: String): Release? {
-        val current = requireNotNull(parse(installed.removeSuffix("-pre")))
+    internal fun select(body: String, installed: String? = null): Release? {
         val latest = Json.parseToJsonElement(body).jsonArray.mapNotNull { entry ->
             val obj = entry as? JsonObject ?: return@mapNotNull null
             if (obj["draft"]?.jsonPrimitive?.booleanOrNull == true) return@mapNotNull null
@@ -36,26 +33,25 @@ object AppUpdates {
             val version = parse(tag) ?: return@mapNotNull null
             version to Release(tag, obj["body"]?.jsonPrimitive?.contentOrNull.orEmpty())
         }.maxByOrNull { it.first } ?: error("No supported release")
-        return latest.second.takeIf { latest.first > current }
+        return latest.second.takeIf { installed == null || isNewer(it.tag, installed) }
     }
 
     // GitHub's public feed also includes prereleases and is independent of the API quota.
-    internal fun selectFeed(feed: String, installed: String): Release? {
-        val current = requireNotNull(parse(installed.removeSuffix("-pre")))
+    internal fun selectFeed(feed: String, installed: String? = null): Release? {
         val href = Regex("""<link\s+[^>]*href=["']${Regex.escape(PROJECT)}/releases/tag/([^"']+)["']""")
         val latest = href.findAll(feed).mapNotNull { match ->
             val tag = match.groupValues[1]
             val version = parse(tag) ?: return@mapNotNull null
             version to Release(tag, "")
         }.maxByOrNull { it.first } ?: error("No supported release in feed")
-        return latest.second.takeIf { latest.first > current }
+        return latest.second.takeIf { installed == null || isNewer(it.tag, installed) }
     }
 
-    private fun fetch(endpoint: String, accept: String): String {
+    internal fun fetch(endpoint: String, accept: String): String {
         val connection = URL(endpoint).openConnection() as HttpURLConnection
         try {
-            connection.connectTimeout = 8000
-            connection.readTimeout = 10000
+            connection.connectTimeout = 4500
+            connection.readTimeout = 6000
             connection.useCaches = false
             connection.setRequestProperty("Accept", accept)
             connection.setRequestProperty("User-Agent", "QsMusic-Android")
@@ -66,12 +62,11 @@ object AppUpdates {
         }
     }
 
-    suspend fun check(installed: String): Release? = withContext(Dispatchers.IO) {
-        try {
-            select(fetch(ENDPOINT, "application/vnd.github+json"), installed)
-        } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
-            selectFeed(fetch("$PROJECT/releases.atom", "application/atom+xml"), installed)
-        }
+    internal fun validTag(tag: String) = parse(tag) != null
+
+    internal fun isNewer(remote: String, installed: String): Boolean {
+        val next = parse(remote) ?: return false
+        val current = parse(installed.removeSuffix("-pre")) ?: return false
+        return next > current
     }
 }

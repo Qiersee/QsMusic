@@ -30,6 +30,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -168,42 +169,68 @@ class OfflineCache @Inject constructor(
 
     fun attach(upstream: DataSource.Factory) { resolverFactory = upstream }
 
+    private var clearing = false
+    private val removing = mutableSetOf<String>()
+
+    @Synchronized
     fun cacheNow(track: Track): Boolean {
+        if (clearing || track.key in removing) return false
         val upstream = resolverFactory ?: return false
         if (!track.source.supportsCache || track.key in jobs) return false
         val q = wanted(current)
         val uri = StreamResolver.uriFor(track).buildUpon().appendQueryParameter("q", q.name).build()
         val spec = DataSpec.Builder().setUri(uri).setKey(key(track.source, track.id, q)).build()
         _caching.update { it + (track.key to 0f) }
-        jobs[track.key] = scope.launch(Dispatchers.IO) {
+        val task = scope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
             runCatching {
-                CacheWriter(newCacheSource(upstream.createDataSource()), spec, null) { length, cached, _ ->
-                    if (length > 0) _caching.update { it + (track.key to cached.toFloat() / length) }
-                }.cache()
+                val writer = CacheWriter(newCacheSource(upstream.createDataSource()), spec, null) { length, cached, _ ->
+                    if (isActive && length > 0) _caching.update { it + (track.key to cached.toFloat() / length) }
+                }
+                kotlinx.coroutines.runInterruptible { writer.cache() }
             }
-            jobs.remove(track.key)
-            _caching.update { it - track.key }
+        }
+        jobs[track.key] = task
+        task.invokeOnCompletion {
+            synchronized(this) {
+                if (jobs.remove(track.key, task)) _caching.update { it - track.key }
+            }
             refresh()
         }
+        task.start()
         return true
     }
 
+    @Synchronized
     fun removeFromCache(track: Track) {
-        jobs.remove(track.key)?.cancel()
-        _caching.update { it - track.key }
+        if (clearing || !removing.add(track.key)) return
+        val job = jobs[track.key]
+        job?.cancel()
         scope.launch(Dispatchers.IO) {
-            AudioQuality.entries.forEach { q -> cache.removeResource(key(track.source, track.id, q)) }
-            refresh()
+            try {
+                job?.join()
+                AudioQuality.entries.forEach { q -> cache.removeResource(key(track.source, track.id, q)) }
+            } finally {
+                synchronized(this@OfflineCache) { removing.remove(track.key) }
+                refresh()
+            }
         }
     }
 
+    @Synchronized
     fun clear() {
-        jobs.values.forEach { it.cancel() }
-        jobs.clear()
+        if (clearing) return
+        clearing = true
+        val pending = jobs.values.toList()
+        pending.forEach { it.cancel() }
         _caching.value = emptyMap()
         scope.launch(Dispatchers.IO) {
-            cache.keys.toList().forEach(cache::removeResource)
-            refresh()
+            try {
+                pending.forEach { it.join() }
+                cache.keys.toList().forEach(cache::removeResource)
+            } finally {
+                synchronized(this@OfflineCache) { clearing = false }
+                refresh()
+            }
         }
     }
 }

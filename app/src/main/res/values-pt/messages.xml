@@ -401,26 +401,32 @@
     <string name="qs_shazam">Shazam</string>
     <plurals name="qs_song_count">
         <item quantity="one">%1$s faixa</item>
+        <item quantity="many">%1$s faixas</item>
         <item quantity="other">%1$s faixas</item>
     </plurals>
     <plurals name="qs_roam_song_count">
         <item quantity="one">%1$s faixa</item>
+        <item quantity="many">%1$s faixas</item>
         <item quantity="other">%1$s faixas</item>
     </plurals>
     <plurals name="qs_playlist_count">
         <item quantity="one">%1$s playlist</item>
+        <item quantity="many">%1$s playlists</item>
         <item quantity="other">%1$s playlists</item>
     </plurals>
     <plurals name="qs_album_count">
         <item quantity="one">%1$s álbum</item>
+        <item quantity="many">%1$s álbuns</item>
         <item quantity="other">%1$s álbuns</item>
     </plurals>
     <plurals name="qs_day_count">
         <item quantity="one">%1$s dia</item>
+        <item quantity="many">%1$s dias</item>
         <item quantity="other">%1$s dias</item>
     </plurals>
     <plurals name="qs_play_count">
         <item quantity="one">%1$s reprodução</item>
+        <item quantity="many">%1$s reproduções</item>
         <item quantity="other">%1$s reproduções</item>
     </plurals>
     <string name="qs_original_format">Original</string>
@@ -522,4 +528,12 @@
     <string name="qs_qishui">Soda Music</string>
     <string name="qs_platforms_wip_title">Em construção</string>
     <string name="qs_platforms_wip_body">A página Plataformas está em desenvolvimento. Bem-vindo à prévia!</string>
+    <string name="qs_mini_surface">Material do miniplayer</string>
+    <string name="qs_navigation_surface">Material da barra de navegação</string>
+    <string name="qs_frosted_surface">Vidro fosco</string>
+    <string name="qs_liquid_surface">Vidro líquido</string>
+    <string name="qs_letter_animation">Animar a letra caractere por caractere</string>
+    <string name="qs_core_title">O QsmCore agora é independente</string>
+    <string name="qs_core_body">Use o núcleo do QsMusic para criar seu próprio player em mais plataformas.</string>
+    <string name="qs_core_link">Abrir GitHub →</string>
 </resources>

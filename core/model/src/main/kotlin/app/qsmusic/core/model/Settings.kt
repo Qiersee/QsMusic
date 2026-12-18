@@ -83,9 +83,11 @@ fun Source.supportedFeatures(): List<PlatformFeature> = when (this) {
     )
 }
 
-enum class NavBarMaterial(val label: String) {
-    Frosted("磨砂玻璃"),
-    Liquid("液态玻璃"),
+enum class NavBarMaterial(private val message: UiText) {
+    Frosted(UiText.FrostedSurface),
+    Liquid(UiText.LiquidSurface);
+
+    val label: String get() = message()
 }
 
 data class AppSettings(
@@ -95,6 +97,8 @@ data class AppSettings(
     val libraryLayout: LibraryLayout = LibraryLayout.Grid,
     val tabReselect: TabReselect = TabReselect.Root,
     val navStyle: NavStyle = NavStyle.Default,
+    val miniMaterial: NavBarMaterial = NavBarMaterial.Frosted,
+    val letterLyrics: Boolean = false,
     val navBarMaterial: NavBarMaterial = NavBarMaterial.Frosted,
     val lyricAlignment: LyricAlignment = LyricAlignment.Start,
     val inlineLyric: Boolean = true,

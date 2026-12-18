@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.channels.Channel
 import kotlinx.serialization.json.Json
 import java.io.File
 import javax.inject.Inject
@@ -29,10 +30,29 @@ class PlaybackMemory @Inject constructor(
     private val _history = MutableStateFlow<List<Track>>(emptyList())
     val history: StateFlow<List<Track>> = _history.asStateFlow()
 
+    private val sessions = Channel<SavedSession>(Channel.CONFLATED)
+    private val historyChanges = Channel<Unit>(Channel.CONFLATED)
+    private val historyCodec = kotlinx.serialization.builtins.ListSerializer(Track.serializer())
+    internal val historyLoaded = scope.launch(Dispatchers.IO) {
+        val saved = runCatching { json.decodeFromString(historyCodec, historyFile.readText()) }.getOrNull()
+        if (saved != null) _history.update { current -> (current + saved).distinctBy { it.key }.take(MAX_HISTORY) }
+    }
+
     init {
         scope.launch(Dispatchers.IO) {
-            runCatching { json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(Track.serializer()), historyFile.readText()) }.getOrNull()?.let { saved ->
-                _history.update { current -> (current + saved).distinctBy { it.key }.take(MAX_HISTORY) }
+            var written: SavedSession? = null
+            for (session in sessions) {
+                if (session == written) continue
+                runCatching {
+                    write(sessionFile, json.encodeToString(SavedSession.serializer(), session))
+                    written = session
+                }.onFailure { written = null }
+            }
+        }
+        scope.launch(Dispatchers.IO) {
+            historyLoaded.join()
+            for (change in historyChanges) {
+                runCatching { persistHistory() }.onFailure { android.util.Log.w("PlaybackMemory", "History write failed") }
             }
         }
     }
@@ -41,22 +61,23 @@ class PlaybackMemory @Inject constructor(
         runCatching { json.decodeFromString(SavedSession.serializer(), sessionFile.readText()) }.getOrNull()?.takeIf { it.tracks.isNotEmpty() }
 
     fun saveSession(session: SavedSession) {
-        scope.launch(Dispatchers.IO) { runCatching { write(sessionFile, json.encodeToString(SavedSession.serializer(), session)) } }
+        sessions.trySend(session)
     }
 
     fun record(track: Track) {
-        val list = _history.updateAndGet { (listOf(track) + it.filterNot { t -> t.key == track.key }).take(MAX_HISTORY) }
-        scope.launch(Dispatchers.IO) {
-            synchronized(this@PlaybackMemory) {
-                if (_history.value === list) runCatching { replaceHistory(list) }
-            }
-        }
+        _history.update { (listOf(track) + it.filterNot { t -> t.key == track.key }).take(MAX_HISTORY) }
+        historyChanges.trySend(Unit)
+    }
+
+    @Synchronized
+    private fun persistHistory() {
+        write(historyFile, json.encodeToString(historyCodec, _history.value))
     }
 
     @Synchronized
     internal fun replaceHistory(tracks: List<Track>) {
         require(tracks.size <= MAX_HISTORY)
-        write(historyFile, json.encodeToString(kotlinx.serialization.builtins.ListSerializer(Track.serializer()), tracks))
+        write(historyFile, json.encodeToString(historyCodec, tracks))
         _history.value = tracks
     }
 
@@ -65,14 +86,6 @@ class PlaybackMemory @Inject constructor(
         val tmp = File(file.parentFile, file.name + ".tmp")
         tmp.writeText(text)
         check(tmp.renameTo(file))
-    }
-
-    private inline fun <T> MutableStateFlow<T>.updateAndGet(f: (T) -> T): T {
-        while (true) {
-            val prev = value
-            val next = f(prev)
-            if (compareAndSet(prev, next)) return next
-        }
     }
 
     private companion object {

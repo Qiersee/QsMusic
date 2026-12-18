@@ -522,4 +522,12 @@
     <string name="qs_qishui">Soda Music</string>
     <string name="qs_platforms_wip_title">Preview Feature</string>
     <string name="qs_platforms_wip_body">The Platforms page is currently under active development. Welcome to try the preview!</string>
+    <string name="qs_mini_surface">Mini player material</string>
+    <string name="qs_navigation_surface">Navigation bar material</string>
+    <string name="qs_frosted_surface">Frosted glass</string>
+    <string name="qs_liquid_surface">Liquid glass</string>
+    <string name="qs_letter_animation">Animate lyrics letter by letter</string>
+    <string name="qs_core_title">QsmCore is now an independent project</string>
+    <string name="qs_core_body">Use the core of QsMusic to build your own music player on more platforms.</string>
+    <string name="qs_core_link">Open GitHub →</string>
 </resources>

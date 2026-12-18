@@ -131,6 +131,8 @@ class SettingsViewModel @Inject constructor(
     fun setLibraryLayout(layout: LibraryLayout) = viewModelScope.launch { settingsRepository.setLibraryLayout(layout) }
     fun setTabReselect(value: TabReselect) = viewModelScope.launch { settingsRepository.setTabReselect(value) }
     fun setNavStyle(value: NavStyle) = viewModelScope.launch { settingsRepository.setNavStyle(value) }
+    fun setMiniMaterial(value: app.qsmusic.core.model.NavBarMaterial) = viewModelScope.launch { settingsRepository.setMiniMaterial(value) }
+    fun setLetterLyrics(value: Boolean) = viewModelScope.launch { settingsRepository.setLetterLyrics(value) }
     fun setNavBarMaterial(value: app.qsmusic.core.model.NavBarMaterial) = viewModelScope.launch { settingsRepository.setNavBarMaterial(value) }
     fun setLyricAlignment(value: LyricAlignment) = viewModelScope.launch { settingsRepository.setLyricAlignment(value) }
     fun setInlineLyric(value: Boolean) = viewModelScope.launch { settingsRepository.setInlineLyric(value) }

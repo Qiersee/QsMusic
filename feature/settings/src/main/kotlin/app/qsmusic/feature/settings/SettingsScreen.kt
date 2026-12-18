@@ -551,7 +551,9 @@ fun AppearanceSettingsScreen(contentPadding: PaddingValues, onBack: () -> Unit, 
             SettingsDivider()
             SettingsMenuRow(UiText.NavigationBar(), settings.navStyle, NavStyle.entries, { it.label }, viewModel::setNavStyle, icon = R.drawable.ic_more)
             SettingsDivider()
-            SettingsMenuRow("导航栏材质", settings.navBarMaterial, app.qsmusic.core.model.NavBarMaterial.entries, { it.label }, viewModel::setNavBarMaterial, icon = R.drawable.ic_palette)
+            SettingsMenuRow(UiText.MiniSurface(), settings.miniMaterial, app.qsmusic.core.model.NavBarMaterial.entries, { it.label }, viewModel::setMiniMaterial, icon = R.drawable.ic_palette)
+            SettingsDivider()
+            SettingsMenuRow(UiText.NavigationSurface(), settings.navBarMaterial, app.qsmusic.core.model.NavBarMaterial.entries, { it.label }, viewModel::setNavBarMaterial, icon = R.drawable.ic_palette)
             SettingsDivider()
             SettingsMenuRow(UiText.LibraryLayout(), settings.libraryLayout, LibraryLayout.entries, { it.label }, viewModel::setLibraryLayout, icon = R.drawable.ic_library)
             SettingsDivider()
@@ -580,6 +582,8 @@ fun PlaybackSettingsScreen(
             SettingsDivider(withIcon = false)
             SettingsSwitchRow(UiText.ShowTranslation(), settings.showTranslation, viewModel::setShowTranslation)
             SettingsDivider(withIcon = false)
+            SettingsSwitchRow(UiText.LetterAnimation(), settings.letterLyrics, viewModel::setLetterLyrics)
+            SettingsDivider()
             SettingsSwitchRow(UiText.ShowLyricsUnderSongTitle(), settings.inlineLyric, viewModel::setInlineLyric)
         }
         SettingsGroup(title = "音效与播放") {
@@ -704,70 +708,13 @@ private val OpenSourceCredits = listOf(
 )
 
 private const val GITHUB_REPO_URL = "https://github.com/Qiersee/QsMusic"
-private const val GITHUB_RELEASES_API = "https://api.github.com/repos/Qiersee/QsMusic/releases?per_page=10"
-
-private data class ReleaseInfo(val tag: String, val title: String, val notes: String, val url: String, val prerelease: Boolean = false)
-
-private suspend fun fetchLatestRelease(): ReleaseInfo? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-    val conn = (java.net.URL(GITHUB_RELEASES_API).openConnection() as java.net.HttpURLConnection).apply {
-        connectTimeout = 10_000
-        readTimeout = 10_000
-        setRequestProperty("Accept", "application/vnd.github+json")
-        setRequestProperty("User-Agent", "QsMusic-Android")
-    }
-    try {
-        if (conn.responseCode !in 200..299) return@withContext null
-        val text = conn.inputStream.bufferedReader().use { it.readText() }
-        val arr = org.json.JSONArray(text)
-        for (i in 0 until arr.length()) {
-            val obj = arr.optJSONObject(i) ?: continue
-            if (obj.optBoolean("draft", false)) continue
-            val tag = obj.optString("tag_name").trim()
-            if (tag.isEmpty()) continue
-            val title = obj.optString("name").trim().ifEmpty { tag }
-            val body = obj.optString("body").trim()
-            val url = obj.optString("html_url").trim().ifEmpty { "$GITHUB_REPO_URL/releases" }
-            val pre = obj.optBoolean("prerelease", false)
-            return@withContext ReleaseInfo(tag = tag, title = title, notes = body, url = url, prerelease = pre)
-        }
-        null
-    } finally {
-        conn.disconnect()
-    }
-}
-
-private fun isNewerRelease(remoteTag: String, currentVersion: String): Boolean {
-    val r = remoteTag.removePrefix("v").removePrefix("V").trim()
-    val c = currentVersion.removePrefix("v").removePrefix("V").trim()
-    if (r.isEmpty() || r.equals(c, ignoreCase = true)) return false
-    fun parseParts(v: String): Pair<List<Int>, Int> {
-        val main = v.substringBefore('-').substringBefore(".b").substringBefore("b")
-        val nums = Regex("\\d+").findAll(main).map { it.value.toIntOrNull() ?: 0 }.toList()
-        val betaNum = Regex("(?:\\.b|beta|b)(\\d+)", RegexOption.IGNORE_CASE).find(v)?.groupValues?.get(1)?.toIntOrNull()
-        val devNum = Regex("dev(\\d+)", RegexOption.IGNORE_CASE).find(v)?.groupValues?.get(1)?.toIntOrNull()
-        val rank = when {
-            betaNum != null -> betaNum
-            devNum != null -> -10000 + devNum
-            else -> Int.MAX_VALUE
-        }
-        return nums to rank
-    }
-    val (rNums, rRank) = parseParts(r)
-    val (cNums, cRank) = parseParts(c)
-    val len = maxOf(rNums.size, cNums.size)
-    for (i in 0 until len) {
-        val rv = rNums.getOrElse(i) { 0 }
-        val cv = cNums.getOrElse(i) { 0 }
-        if (rv != cv) return rv > cv
-    }
-    return rRank > cRank
-}
 
 @Composable
 fun AboutScreen(
     contentPadding: PaddingValues,
     onBack: () -> Unit,
     onOpenDisclaimer: () -> Unit = {},
+    onOpenCore: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
@@ -794,6 +741,8 @@ fun AboutScreen(
             }
         }
         SettingsGroup {
+            SettingsRow("QsmCore", icon = R.drawable.ic_lyrics, iconColor = SystemPurple, onClick = onOpenCore)
+            SettingsDivider()
             SettingsRow(
                 title = "GitHub",
                 value = "Qiersee/QsMusic",

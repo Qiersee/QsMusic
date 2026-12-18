@@ -189,15 +189,12 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
         }
     }
 
-    private val weapiRoute = Route(listOf("https://music.163.com", "http://music.163.com"))
+    private val weapiRoute = Route(listOf("https://music.163.com"))
     private val eapiRoute = Route(
         listOf(
             "https://interfacepc.music.163.com",
             "https://interface.music.163.com",
             "https://interface3.music.163.com",
-            "http://interfacepc.music.163.com",
-            "http://interface.music.163.com",
-            "http://interface3.music.163.com",
         ),
     )
 

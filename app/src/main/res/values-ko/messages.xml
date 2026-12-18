@@ -516,4 +516,12 @@
     <string name="qs_qishui">Soda Music</string>
     <string name="qs_platforms_wip_title">개발 중</string>
     <string name="qs_platforms_wip_body">플랫폼 페이지는 현재 개발 중입니다. 미리보기 버전을 자유롭게 체험해 보세요.</string>
+    <string name="qs_mini_surface">미니 플레이어 재질</string>
+    <string name="qs_navigation_surface">탐색 모음 재질</string>
+    <string name="qs_frosted_surface">반투명 유리</string>
+    <string name="qs_liquid_surface">리퀴드 글라스</string>
+    <string name="qs_letter_animation">가사를 한 글자씩 표시</string>
+    <string name="qs_core_title">QsmCore가 QsMusic에서 독립했습니다</string>
+    <string name="qs_core_body">QsMusic의 코어로 더 많은 플랫폼에서 나만의 음악 플레이어를 만들어 보세요.</string>
+    <string name="qs_core_link">GitHub 열기 →</string>
 </resources>

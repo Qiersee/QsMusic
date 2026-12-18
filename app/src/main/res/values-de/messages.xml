@@ -400,9 +400,11 @@
     <string name="qs_wi_fi">Wi-Fi</string>
     <string name="qs_shazam">Shazam</string>
     <plurals name="qs_song_count">
+        <item quantity="one">%1$s Titel</item>
         <item quantity="other">%1$s Titel</item>
     </plurals>
     <plurals name="qs_roam_song_count">
+        <item quantity="one">%1$s Titel</item>
         <item quantity="other">%1$s Titel</item>
     </plurals>
     <plurals name="qs_playlist_count">
@@ -520,4 +522,12 @@
     <string name="qs_qishui">Soda Music</string>
     <string name="qs_platforms_wip_title">Vorschaufunktion</string>
     <string name="qs_platforms_wip_body">Die Plattformen-Seite befindet sich noch im Aufbau. Willkommen in der Vorschau!</string>
+    <string name="qs_mini_surface">Miniplayer-Material</string>
+    <string name="qs_navigation_surface">Material der Navigationsleiste</string>
+    <string name="qs_frosted_surface">Milchglas</string>
+    <string name="qs_liquid_surface">Flüssigglas</string>
+    <string name="qs_letter_animation">Liedtext Buchstabe für Buchstabe</string>
+    <string name="qs_core_title">QsmCore ist jetzt eigenständig</string>
+    <string name="qs_core_body">Mit dem Kern von QsMusic kannst du deinen eigenen Musikplayer für weitere Plattformen entwickeln.</string>
+    <string name="qs_core_link">GitHub öffnen →</string>
 </resources>

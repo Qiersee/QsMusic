@@ -534,4 +534,12 @@
     <string name="qs_qishui">Soda Music</string>
     <string name="qs_platforms_wip_title">В разработке</string>
     <string name="qs_platforms_wip_body">Страница «Платформы» находится в разработке. Добро пожаловать в предварительную версию!</string>
+    <string name="qs_mini_surface">Материал мини-плеера</string>
+    <string name="qs_navigation_surface">Материал панели навигации</string>
+    <string name="qs_frosted_surface">Матовое стекло</string>
+    <string name="qs_liquid_surface">Жидкое стекло</string>
+    <string name="qs_letter_animation">Подсветка текста по буквам</string>
+    <string name="qs_core_title">QsmCore стал отдельным проектом</string>
+    <string name="qs_core_body">Используйте ядро QsMusic, чтобы создать свой плеер для других платформ.</string>
+    <string name="qs_core_link">Перейти на GitHub →</string>
 </resources>

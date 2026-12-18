@@ -71,7 +71,7 @@ class LocalBackup @Inject constructor(
         lock.withLock {
             val work = File(context.cacheDir, "backup-" + UUID.randomUUID())
             check(work.mkdir())
-            try { block(work) } finally { work.deleteRecursively() }
+            try { memory.historyLoaded.join(); block(work) } finally { work.deleteRecursively() }
         }
     }
 

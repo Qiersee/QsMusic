@@ -30,8 +30,9 @@ object AppLogger {
     }
     private val lineFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
     private val fileFormat = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
+    // Discard the rest of a sensitive line, including multi-cookie and quoted values.
     private val secretRegex = Regex(
-        """(?i)(token|cookie|password|secret|authorization|sessionid|sk|api_sig|play_auth)\s*[:=]\s*[^\s,&;"']+""",
+        """(?i)(?<![a-z0-9])((?:[a-z0-9_-]*(?:token|cookie|password|secret|authorization|sessionid)|sk|api_sig|play_auth|api_key|music_u|sp_dc|sessdata|refresh_key))["']?[ \t]*[:=][^\r\n]*""",
     )
 
     @Volatile private var prefs: SharedPreferences? = null
@@ -111,7 +112,7 @@ object AppLogger {
         return sb.toString()
     }
 
-    private fun redact(text: String): String = secretRegex.replace(text) { m ->
+    internal fun redact(text: String): String = secretRegex.replace(text) { m ->
         "${m.groupValues[1]}=***"
     }
 
@@ -157,7 +158,7 @@ object AppLogger {
                     entries.last().append('\n').append(line)
                 }
             }
-            entries.asReversed().joinToString("\n")
+            redact(entries.asReversed().joinToString("\n"))
         }.getOrDefault("")
     }
 
@@ -175,11 +176,11 @@ object AppLogger {
 
         val backup = rotatedFile()
         if (backup != null && backup.exists()) {
-            runCatching { sb.append(backup.readText(Charsets.UTF_8)) }
+            runCatching { sb.append(redact(backup.readText(Charsets.UTF_8))) }
         }
         val file = currentFile()
         if (file != null && file.exists()) {
-            runCatching { sb.append(file.readText(Charsets.UTF_8)) }
+            runCatching { sb.append(redact(file.readText(Charsets.UTF_8))) }
         }
 
         val logcat = readProcessLogcat()

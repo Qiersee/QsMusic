@@ -62,7 +62,9 @@ class OfflineDownloads @Inject constructor(
     private val http = OkHttpClient.Builder().readTimeout(30, TimeUnit.SECONDS).build()
     private val store = File(context.filesDir, "downloads.json")
     private val gate = Semaphore(2)
-    private val jobs = mutableMapOf<String, Job>()
+    private val jobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
+    private val pending = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val changes = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
 
     private val _items = MutableStateFlow<List<DownloadItem>>(emptyList())
     val items: StateFlow<List<DownloadItem>> = _items.asStateFlow()
@@ -73,7 +75,11 @@ class OfflineDownloads @Inject constructor(
                 if (it.status == DownloadStatus.Done || it.status == DownloadStatus.Failed) it
                 else it.copy(status = DownloadStatus.Failed, error = UiText.DownloadInterrupted())
             }
-            _items.update { current -> current + loaded.filter { l -> current.none { it.id == l.id } } }
+            _items.update { current ->
+                val ids = current.mapTo(hashSetOf()) { it.id }
+                current + loaded.filter { ids.add(it.id) }
+            }
+            for (signal in changes) runCatching { writeSnapshot() }
         }
     }
 
@@ -86,13 +92,18 @@ class OfflineDownloads @Inject constructor(
     }
 
     fun enqueue(tracks: List<Track>, format: DownloadFormat? = null): Int {
-        val added = tracks.distinctBy { it.key }.filter { canDownload(it) && !isActive(it) }
+        val added = tracks.distinctBy { it.key }.filter { canDownload(it) && !isActive(it) && pending.add(it.key) }
         if (added.isEmpty()) return 0
         scope.launch {
-            val fmt = format ?: settings.currentSettings().downloadFormat
+            val fmt = try { format ?: settings.currentSettings().downloadFormat } catch (e: Exception) {
+                added.forEach { pending.remove(it.key) }
+                throw e
+            }
             val now = System.currentTimeMillis()
             val created = added.mapIndexed { i, t -> DownloadItem(UUID.randomUUID().toString(), t, fmt, DownloadStatus.Queued, createdAt = now + i) }
             _items.update { created.reversed() + it }
+            added.forEach { pending.remove(it.key) }
+            persist()
             DownloadService.start(context)
             created.forEach(::launchJob)
         }
@@ -103,6 +114,7 @@ class OfflineDownloads @Inject constructor(
         val item = _items.value.firstOrNull { it.id == id && it.status == DownloadStatus.Failed } ?: return
         change(id) { it.copy(status = DownloadStatus.Queued, progress = 0f, error = null) }
         DownloadService.start(context)
+        persist()
         launchJob(item)
     }
 
@@ -130,7 +142,7 @@ class OfflineDownloads @Inject constructor(
     val running: Boolean get() = _items.value.any { it.status == DownloadStatus.Queued || it.status == DownloadStatus.Downloading || it.status == DownloadStatus.Converting }
 
     private fun launchJob(item: DownloadItem) {
-        jobs[item.id] = scope.launch(Dispatchers.IO) {
+        val task = scope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
             gate.withPermit {
                 runCatching { download(item) }
                     .onSuccess { (uri, name, size) ->
@@ -141,9 +153,13 @@ class OfflineDownloads @Inject constructor(
                         change(item.id) { it.copy(status = DownloadStatus.Failed, error = e.message ?: UiText.DownloadFailed()) }
                     }
             }
-            jobs.remove(item.id)
+        }
+        jobs[item.id] = task
+        task.invokeOnCompletion {
+            jobs.remove(item.id, task)
             persist()
         }
+        task.start()
     }
 
     private fun change(id: String, block: (DownloadItem) -> DownloadItem) =
@@ -191,7 +207,7 @@ class OfflineDownloads @Inject constructor(
                 stream.use { out ->
                     when (outFormat) {
                         Container.Mp3 -> writeMp3WithTags(audio, tags, out)
-                        Container.Flac -> runCatching { writeFlacWithTags(audio, tags, out) }.getOrElse { audio.inputStream().use { it.copyTo(out) } }
+                        Container.Flac -> writeFlacWithTags(audio, tags, out)
                         Container.M4a -> {
                             val plan = runCatching { planM4aTags(audio, tags) }.getOrNull()
                             if (plan != null) writeM4aWithTags(audio, plan, out) else audio.inputStream().use { it.copyTo(out) }
@@ -199,6 +215,7 @@ class OfflineDownloads @Inject constructor(
                         else -> audio.inputStream().use { it.copyTo(out) }
                     }
                 }
+                currentCoroutineContext().ensureActive()
                 finishOutput(uri)
             } catch (e: Throwable) {
                 runCatching { context.contentResolver.delete(uri, null, null) }
@@ -241,19 +258,22 @@ class OfflineDownloads @Inject constructor(
                         check(res.isSuccessful) { "HTTP ${res.code}" }
                         val ranged = res.code == 206
                         if (!ranged && done > 0) error("HTTP ${res.code}")
-                        total = when {
-                            ranged -> res.header("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: -1L
-                            else -> res.body.contentLength()
-                        }
+                        val start = done
+                        val range = if (ranged) checkedRange(res.header("Content-Range"), start, total) else null
+                        total = range?.total ?: res.body.contentLength()
                         res.body.byteStream().use { input ->
                             while (true) {
                                 currentCoroutineContext().ensureActive()
                                 val n = input.read(buf)
                                 if (n < 0) break
+                                if (range != null) check(done + n <= range.endExclusive)
                                 out.write(buf, 0, n)
                                 done += n
                             }
                         }
+                        check(done > start)
+                        if (range != null) check(done == range.endExclusive)
+                        if (!ranged && total >= 0) check(total == done)
                         if (total > 0) onProgress(done.toFloat() / total)
                         if (!ranged || total < 0) total = done
                     }
@@ -270,7 +290,10 @@ class OfflineDownloads @Inject constructor(
         val url = track.coverUrl ?: return null
         return runCatching {
             http.newCall(Request.Builder().url(url).build()).execute().use { res ->
-                if (!res.isSuccessful) null else res.body.bytes().takeIf { it.size in 1..(8 shl 20) }
+                val max = 8L shl 20
+                if (!res.isSuccessful || res.body.contentLength() > max) return@use null
+                val source = res.body.source()
+                if (source.request(max + 1)) null else source.readByteArray().takeIf { it.isNotEmpty() }
             }
         }.getOrNull()
     }
@@ -286,7 +309,7 @@ class OfflineDownloads @Inject constructor(
             val tree = Uri.parse(dir)
             val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
             val uri = DocumentsContract.createDocument(resolver, parent, mime, name) ?: error(UiText.CouldnTWriteToDownloadFolder())
-            return uri to (resolver.openOutputStream(uri) ?: error(UiText.CouldnTWriteToDownloadFolder()))
+            return openCreated(uri)
         }
         val values = ContentValues().apply {
             put(MediaStore.Audio.Media.DISPLAY_NAME, name)
@@ -296,12 +319,22 @@ class OfflineDownloads @Inject constructor(
         }
         val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val uri = resolver.insert(collection, values) ?: error(UiText.CouldnTWriteToDownloadFolder())
-        return uri to (resolver.openOutputStream(uri) ?: error(UiText.CouldnTWriteToDownloadFolder()))
+        return openCreated(uri)
+    }
+
+    private fun openCreated(uri: Uri): Pair<Uri, OutputStream> {
+        val resolver = context.contentResolver
+        try {
+            return uri to (resolver.openOutputStream(uri) ?: error(UiText.CouldnTWriteToDownloadFolder()))
+        } catch (e: Exception) {
+            runCatching { resolver.delete(uri, null, null) }
+            throw e
+        }
     }
 
     private fun finishOutput(uri: Uri) {
         if (uri.authority != MediaStore.AUTHORITY) return
-        context.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }, null, null)
+        check(context.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }, null, null) > 0)
     }
 
     fun openIntent(item: DownloadItem): Intent? {
@@ -312,16 +345,15 @@ class OfflineDownloads @Inject constructor(
 
 
     private fun persist() {
-        val snapshot = _items.value.filter { it.status == DownloadStatus.Done || it.status == DownloadStatus.Failed }
-        scope.launch(Dispatchers.IO) {
-            runCatching {
-                val arr = JSONArray()
-                snapshot.forEach { arr.put(it.toJson()) }
-                val tmp = File(store.path + ".tmp")
-                tmp.writeText(arr.toString())
-                tmp.renameTo(store)
-            }
-        }
+        changes.trySend(Unit)
+    }
+
+    private fun writeSnapshot() {
+        val arr = JSONArray()
+        _items.value.forEach { arr.put(it.toJson()) }
+        val tmp = File(store.path + ".tmp")
+        tmp.writeText(arr.toString())
+        check(tmp.renameTo(store))
     }
 
     private fun load(): List<DownloadItem> = runCatching {

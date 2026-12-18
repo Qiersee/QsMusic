@@ -66,17 +66,17 @@ import kotlin.math.abs
 import kotlin.math.tanh
 
 @Composable
-fun Modifier.liquidGlass(backdrop: Backdrop, cornerRadius: Int = 50): Modifier {
+fun Modifier.liquidGlass(backdrop: Backdrop, cornerRadius: Int = 50, liquid: Boolean = false): Modifier {
     val tint = Qs.colors.glassTint
     return this.drawBackdrop(
         backdrop = backdrop,
         shape = { RoundedCornerShape(cornerRadius) },
         effects = {
             vibrancy()
-            blur(10.dp.toPx())
-            lens(refractionHeight = 14.dp.toPx(), refractionAmount = 28.dp.toPx())
+            blur((if (liquid) 3.dp else 10.dp).toPx())
+            lens(refractionHeight = 14.dp.toPx(), refractionAmount = (if (liquid) 42.dp else 28.dp).toPx())
         },
-        onDrawSurface = { drawRect(tint) },
+        onDrawSurface = { drawRect(if (liquid) tint.copy(alpha = tint.alpha * 0.64f) else tint) },
     )
 }
 
@@ -86,6 +86,7 @@ val MiniPlayerHeight = 52.dp
 
 @Composable
 fun GlassMiniPlayer(
+    liquid: Boolean = false,
     backdrop: Backdrop,
     state: PlaybackState,
     onOpen: () -> Unit,
@@ -127,7 +128,7 @@ fun GlassMiniPlayer(
                 scaleY = sy
             }
             .onGloballyPositioned { onCapsuleBounds(it.boundsInRoot()) }
-            .liquidGlass(backdrop)
+            .liquidGlass(backdrop, liquid = liquid)
             .clip(RoundedCornerShape(50))
             .then(highlight.modifier)
             .pointerInput(Unit) {

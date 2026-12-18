@@ -516,4 +516,12 @@
     <string name="qs_qishui">汽水音楽</string>
     <string name="qs_platforms_wip_title">開発中</string>
     <string name="qs_platforms_wip_body">「プラットフォーム」ページは現在開発中です。プレビュー版をお試しください。</string>
+    <string name="qs_mini_surface">ミニプレーヤーの質感</string>
+    <string name="qs_navigation_surface">ナビゲーションバーの質感</string>
+    <string name="qs_frosted_surface">すりガラス</string>
+    <string name="qs_liquid_surface">リキッドガラス</string>
+    <string name="qs_letter_animation">歌詞を一文字ずつ表示</string>
+    <string name="qs_core_title">QsmCore が QsMusic から独立しました</string>
+    <string name="qs_core_body">QsMusic のコアを使って、さまざまなプラットフォーム向けに独自の音楽プレーヤーを作れます。</string>
+    <string name="qs_core_link">GitHub を開く →</string>
 </resources>

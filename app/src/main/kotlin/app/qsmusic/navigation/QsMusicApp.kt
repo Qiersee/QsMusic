@@ -3,6 +3,8 @@ package app.qsmusic.navigation
 import app.qsmusic.core.model.UiText
 
 import android.net.Uri
+import androidx.core.net.toUri
+import androidx.navigation.compose.currentBackStackEntryAsState
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.animateFloatAsState
@@ -252,10 +254,19 @@ fun QsMusicApp() {
     }
 
     // The highlighted tab is the one the current page was opened from.
-    val backStack by nav.currentBackStack.collectAsState()
-    val currentTab = backStack.lastOrNull { entry -> TopLevel.entries.any { it.route == entry.destination.route } }
-        ?.let { entry -> TopLevel.entries.first { it.route == entry.destination.route } }
-        ?: TopLevel.Home
+    val activeEntry by nav.currentBackStackEntryAsState()
+    val currentTab = remember(activeEntry) {
+        // openTab keeps Home and at most one other tab on the active stack.
+        TopLevel.entries.firstOrNull { it.route == activeEntry?.destination?.route }
+            ?: TopLevel.entries.firstOrNull { tab ->
+                tab != TopLevel.Home && activeEntry != null && try {
+                    nav.getBackStackEntry(tab.route)
+                    true
+                } catch (_: IllegalArgumentException) {
+                    false
+                }
+            } ?: TopLevel.Home
+    }
 
     val appVm = hiltViewModel<AppViewModel>()
     val appSettings by appVm.settings.collectAsState()
@@ -267,7 +278,7 @@ fun QsMusicApp() {
     }
     val scrollToTopEvents = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     val selectTab: (TopLevel) -> Unit = { tab ->
-        val onRoot = backStack.lastOrNull()?.destination?.route == tab.route
+        val onRoot = activeEntry?.destination?.route == tab.route
         when {
             tab != currentTab -> nav.openTab(tab)
             onRoot -> Unit
@@ -559,8 +570,10 @@ fun QsMusicApp() {
                                 contentPadding,
                                 onBack = back,
                                 onOpenDisclaimer = { nav.navigate(Routes.DISCLAIMER) },
+                                onOpenCore = { nav.navigate("settings/qsmcore") },
                             )
                         }
+                        composable("settings/qsmcore") { app.qsmusic.feature.settings.CorePage(contentPadding, back) }
                         composable(Routes.DISCLAIMER) { DisclaimerScreen(contentPadding, onBack = back) }
                         composable(Routes.NETEASE_LOGIN) {
                             NeteaseLoginScreen(contentPadding, onBack = back, onLoggedIn = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.Netease)) })
@@ -652,7 +665,7 @@ fun QsMusicApp() {
                 var lastTint by remember { mutableStateOf(androidx.compose.ui.graphics.Color.Black) }
                 androidx.compose.runtime.SideEffect { if (pageTint != null) lastTint = pageTint }
                 val tintColor by androidx.compose.animation.animateColorAsState(pageTint ?: lastTint, androidx.compose.animation.core.tween(360), label = "chromeTint")
-                val topEntry = backStack.lastOrNull()
+                val topEntry = activeEntry
                 val chromeOnDark = topEntry?.destination?.route == Routes.HOME ||
                     (topEntry?.destination?.route == Routes.TRACKS &&
                         topEntry.arguments?.getString(TrackListViewModel.LIST_ARG) == app.qsmusic.feature.home.HomeList.SmartDaily.name) ||
@@ -690,6 +703,7 @@ fun QsMusicApp() {
                         },
                         miniPlayer = { mod ->
                             CompositionLocalProvider(app.qsmusic.core.designsystem.theme.LocalQsColors provides chromeColors) { GlassMiniPlayer(
+                            liquid = appSettings.miniMaterial == app.qsmusic.core.model.NavBarMaterial.Liquid,
                                 backdrop = backdrop,
                                 state = playbackState.value,
                                 onOpen = { navMenuOpen = false; nowPlaying.open() },
@@ -722,6 +736,7 @@ fun QsMusicApp() {
                     onBackToTop = { scrollToTopEvents.tryEmit(Unit); minimized = false },
                     miniPlayer = { mod ->
                         CompositionLocalProvider(app.qsmusic.core.designsystem.theme.LocalQsColors provides chromeColors) { GlassMiniPlayer(
+                            liquid = appSettings.miniMaterial == app.qsmusic.core.model.NavBarMaterial.Liquid,
                             backdrop = backdrop,
                             state = playbackState.value,
                             onOpen = { nowPlaying.open() },
@@ -750,7 +765,7 @@ fun QsMusicApp() {
                         appVm.dismissUpdateBanner()
                         runCatching {
                             appContext.startActivity(
-                                android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(rel.url))
+                                android.content.Intent(android.content.Intent.ACTION_VIEW, rel.url.toUri())
                                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
                             )
                         }

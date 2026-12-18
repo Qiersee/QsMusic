@@ -15,7 +15,6 @@ import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
-import kotlin.math.tanh
 
 data class EqPresetDef(
     val id: String,
@@ -46,13 +45,18 @@ object EqPresets {
 @UnstableApi
 object AudioEffectsEngine {
     @Volatile private var prefs: SharedPreferences? = null
-    @Volatile var eqEnabled: Boolean = false
-    @Volatile var loudnessEnabled: Boolean = false
-    @Volatile private var eqBands: FloatArray = FloatArray(10)
-    @Volatile private var configVersion: Int = 0
+    private class Config(val eq: Boolean, val bands: FloatArray, val norm: Boolean)
+    private class TrackGain(val key: String?, val gain: Float)
+    @Volatile private var config = Config(false, FloatArray(10), false)
+    @Volatile private var activeTrack = TrackGain(null, 1f)
 
-    @Volatile private var activeTrackKey: String? = null
-    @Volatile private var activeTrackGain: Float = 1f
+    internal fun limit(sample: Float): Float {
+        val magnitude = abs(sample)
+        if (magnitude <= 0.90f) return sample
+        val excess = magnitude - 0.90f
+        val compressed = 0.90f + 0.099f * excess / (0.099f + excess)
+        return if (sample < 0f) -compressed else compressed
+    }
 
     fun init(context: Context) {
         if (prefs == null) {
@@ -61,22 +65,19 @@ object AudioEffectsEngine {
     }
 
     fun updateSettings(eqOn: Boolean, bands: List<Float>, loudnessOn: Boolean) {
-        eqEnabled = eqOn
-        loudnessEnabled = loudnessOn
-        val arr = FloatArray(10) { i -> bands.getOrElse(i) { 0f }.coerceIn(-12f, 12f) }
-        eqBands = arr
-        configVersion++
+        val arr = FloatArray(10) { i -> bands.getOrNull(i)?.takeIf { it.isFinite() }?.coerceIn(-12f, 12f) ?: 0f }
+        val old = config
+        if (old.eq != eqOn || old.norm != loudnessOn || !arr.contentEquals(old.bands)) config = Config(eqOn, arr, loudnessOn)
     }
 
     fun setTrack(trackKey: String?, source: Source?) {
-        activeTrackKey = trackKey
         val savedDb = trackKey?.let { prefs?.getFloat(it, Float.NaN) }?.takeIf { !it.isNaN() }
         val initDb = savedDb ?: when (source) {
             Source.Bilibili -> -1.5f
             Source.YouTube -> -1.0f
             else -> 0f
         }
-        activeTrackGain = dbToLinear(initDb.coerceIn(-9f, 6f))
+        activeTrack = TrackGain(trackKey, dbToLinear(initDb.coerceIn(-9f, 6f)))
     }
 
     internal fun saveMeasuredGain(trackKey: String, linearGain: Float) {
@@ -91,7 +92,7 @@ object AudioEffectsEngine {
     private class EffectsAudioProcessor : BaseAudioProcessor() {
         private var sampleRate = 44100
         private var channelCount = 2
-        private var appliedVersion = -1
+        private var applied: Config? = null
 
         // Biquad coefficients [band]
         private val b0 = FloatArray(10) { 1f }
@@ -129,18 +130,23 @@ object AudioEffectsEngine {
                 z1[ch].fill(0f)
                 z2[ch].fill(0f)
             }
-            rmsAccum = 0.0
-            rmsSamples = 0L
+            resetMeter()
+            wet = if (config.eq || config.norm) 1f else 0f
+            smoothedGain = if (config.norm) goal else 1f
+            gainStep = 1f / (sampleRate * 0.18f)
+            sweep = 0
+            moving = true
         }
 
         private fun recomputeBiquads() {
-            val bands = eqBands
+            val bands = effective
             val fs = sampleRate.toDouble()
             val q = 1.41421356 // ~1 octave Q
             for (i in 0 until 10) {
                 val gainDb = bands.getOrElse(i) { 0f }
                 val f0 = EqPresets.FREQUENCIES[i].toDouble()
                 if (abs(gainDb) < 0.05f || f0 >= fs * 0.45) {
+                    if (bandActive[i]) for (ch in z1.indices) { z1[ch][i] = 0f; z2[ch][i] = 0f }
                     bandActive[i] = false
                     b0[i] = 1f; b1[i] = 0f; b2[i] = 0f; a1[i] = 0f; a2[i] = 0f
                     continue
@@ -164,96 +170,119 @@ object AudioEffectsEngine {
                 a2[i] = (na2 / na0).toFloat()
                 bandActive[i] = true
             }
-            appliedVersion = configVersion
+
+        }
+
+        private var wet = 0f
+        private var goal = 1f
+        private var headroom = 1f
+        private var currentHeadroom = 1f
+        private var block = 0
+        private var sweep = 0
+        private var gainStep = 0f
+        private val effective = FloatArray(10)
+        private var moving = true
+
+        private fun updateFilters(config: Config) {
+            moving = false
+            var boost = 0f
+            for (i in effective.indices) {
+                val target = if (config.eq) config.bands[i] else 0f
+                val delta = target - effective[i]
+                effective[i] += delta.coerceIn(-0.25f, 0.25f)
+                if (abs(delta) > 0.25f) moving = true
+                boost = maxOf(boost, effective[i])
+            }
+            headroom = dbToLinear(-1.25f * boost)
+            recomputeBiquads()
         }
 
         override fun queueInput(inputBuffer: ByteBuffer) {
             val remaining = inputBuffer.remaining()
-            if (remaining <= 0) return
-
-            val doEq = eqEnabled
-            val doNorm = loudnessEnabled
-
-            // Fast zero-overhead passthrough when both EQ & loudness normalization are off
-            if (!doEq && !doNorm) {
-                val out = replaceOutputBuffer(remaining)
+            if (remaining == 0) return
+            val fadeStep = 50f / sampleRate
+            val out = replaceOutputBuffer(remaining)
+            val cfg = config
+            val track = activeTrack
+            if (track.key != lastMeasuredKey) {
+                lastMeasuredKey = track.key
+                resetMeter()
+            }
+            if (cfg !== applied) {
+                if (cfg.norm != applied?.norm) resetMeter()
+                applied = cfg
+                moving = true
+            }
+            if (wet == 0f) smoothedGain = 1f
+            if (!cfg.norm) goal = 1f
+            if (!cfg.eq && !cfg.norm && !moving && wet == 0f) {
                 out.put(inputBuffer)
                 out.flip()
                 return
             }
-
-            if (doEq && appliedVersion != configVersion) {
-                recomputeBiquads()
-            }
-
-            val trackKey = activeTrackKey
-            if (doNorm && trackKey != lastMeasuredKey) {
-                lastMeasuredKey = trackKey
-                savedForKey = null
-                rmsAccum = 0.0
-                rmsSamples = 0L
-                smoothedGain = activeTrackGain
-            }
-
-            val out = replaceOutputBuffer(remaining)
-            val sampleCount = remaining / 2
-            val chCount = channelCount
-            var ch = 0
-
-            val targetRms = 0.20 // ~ -14 dBFS RMS target
-
-            for (s in 0 until sampleCount) {
-                val raw = inputBuffer.short.toFloat() / 32768f
-                var v = raw
-
-                if (doNorm) {
-                    val absSq = (raw * raw).toDouble()
-                    if (absSq > 0.0001) { // ignore silence gaps when estimating track loudness
-                        rmsAccum += absSq
+            val period = sampleRate / 4
+            while (inputBuffer.remaining() >= channelCount * 2) {
+                if (moving && --sweep <= 0) {
+                    updateFilters(cfg)
+                    sweep = sampleRate / 1000
+                }
+                val speed = if (!cfg.norm) gainStep * 10f else if (goal < smoothedGain) gainStep else gainStep * 0.25f
+                smoothedGain = approach(smoothedGain, goal, speed)
+                currentHeadroom = approach(currentHeadroom, headroom, gainStep * 20f)
+                wet = if (cfg.eq || cfg.norm) minOf(1f, wet + fadeStep) else maxOf(0f, wet - fadeStep)
+                val gain = currentHeadroom * smoothedGain
+                for (ch in 0 until channelCount) {
+                    val raw = inputBuffer.short / 32768f
+                    if (cfg.norm && abs(raw) > 0.01f) {
+                        rmsAccum += (raw * raw).toDouble()
                         rmsSamples++
                     }
-                    v *= smoothedGain
+                    var v = raw
+                    if (cfg.eq || moving) {
+                        val cz1 = z1[ch]
+                        val cz2 = z2[ch]
+                        for (b in 0 until 10) {
+                            if (!bandActive[b]) continue
+                            val y = b0[b] * v + cz1[b]
+                            cz1[b] = b1[b] * v - a1[b] * y + cz2[b]
+                            cz2[b] = b2[b] * v - a2[b] * y
+                            v = y
+                        }
+                    }
+                    val sample = raw + wet * (limit(v * gain) - raw)
+                    out.putShort((sample * 32768f).toInt().coerceIn(-32768, 32767).toShort())
                 }
-
-                if (doEq) {
-                    val cz1 = z1[ch]
-                    val cz2 = z2[ch]
-                    for (b in 0 until 10) {
-                        if (!bandActive[b]) continue
-                        val y = b0[b] * v + cz1[b]
-                        cz1[b] = b1[b] * v - a1[b] * y + cz2[b]
-                        cz2[b] = b2[b] * v - a2[b] * y
-                        v = y
+                if (cfg.norm && ++block >= period) {
+                    block = 0
+                    if (rmsSamples >= sampleRate * channelCount / 2L) {
+                        val rms = sqrt(rmsAccum / rmsSamples)
+                        goal = (0.18 / rms).toFloat().coerceIn(0.355f, 1.995f)
+                        val key = track.key
+                        if (key != null && savedForKey != key && rmsSamples >= sampleRate * channelCount * 4L) {
+                            savedForKey = key
+                            saveMeasuredGain(key, goal)
+                        }
+                        if (rmsSamples >= sampleRate * channelCount * 8L) {
+                            rmsAccum *= 0.5
+                            rmsSamples /= 2
+                        }
                     }
                 }
-
-                // Soft limiter to prevent hard digital clipping
-                if (v > 0.95f || v < -0.95f) {
-                    v = tanh(v.toDouble()).toFloat()
-                }
-                val pcm = (v * 32767f).toInt().coerceIn(-32768, 32767).toShort()
-                out.putShort(pcm)
-
-                ch++
-                if (ch >= chCount) ch = 0
             }
-
-            // Gently converge loudness gain every ~0.5s of active audio
-            if (doNorm && rmsSamples >= (sampleRate * chCount / 2L)) {
-                val rms = sqrt(rmsAccum / rmsSamples).coerceAtLeast(0.01)
-                val desired = (targetRms / rms).toFloat().coerceIn(0.3548f, 2.0f) // [-9 dB, +6 dB]
-                smoothedGain += (desired - smoothedGain) * 0.15f
-                if (trackKey != null && savedForKey != trackKey && rmsSamples >= sampleRate * chCount * 4L) {
-                    savedForKey = trackKey
-                    saveMeasuredGain(trackKey, smoothedGain)
-                }
-                if (rmsSamples >= sampleRate * chCount * 8L) {
-                    rmsAccum *= 0.5
-                    rmsSamples /= 2L
-                }
-            }
-
+            while (inputBuffer.hasRemaining()) out.put(inputBuffer.get())
             out.flip()
+        }
+
+        private fun resetMeter() {
+            rmsAccum = 0.0
+            rmsSamples = 0L
+            block = 0
+            goal = activeTrack.gain
+        }
+
+        private fun approach(value: Float, target: Float, rate: Float): Float {
+            val delta = target - value
+            return if (abs(delta) < 0.001f) target else value + delta * rate
         }
     }
 }

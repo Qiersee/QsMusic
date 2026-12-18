@@ -516,4 +516,12 @@
     <string name="qs_qishui">汽水音乐</string>
     <string name="qs_platforms_wip_title">页面施工中</string>
     <string name="qs_platforms_wip_body">「平台」页面正在持续施工中，部分平台模块仍在陆续完善，欢迎体验预览版。</string>
+    <string name="qs_mini_surface">迷你播放器材质</string>
+    <string name="qs_navigation_surface">导航栏材质</string>
+    <string name="qs_frosted_surface">磨砂玻璃</string>
+    <string name="qs_liquid_surface">液态玻璃</string>
+    <string name="qs_letter_animation">歌词逐字滚动</string>
+    <string name="qs_core_title">我们已从原QsMusic项目中独立出QsmCore</string>
+    <string name="qs_core_body">你可以使用我们的Core在更多平台构建你自己的音乐播放器。</string>
+    <string name="qs_core_link">前往GitHub→</string>
 </resources>

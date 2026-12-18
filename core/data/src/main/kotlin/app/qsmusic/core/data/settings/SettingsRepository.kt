@@ -42,6 +42,8 @@ class SettingsRepository @Inject constructor(
     private val libraryLayoutKey = stringPreferencesKey("library_layout")
     private val tabReselectKey = stringPreferencesKey("tab_reselect")
     private val navStyleKey = stringPreferencesKey("nav_style")
+    private val miniKey = stringPreferencesKey("mini_material")
+    private val letterKey = booleanPreferencesKey("letter_lyrics")
     private val navBarMaterialKey = stringPreferencesKey("nav_bar_material")
     private val lyricAlignmentKey = stringPreferencesKey("lyric_alignment")
     private val inlineLyricKey = booleanPreferencesKey("inline_lyric")
@@ -83,7 +85,7 @@ class SettingsRepository @Inject constructor(
     private val floatingLyricStrokeColorKey = intPreferencesKey("floating_lyric_stroke_color")
     private val autoCheckUpdatesKey = booleanPreferencesKey("auto_check_updates")
     private fun parseEqBands(raw: String?): List<Float> {
-        val parsed = raw?.split(",")?.mapNotNull { it.toFloatOrNull()?.coerceIn(-12f, 12f) }.orEmpty()
+        val parsed = raw?.split(",")?.mapNotNull { it.toFloatOrNull()?.takeIf(Float::isFinite)?.coerceIn(-12f, 12f) }.orEmpty()
         return if (parsed.size == 10) parsed else List(10) { 0f }
     }
     private fun parseHidden(raw: String?): List<app.qsmusic.core.model.HiddenPlaylist> =
@@ -124,6 +126,8 @@ class SettingsRepository @Inject constructor(
             libraryLayout = prefs[libraryLayoutKey]?.let { runCatching { LibraryLayout.valueOf(it) }.getOrNull() } ?: LibraryLayout.Grid,
             tabReselect = prefs[tabReselectKey]?.let { runCatching { TabReselect.valueOf(it) }.getOrNull() } ?: TabReselect.Root,
             navStyle = prefs[navStyleKey]?.let { runCatching { NavStyle.valueOf(it) }.getOrNull() } ?: NavStyle.Default,
+            miniMaterial = app.qsmusic.core.model.NavBarMaterial.entries.firstOrNull { it.name == prefs[miniKey] } ?: app.qsmusic.core.model.NavBarMaterial.Frosted,
+            letterLyrics = prefs[letterKey] ?: false,
             navBarMaterial = prefs[navBarMaterialKey]?.let { runCatching { app.qsmusic.core.model.NavBarMaterial.valueOf(it) }.getOrNull() } ?: app.qsmusic.core.model.NavBarMaterial.Frosted,
             lyricAlignment = prefs[lyricAlignmentKey]?.let { runCatching { LyricAlignment.valueOf(it) }.getOrNull() } ?: LyricAlignment.Start,
             inlineLyric = prefs[inlineLyricKey] ?: true,
@@ -168,8 +172,9 @@ class SettingsRepository @Inject constructor(
         )
     }
 
-    private val backupBooleans = listOf(cacheEnabledKey, lyricsKey, translationKey, inlineLyricKey, animatedArtworkKey)
+    private val backupBooleans = listOf(letterKey, eqEnabledKey, loudnessNormKey, autoCheckUpdatesKey, cacheEnabledKey, lyricsKey, translationKey, inlineLyricKey, animatedArtworkKey)
     private val backupStrings = listOf(
+        miniKey, eqPresetKey, eqBandsKey,
         cacheLimitKey, cacheQualityKey, downloadFormatKey, downloadQualityKey,
         themeKey, libraryLayoutKey, tabReselectKey, navStyleKey, navBarMaterialKey, lyricAlignmentKey,
         wifiQualityKey, cellularQualityKey, searchPriorityKey, playbackPriorityKey,
@@ -253,6 +258,8 @@ class SettingsRepository @Inject constructor(
         context.dataStore.edit { it[navStyleKey] = value.name }
     }
 
+    suspend fun setMiniMaterial(value: app.qsmusic.core.model.NavBarMaterial) { context.dataStore.edit { it[miniKey] = value.name } }
+    suspend fun setLetterLyrics(value: Boolean) { context.dataStore.edit { it[letterKey] = value } }
     suspend fun setNavBarMaterial(value: app.qsmusic.core.model.NavBarMaterial) {
         context.dataStore.edit { it[navBarMaterialKey] = value.name }
     }

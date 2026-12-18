@@ -441,7 +441,7 @@ internal fun PlayerToolsSheet(
                         SheetInsetDivider(hairline)
                         val offsetVal = formatLyricOffset(lyricOffsetMs)
                         ToolsRow(
-                            icon = R.drawable.ic_tools,
+                            icon = R.drawable.ic_lyrics_timing,
                             title = UiText.LyricsTiming(),
                             value = offsetVal,
                             anchor = lyricOffsetAnchor,

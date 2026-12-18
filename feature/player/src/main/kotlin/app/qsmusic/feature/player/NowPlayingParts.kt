@@ -56,6 +56,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import app.qsmusic.core.model.supportsLetterWave
+import app.qsmusic.core.model.letterLift
+import app.qsmusic.core.model.letterLight
+import app.qsmusic.core.model.letterTimings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -365,6 +369,7 @@ private fun lyricItems(l: Lyrics): List<LyricItem> {
  */
 @Composable
 internal fun AppleLyrics(
+    letterLyrics: Boolean = false,
     lyrics: Lyrics?,
     positionProvider: () -> Long,
     showTranslation: Boolean,
@@ -536,7 +541,7 @@ internal fun AppleLyrics(
                                 )
                             }
                             if (line.words.isNotEmpty() && (on || i == current - 1)) {
-                                WordSyncedLine(line, positionProvider, active = on, motion = motion, alignment = lineAlign)
+                                WordSyncedLine(line, positionProvider, letterLyrics, active = on, motion = motion, alignment = lineAlign)
                             } else {
                                 Text(
                                     AnnotatedString(line.text),
@@ -596,50 +601,66 @@ private fun LiveBreathingDots(
 private fun WordSyncedLine(
     line: LyricLine,
     positionProvider: () -> Long,
+    letterLyrics: Boolean,
     active: Boolean,
     motion: Boolean,
     alignment: LyricAlignment = LyricAlignment.Start,
 ) {
-    val positionMs = if (active) positionProvider() else 0L
-    val monoRef = remember(line.startMs) { LongArray(1) { Long.MIN_VALUE } }
-    val monoPos = if (active) {
-        val prev = monoRef[0]
-        val next = if (prev == Long.MIN_VALUE || positionMs < prev - 600L) positionMs else maxOf(prev, positionMs)
-        monoRef[0] = next
-        next
-    } else {
-        monoRef[0].takeIf { it != Long.MIN_VALUE } ?: positionMs
-    }
     val horizontalArrangement = when (alignment) {
         LyricAlignment.Start -> Arrangement.Start
         LyricAlignment.Center -> Arrangement.Center
         LyricAlignment.End -> Arrangement.End
     }
+    val release by animateFloatAsState(
+        if (active) 1f else 0f, tween(if (motion) 120 else 0), label = "lineRelease",
+    )
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = horizontalArrangement,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        line.words.forEach { word ->
-            val raw = if (!active) 1f else when {
-                word.durationMs <= 0 -> if (monoPos >= word.startMs) 1f else 0f
-                else -> ((monoPos - word.startMs).toFloat() / word.durationMs).coerceIn(0f, 1f)
+        line.words.forEach { original ->
+            val pieces = remember(original, letterLyrics) {
+                if (letterLyrics && supportsLetterWave(original)) letterTimings(original) else null
             }
-            val eased = if (motion) raw * raw * (3f - 2f * raw) else if (raw > 0f) 1f else 0f
-            val lift by animateFloatAsState(
-                targetValue = if (active) eased else 0f,
-                animationSpec = spring(dampingRatio = 0.88f, stiffness = 280f),
-                label = "wordLift",
-            )
-            val wordAlpha = if (active) (0.34f + 0.66f * eased) else 1f
-            Text(
-                word.text,
-                style = WordLyricStyle,
-                modifier = Modifier.graphicsLayer {
-                    alpha = wordAlpha
+            if (pieces != null) {
+                Row {
+                    pieces.forEachIndexed { index, piece ->
+                        val fraction = index.toFloat() / pieces.lastIndex.coerceAtLeast(1)
+                        Text(piece.text, style = WordLyricStyle, modifier = Modifier.graphicsLayer {
+                            val elapsed = if (active) positionProvider() - original.startMs else original.durationMs
+                            val light = if (motion) letterLight(elapsed, original.durationMs, index, pieces.size)
+                                else if (elapsed >= piece.startMs - original.startMs) 1f else 0f
+                            alpha = 0.34f + 0.66f * light
+                            translationY = if (motion) -2.8.dp.toPx() * release *
+                                letterLift(elapsed, original.durationMs, fraction) else 0f
+                        })
+                    }
+                }
+            } else {
+                val raw by remember(original, active, positionProvider) {
+                    derivedStateOf {
+                        if (!active) 1f else {
+                            val elapsed = positionProvider() - original.startMs
+                            when {
+                                elapsed < 0 -> 0f
+                                elapsed >= original.durationMs -> 1f
+                                else -> elapsed.toFloat() / original.durationMs
+                            }
+                        }
+                    }
+                }
+                val eased = if (motion) raw * raw * (3f - 2f * raw) else if (raw > 0f) 1f else 0f
+                val lift by animateFloatAsState(
+                    targetValue = if (active) eased else 0f,
+                    animationSpec = spring(dampingRatio = 0.88f, stiffness = 280f),
+                    label = "wordLift",
+                )
+                Text(original.text, style = WordLyricStyle, modifier = Modifier.graphicsLayer {
+                    alpha = if (active) 0.34f + 0.66f * eased else 1f
                     translationY = -2.8.dp.toPx() * lift
-                },
-            )
+                })
+            }
         }
     }
 }

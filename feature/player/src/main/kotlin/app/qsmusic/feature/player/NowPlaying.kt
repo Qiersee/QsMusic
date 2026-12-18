@@ -312,12 +312,13 @@ private fun NowPlayingSheet(
 
     val latest by rememberUpdatedState(p)
     val positionState = remember { mutableLongStateOf(p.positionNow()) }
-    LaunchedEffect(p.isPlaying, mode, p.positionMs, p.sampledAt) {
+    val followFrames = mode == Mode.Lyrics && settings.letterLyrics && lyrics?.isWordSynced == true
+    LaunchedEffect(p.isPlaying, mode, p.positionMs, p.sampledAt, followFrames) {
         positionState.longValue = latest.positionNow()
         if (!p.isPlaying) return@LaunchedEffect
         val stepMs = if (mode == Mode.Lyrics) 33L else 250L
         while (isActive) {
-            delay(stepMs)
+            if (followFrames) withFrameNanos { } else delay(stepMs)
             positionState.longValue = latest.positionNow()
         }
     }
@@ -779,6 +780,7 @@ private fun NowPlayingSheet(
                         AnimatedContent(activePane, transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(180)) }, label = "pane") { pane ->
                             when (pane) {
                                 Mode.Lyrics -> AppleLyrics(
+                                    letterLyrics = settings.letterLyrics,
                                     lyrics = lyrics,
                                     positionProvider = lyricPositionProvider,
                                     showTranslation = settings.showTranslation,
