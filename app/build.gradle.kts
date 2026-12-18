@@ -48,8 +48,8 @@ android {
         targetSdk = libs.versions.targetSdk.get().toInt()
 
         val beta = 11
-        versionCode = 53 + beta
-        versionName = "0.1.2.b$beta"
+        versionCode = 54 + beta
+        versionName = "0.1.3.b$beta"
     }
 
     androidResources {
