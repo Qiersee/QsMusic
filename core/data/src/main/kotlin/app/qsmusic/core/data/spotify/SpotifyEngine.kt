@@ -273,34 +273,49 @@ class SpotifyEngine @Inject constructor(
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             userAgentString = DESKTOP_UA
         }
+        var startIssued = false
+        fun startPage() {
+            if (web !== view || startIssued || deviceReady.isCompleted || !trustedPage(view.url, PLAYER_ORIGIN)) return
+            startIssued = true
+            trace.mark(Step.PAGE)
+            phase(Step.BRIDGE)
+            view.evaluateJavascript("typeof window.startSpotify === 'function' && (window.startSpotify(), true)") { result ->
+                if (web === view && !deviceReady.isCompleted && result == "false") {
+                    interrupted(ResultCode.JS_FAILED)
+                }
+            }
+        }
+
         view.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                 request.isForMainFrame
 
 
             override fun onPageFinished(view: WebView, url: String?) {
-                if (web !== view || !trustedPage(url, PLAYER_ORIGIN) || !trustedPage(view.url, PLAYER_ORIGIN)) return
-                trace.mark(Step.PAGE)
-                phase(Step.BRIDGE)
-                view.evaluateJavascript("typeof window.startSpotify === 'function' && window.startSpotify()", null)
+                if (web !== view || startIssued || deviceReady.isCompleted) return
+                when {
+                    !trustedPage(url, PLAYER_ORIGIN) -> trace.mark(Step.PAGE, ResultCode.WAIT, 1)
+                    !trustedPage(view.url, PLAYER_ORIGIN) -> trace.mark(Step.PAGE, ResultCode.WAIT, 2)
+                    else -> startPage()
+                }
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
-                if (web !== view || request.url.toString() != SDK_URL) return
+                if (web !== view || (!request.isForMainFrame && request.url.toString() != SDK_URL)) return
                 val reason = when (error.errorCode) {
                     ERROR_HOST_LOOKUP -> ResultCode.DNS
                     ERROR_FAILED_SSL_HANDSHAKE -> ResultCode.TLS
                     ERROR_TIMEOUT -> ResultCode.TIMEOUT
                     else -> ResultCode.NETWORK
                 }
-                trace.mark(Step.SCRIPT, reason, error.errorCode)
+                trace.mark(if (request.isForMainFrame) Step.PAGE else Step.SCRIPT, reason, error.errorCode)
                 if (!deviceReady.isCompleted) interrupted(reason)
             }
 
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: android.webkit.WebResourceResponse) {
-                if (web !== view || request.url.toString() != SDK_URL) return
+                if (web !== view || (!request.isForMainFrame && request.url.toString() != SDK_URL)) return
                 val reason = if (response.statusCode >= 500) ResultCode.SERVER else ResultCode.BLOCKED
-                trace.mark(Step.HTTP, reason, response.statusCode)
+                trace.mark(if (request.isForMainFrame) Step.PAGE else Step.HTTP, reason, response.statusCode)
                 if (!deviceReady.isCompleted) interrupted(reason)
             }
 
@@ -331,6 +346,7 @@ class SpotifyEngine @Inject constructor(
         if (!view.installPlayerBridge(PLAYER_ORIGIN) { event, reply ->
                 if (web !== view) return@installPlayerBridge
                 when (event.getString(0)) {
+                    "pageReady" -> startPage()
                     "stage" -> when (event.getString(1)) {
                         "SCRIPT" -> phase(Step.SCRIPT)
                         "SDK" -> phase(Step.SDK)
@@ -354,7 +370,7 @@ class SpotifyEngine @Inject constructor(
         }
         trace.mark(Step.BRIDGE)
         phase(Step.PAGE)
-        view.loadDataWithBaseURL(BASE_URL, PAGE, "text/html", "utf-8", null)
+        view.loadDataWithBaseURL(BASE_URL, PAGE, "text/html", null, BASE_URL)
 
         view.resumeTimers()
         view.onResume()
@@ -496,6 +512,12 @@ class SpotifyEngine @Inject constructor(
               }).catch(function (e) { send("onError", 'connect'); });
               } catch (e) { send('startupError', 'JS_FAILED'); }
             };
+            // The main-frame bridge may become available before the load callback.
+            (function announce(remaining) {
+              if (booted || !remaining) return;
+              if (typeof QsPlayer !== 'undefined') send('pageReady');
+              if (!booted) setTimeout(function () { announce(remaining - 1); }, 150);
+            })(20);
             </script>
             </body></html>
         """.trimIndent()
