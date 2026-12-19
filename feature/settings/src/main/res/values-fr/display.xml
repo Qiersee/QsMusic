@@ -1,0 +1,59 @@
+<resources>
+    <string-array name="display_options">
+        <item>Polices et échelle</item>
+        <item>Taille du texte</item>
+        <item>Échelle</item>
+        <item>Graisse</item>
+        <item>Général</item>
+        <item>Titres des pages</item>
+        <item>Chinois</item>
+        <item>Latin</item>
+        <item>Importer une police</item>
+        <item>Réglage général</item>
+        <item>Police non valide</item>
+        <item>Arrière-plan animé</item>
+        <item>Faible</item>
+        <item>Normal</item>
+        <item>Fort</item>
+        <item>Max.</item>
+        <item>Zoom</item>
+        <item>Luminosité</item>
+        <item>Réactivité</item>
+        <item>Flux</item>
+        <item>Vitesse</item>
+        <item>Amplitude</item>
+        <item>Respiration</item>
+        <item>Inverser</item>
+        <item>Inclinaison</item>
+        <item>Début</item>
+        <item>Courbure</item>
+        <item>Réinitialiser</item>
+        <item>Page</item>
+        <item>Tous les titres</item>
+        <item>Police</item>
+        <item>Paroles flottantes</item>
+        <item>Avis</item>
+        <item>Avertissement</item>
+        <item>Priorité des services</item>
+        <item>Égaliseur</item>
+        <item>Compte</item>
+        <item>Connexion</item>
+        <item>Historique</item>
+    </string-array>
+    <string-array name="editor_sections">
+        <item>Style</item>
+        <item>Mini</item>
+        <item>Barre</item>
+        <item>Accueil</item>
+        <item>Pochette</item>
+        <item>Paroles</item>
+        <item>Boutons</item>
+        <item>Général</item>
+        <item>Paroles</item>
+        <item>Titres</item>
+        <item>Rythme</item>
+        <item>Flux</item>
+        <item>Paroles</item>
+        <item>Au départ</item>
+    </string-array>
+</resources>

@@ -122,7 +122,6 @@ import app.qsmusic.AppViewModel
 import app.qsmusic.core.model.Source
 import app.qsmusic.core.model.TabReselect
 import app.qsmusic.feature.settings.AboutScreen
-import app.qsmusic.feature.settings.AppearanceSettingsScreen
 import app.qsmusic.feature.settings.DisclaimerScreen
 import app.qsmusic.feature.settings.KugouAccountScreen
 import app.qsmusic.feature.settings.KugouLoginScreen
@@ -153,7 +152,11 @@ private object Routes {
     const val RECOGNIZE = "search/recognize"
     const val ME = "me"
     const val SETTINGS = "settings"
-    const val SETTINGS_APPEARANCE = "settings/appearance"
+    const val DISPLAY = "settings/display"
+    const val LYRIC_EFFECTS = "settings/effects/lyrics"
+    const val EFFECTS = "settings/effects"
+    const val PLAYER_STYLE = "settings/player-style"
+    const val PERSONALIZE = "settings/personalize"
     const val SETTINGS_PLAYBACK = "settings/playback"
     const val SETTINGS_FLOATING_LYRICS = "settings/floating_lyrics"
     const val SETTINGS_EQ = "settings/eq"
@@ -223,9 +226,9 @@ private const val TAB_OUT_MS = 150
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.isTabSwitch() =
     initialState.destination.route in topLevelRoutes && targetState.destination.route in topLevelRoutes
 
-private fun AnimatedContentTransitionScope<NavBackStackEntry>.tabDirection(): AnimatedContentTransitionScope.SlideDirection {
-    val from = TopLevel.entries.indexOfFirst { it.route == initialState.destination.route }
-    val to = TopLevel.entries.indexOfFirst { it.route == targetState.destination.route }
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.tabDirection(tabs: List<TopLevel>): AnimatedContentTransitionScope.SlideDirection {
+    val from = tabs.indexOfFirst { it.route == initialState.destination.route }
+    val to = tabs.indexOfFirst { it.route == targetState.destination.route }
     return if (to >= from) AnimatedContentTransitionScope.SlideDirection.Start else AnimatedContentTransitionScope.SlideDirection.End
 }
 
@@ -239,6 +242,14 @@ private fun NavHostController.openTab(tab: TopLevel) = navigate(tab.route) {
 @Composable
 fun QsMusicApp() {
     val context = LocalContext.current
+    val appVm = hiltViewModel<AppViewModel>()
+    val appSettings by appVm.settings.collectAsState()
+    val initial by appVm.startupTab.collectAsState()
+    val initialName = initial ?: return
+    val root = androidx.compose.runtime.saveable.rememberSaveable { TopLevel.valueOf(initialName) }
+    val tabs = remember(appSettings.personalization.tabs) {
+        appSettings.personalization.tabs.map { TopLevel.valueOf(it.name) }
+    }
     val nav = rememberNavController()
     val nowPlaying = rememberNowPlayingController()
     val ambientPaused = remember(nowPlaying) { androidx.compose.runtime.derivedStateOf { nowPlaying.coversApp } }
@@ -257,20 +268,18 @@ fun QsMusicApp() {
     // The highlighted tab is the one the current page was opened from.
     val activeEntry by nav.currentBackStackEntryAsState()
     val currentTab = remember(activeEntry) {
-        // openTab keeps Home and at most one other tab on the active stack.
+        // openTab keeps the start destination and at most one other tab on the active stack.
         TopLevel.entries.firstOrNull { it.route == activeEntry?.destination?.route }
             ?: TopLevel.entries.firstOrNull { tab ->
-                tab != TopLevel.Home && activeEntry != null && try {
+                tab != root && activeEntry != null && try {
                     nav.getBackStackEntry(tab.route)
                     true
                 } catch (_: IllegalArgumentException) {
                     false
                 }
-            } ?: TopLevel.Home
+            } ?: root
     }
 
-    val appVm = hiltViewModel<AppViewModel>()
-    val appSettings by appVm.settings.collectAsState()
     val appMessage by appVm.message.collectAsState()
     val updateBanner by appVm.updateBanner.collectAsState()
     val feedbackBanner by appVm.feedbackBanner.collectAsState()
@@ -360,35 +369,36 @@ fun QsMusicApp() {
                     SharedTransitionLayout { CompositionLocalProvider(LocalSharedTransition provides this, LocalScrollToTopEvents provides scrollToTopEvents, app.qsmusic.core.designsystem.component.LocalAmbientMotionPaused provides ambientPaused) {
                     NavHost(
                         navController = nav,
-                        startDestination = Routes.HOME,
+                        startDestination = root.route,
                         enterTransition = {
-                            if (isTabSwitch()) slideIntoContainer(tabDirection(), tween(TAB_MS, easing = PushEasing)) { it / 6 } + fadeIn(tween(TAB_MS))
+                            if (isTabSwitch()) slideIntoContainer(tabDirection(tabs), tween(TAB_MS, easing = PushEasing)) { it / 6 } + fadeIn(tween(TAB_MS))
                             else slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Start, tween(PUSH_MS, easing = PushEasing))
                         },
                         exitTransition = {
-                            if (isTabSwitch()) slideOutOfContainer(tabDirection(), tween(TAB_MS, easing = PushEasing)) { it / 6 } + fadeOut(tween(TAB_OUT_MS))
+                            if (isTabSwitch()) slideOutOfContainer(tabDirection(tabs), tween(TAB_MS, easing = PushEasing)) { it / 6 } + fadeOut(tween(TAB_OUT_MS))
                             else slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.Start, tween(PUSH_MS, easing = PushEasing))
                         },
                         popEnterTransition = {
-                            if (isTabSwitch()) slideIntoContainer(tabDirection(), tween(TAB_MS, easing = PushEasing)) { it / 6 } + fadeIn(tween(TAB_MS))
+                            if (isTabSwitch()) slideIntoContainer(tabDirection(tabs), tween(TAB_MS, easing = PushEasing)) { it / 6 } + fadeIn(tween(TAB_MS))
                             else slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(PUSH_MS, easing = PushEasing))
                         },
                         popExitTransition = {
-                            if (isTabSwitch()) slideOutOfContainer(tabDirection(), tween(TAB_MS, easing = PushEasing)) { it / 6 } + fadeOut(tween(TAB_OUT_MS))
+                            if (isTabSwitch()) slideOutOfContainer(tabDirection(tabs), tween(TAB_MS, easing = PushEasing)) { it / 6 } + fadeOut(tween(TAB_OUT_MS))
                             else slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(PUSH_MS, easing = PushEasing))
                         },
                         predictivePopEnterTransition = {
-                            if (isTabSwitch()) slideIntoContainer(tabDirection(), tween(TAB_MS, easing = PushEasing)) { it / 6 } + fadeIn(tween(TAB_MS))
+                            if (isTabSwitch()) slideIntoContainer(tabDirection(tabs), tween(TAB_MS, easing = PushEasing)) { it / 6 } + fadeIn(tween(TAB_MS))
                             else slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(PUSH_MS, easing = PushEasing))
                         },
                         predictivePopExitTransition = {
-                            if (isTabSwitch()) slideOutOfContainer(tabDirection(), tween(TAB_MS, easing = PushEasing)) { it / 6 } + fadeOut(tween(TAB_OUT_MS))
+                            if (isTabSwitch()) slideOutOfContainer(tabDirection(tabs), tween(TAB_MS, easing = PushEasing)) { it / 6 } + fadeOut(tween(TAB_OUT_MS))
                             else slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(PUSH_MS, easing = PushEasing))
                         },
                     ) {
                         composable(Routes.HOME) {
                             HomeScreen(
                                 contentPadding,
+                                personalization = appSettings.personalization,
                                 onOpenMe = { nav.openTab(TopLevel.Me) },
                                 onLogin = { nav.navigate(Routes.SETTINGS) },
                                 onOpenList = { nav.navigate(Routes.tracks(it)) },
@@ -530,7 +540,12 @@ fun QsMusicApp() {
                             SettingsScreen(
                                 contentPadding,
                                 onBack = back,
-                                onOpenAppearance = { nav.navigate(Routes.SETTINGS_APPEARANCE) },
+                                onPersonalize = { nav.navigate(Routes.PERSONALIZE) },
+                                onFonts = { nav.navigate(Routes.DISPLAY) },
+                                onPlayerStyle = { nav.navigate(Routes.PLAYER_STYLE) },
+                                onMotion = { nav.navigate(Routes.EFFECTS) },
+                                onLyrics = { nav.navigate(Routes.LYRIC_EFFECTS) },
+                                onEq = { nav.navigate(Routes.SETTINGS_EQ) },
                                 onOpenPlayback = { nav.navigate(Routes.SETTINGS_PLAYBACK) },
                                 onOpenFloatingLyrics = { nav.navigate(Routes.SETTINGS_FLOATING_LYRICS) },
                                 onOpenOffline = { nav.navigate(Routes.SETTINGS_OFFLINE) },
@@ -555,7 +570,29 @@ fun QsMusicApp() {
                                 onOpenAbout = { nav.navigate(Routes.ABOUT) },
                             )
                         }
-                        composable(Routes.SETTINGS_APPEARANCE) { AppearanceSettingsScreen(contentPadding, onBack = back) }
+                        composable(Routes.DISPLAY) {
+                            app.qsmusic.feature.settings.FontSettings(contentPadding, back)
+                        }
+                        composable(Routes.LYRIC_EFFECTS) {
+                            app.qsmusic.feature.settings.LyricsSettings(contentPadding, back)
+                        }
+                        composable(Routes.EFFECTS) {
+                            app.qsmusic.feature.settings.MotionSettings(contentPadding, back, preview = { options, animated ->
+                                val cover by remember { androidx.compose.runtime.derivedStateOf { playbackState.value.track?.coverUrl } }
+                                val playing by remember { androidx.compose.runtime.derivedStateOf { playbackState.value.isPlaying } }
+                                app.qsmusic.feature.player.AlbumMotionPreview(cover, playing, options, animated)
+                            })
+                        }
+                        composable(Routes.PLAYER_STYLE) {
+                            val cover by remember { androidx.compose.runtime.derivedStateOf { playbackState.value.track?.coverUrl } }
+                            app.qsmusic.feature.settings.PlayerStyleScreen(contentPadding, back, cover, onEffects = { lyrics ->
+                                nav.navigate(if (lyrics) Routes.LYRIC_EFFECTS else Routes.EFFECTS)
+                            })
+                        }
+                        composable(Routes.PERSONALIZE) {
+                            val track by remember { androidx.compose.runtime.derivedStateOf { playbackState.value.track } }
+                            app.qsmusic.feature.settings.PersonalizationScreen(contentPadding, back, track)
+                        }
                         composable(Routes.SETTINGS_PLAYBACK) {
                             PlaybackSettingsScreen(contentPadding, onBack = back, onOpenEq = { nav.navigate(Routes.SETTINGS_EQ) })
                         }
@@ -698,30 +735,35 @@ fun QsMusicApp() {
                         hasMiniPlayer = hasMiniPlayer,
                         menu = { mod ->
                             LiquidTabMenu(
-                                items = TopLevel.entries.map { it.tab } + GlassTab(UiText.BackToTop(), R.drawable.ic_arrow_up),
-                                selectedIndex = currentTab.ordinal,
+                                items = tabs.map { it.tab } + GlassTab(UiText.BackToTop(), R.drawable.ic_arrow_up),
+                                selectedIndex = tabs.indexOf(currentTab),
                                 expanded = navMenuOpen,
                                 onExpandedChange = { navMenuOpen = it },
                                 onSelect = { i ->
-                                    TopLevel.entries.getOrNull(i)?.let(selectTab) ?: scrollToTopEvents.tryEmit(Unit)
+                                    tabs.getOrNull(i)?.let(selectTab) ?: scrollToTopEvents.tryEmit(Unit)
                                 },
                                 backdrop = backdrop,
                                 modifier = mod,
                             )
                         },
                         miniPlayer = { mod ->
-                            CompositionLocalProvider(app.qsmusic.core.designsystem.theme.LocalQsColors provides chromeColors) { GlassMiniPlayer(
-                            liquid = appSettings.miniMaterial == app.qsmusic.core.model.NavBarMaterial.Liquid,
-                                backdrop = backdrop,
-                                state = playbackState.value,
-                                onOpen = { navMenuOpen = false; nowPlaying.open() },
-                                onPlayPause = player::togglePlayPause,
-                                onNext = player::next,
-                                onPrevious = player::previous,
-                                onCapsuleBounds = { nowPlaying.miniCapsule = it },
-                                onArtBounds = { nowPlaying.miniArt = it },
-                                modifier = mod,
-                            ) }
+                            ProvideGlasmio(backdrop) {
+                                CompositionLocalProvider(app.qsmusic.core.designsystem.theme.LocalQsColors provides chromeColors) {
+                                    GlassMiniPlayer(
+                                        controls = appSettings.personalization.mini,
+                                        liquid = appSettings.miniMaterial == app.qsmusic.core.model.NavBarMaterial.Liquid,
+                                        backdrop = backdrop,
+                                        state = playbackState.value,
+                                        onOpen = { navMenuOpen = false; nowPlaying.open() },
+                                        onPlayPause = player::togglePlayPause,
+                                        onNext = player::next,
+                                        onPrevious = player::previous,
+                                        onCapsuleBounds = { nowPlaying.miniCapsule = it },
+                                        onArtBounds = { nowPlaying.miniArt = it },
+                                        modifier = mod,
+                                    )
+                                }
+                            }
                         },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -734,6 +776,7 @@ fun QsMusicApp() {
                 } else {
                 CompositionLocalProvider(app.qsmusic.core.designsystem.theme.LocalQsColors provides chromeColors) {
                 GlasmioChrome(
+                    tabs = tabs,
                     backdrop = backdrop,
                     minimize = minimizeState,
                     hasMiniPlayer = hasMiniPlayer,
@@ -743,18 +786,23 @@ fun QsMusicApp() {
                     onExpand = { minimized = false },
                     onBackToTop = { scrollToTopEvents.tryEmit(Unit); minimized = false },
                     miniPlayer = { mod ->
-                        CompositionLocalProvider(app.qsmusic.core.designsystem.theme.LocalQsColors provides chromeColors) { GlassMiniPlayer(
-                            liquid = appSettings.miniMaterial == app.qsmusic.core.model.NavBarMaterial.Liquid,
-                            backdrop = backdrop,
-                            state = playbackState.value,
-                            onOpen = { nowPlaying.open() },
-                            onPlayPause = player::togglePlayPause,
-                            onNext = player::next,
-                            onPrevious = player::previous,
-                            onCapsuleBounds = { nowPlaying.miniCapsule = it },
-                            onArtBounds = { nowPlaying.miniArt = it },
-                            modifier = mod,
-                        ) }
+                        ProvideGlasmio(backdrop) {
+                            CompositionLocalProvider(app.qsmusic.core.designsystem.theme.LocalQsColors provides chromeColors) {
+                                GlassMiniPlayer(
+                                    controls = appSettings.personalization.mini,
+                                    liquid = appSettings.miniMaterial == app.qsmusic.core.model.NavBarMaterial.Liquid,
+                                    backdrop = backdrop,
+                                    state = playbackState.value,
+                                    onOpen = { nowPlaying.open() },
+                                    onPlayPause = player::togglePlayPause,
+                                    onNext = player::next,
+                                    onPrevious = player::previous,
+                                    onCapsuleBounds = { nowPlaying.miniCapsule = it },
+                                    onArtBounds = { nowPlaying.miniArt = it },
+                                    modifier = mod,
+                                )
+                            }
+                        }
                     },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -861,7 +909,7 @@ private fun StartupBannerOverlay(
                     .clickable(enabled = label != null, onClick = onOpen)
                     .padding(horizontal = 4.dp, vertical = 4.dp),
             ) {
-                androidx.compose.material3.Text(
+                app.qsmusic.core.designsystem.theme.QsText(
                     text = title,
                     style = androidx.compose.material3.MaterialTheme.typography.labelLarge.copy(
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
@@ -882,6 +930,7 @@ private fun chromeHeight(hasMiniPlayer: Boolean) = if (hasMiniPlayer) MiniPlayer
 
 @Composable
 private fun GlasmioChrome(
+    tabs: List<TopLevel>,
     backdrop: com.kyant.backdrop.Backdrop,
     minimize: State<Float>,
     hasMiniPlayer: Boolean,
@@ -916,7 +965,7 @@ private fun GlasmioChrome(
         GlasmioTabItem(TopLevel.Library, TopLevel.Library.tab.label, SfSymbol.SquareStackFilled),
         GlasmioTabItem(TopLevel.Search, TopLevel.Search.tab.label, SfSymbol.Search),
         GlasmioTabItem(TopLevel.Me, TopLevel.Me.tab.label, SfSymbol.PersonFilled),
-    )
+    ).sortedBy { tabs.indexOf(it.key) }
     BoxWithConstraints(modifier.height(chromeHeight(hasMiniPlayer))) {
         val density = LocalDensity.current
         val h = maxHeight
@@ -928,9 +977,9 @@ private fun GlasmioChrome(
         val navBarAlpha = (1f - glassLeftAlpha).coerceIn(0f, 1f)
         if (android.os.Build.VERSION.SDK_INT < 31 && navBarAlpha > 0.01f) {
             app.qsmusic.core.designsystem.component.liquid.LiquidBottomTabs(
-                tabs = TopLevel.entries.map { it.tab },
-                selectedIndex = selected.ordinal,
-                onSelect = { if (t > 0.5f) onExpand() else onSelect(TopLevel.entries[it]) },
+                tabs = tabs.map { it.tab },
+                selectedIndex = tabs.indexOf(selected),
+                onSelect = { if (t > 0.5f) onExpand() else onSelect(tabs[it]) },
                 backdrop = backdrop,
                 modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().graphicsLayer {
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
@@ -1015,7 +1064,13 @@ private fun androidx.navigation.NavGraphBuilder.composable(
     arguments: List<androidx.navigation.NamedNavArgument> = emptyList(),
     content: @Composable androidx.compose.animation.AnimatedContentScope.(NavBackStackEntry) -> Unit,
 ) = navComposable(route, arguments) { entry ->
-    CompositionLocalProvider(LocalNavAnimatedScope provides this) { content(entry) }
+    CompositionLocalProvider(
+        LocalNavAnimatedScope provides this,
+        app.qsmusic.core.designsystem.theme.LocalPage provides when {
+            route.endsWith("/songs") -> "artistSongs"
+            else -> route.substringBefore("/{")
+        },
+    ) { content(entry) }
 }
 
 @Composable

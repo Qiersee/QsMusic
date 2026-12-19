@@ -1,5 +1,6 @@
 package app.qsmusic.feature.settings
 
+import app.qsmusic.core.designsystem.theme.QsText as Text
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
@@ -33,7 +34,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -401,6 +401,7 @@ private fun UidInputRow(
                 value = value,
                 onValueChange = onChange,
                 singleLine = true,
+                visualTransformation = app.qsmusic.core.designsystem.theme.inputFonts(),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, color = Qs.colors.label),
                 cursorBrush = SolidColor(Qs.colors.accent),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),

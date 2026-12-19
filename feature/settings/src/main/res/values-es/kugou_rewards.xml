@@ -1,0 +1,15 @@
+<resources>
+    <string-array name="kugou_rewards">
+        <item>VIP Concept</item>
+        <item>VIP Escucha</item>
+        <item>Inactivo</item>
+        <item>Activo</item>
+        <item>Obtener VIP diario</item>
+        <item>Solicitando…</item>
+        <item>Ya obtenido hoy</item>
+        <item>Solicítalo en KuGou Concept</item>
+        <item>Vuelve a iniciar sesión</item>
+        <item>Error · Reintentar</item>
+        <item>Obtener automáticamente cada día</item>
+    </string-array>
+</resources>

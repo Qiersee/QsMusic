@@ -1,0 +1,35 @@
+<resources>
+    <string name="personalize_title">パーソナライズ</string>
+    <string name="personalize_accent">アクセントカラー</string>
+    <string name="personalize_cover">アルバムの色に合わせる</string>
+    <string name="personalize_layout">ホームの配置</string>
+    <string name="personalize_hint">右のハンドルをドラッグして並べ替えます。少なくとも1つは表示してください。</string>
+    <string name="personalize_reset">配置をリセット</string>
+    <string name="personalize_up">上へ</string>
+    <string name="personalize_down">下へ</string>
+    <string name="navigation_title">ナビゲーションと起動ページ</string>
+    <string name="navigation_hint">ドラッグで並べ替え、タップで次回起動時のページを選択します。</string>
+    <string name="mini_controls">ミニプレーヤー</string>
+    <string name="mini_controls_hint">ドラッグで並べ替えます。すべて非表示でもスワイプで曲を切り替えられます。</string>
+    <string name="player_style_title">全画面プレーヤー</string>
+    <string name="player_style_background">背景</string>
+    <string name="player_style_flow">流動</string>
+    <string name="player_style_still">静止</string>
+    <string name="player_style_black">黒</string>
+    <string name="player_style_shrink">一時停止時に縮小</string>
+    <string name="player_style_size">文字サイズ</string>
+    <string name="player_style_volume">音量バー</string>
+    <string name="player_style_buttons">下部ボタン</string>
+    <string name="player_style_square">正方形</string>
+    <string name="player_style_rounded">角丸</string>
+    <string name="player_style_soft">大きな角丸</string>
+    <string name="player_style_circle">円形</string>
+    <string name="surface_material">素材</string>
+    <string name="surface_hsv">色相|彩度|明度</string>
+    <string name="audio_settings">音響と音質</string>
+    <string name="lyric_layout">レイアウト</string>
+    <string name="lyric_display">表示</string>
+    <string name="player_letters">欧文歌詞を一文字ずつ表示</string>
+    <string name="player_style_gap">歌詞の行間</string>
+    <string name="reactive_info">音量や拍に合わせて背景の大きさと明るさが変わります。強度 0 では背景の流れだけが残ります。再生中は取得可能な音声信号、一時停止中はサンプルの拍で表示します。</string>
+</resources>

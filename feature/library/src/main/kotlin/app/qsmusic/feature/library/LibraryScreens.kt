@@ -1,5 +1,6 @@
 package app.qsmusic.feature.library
 
+import app.qsmusic.core.designsystem.theme.QsText as Text
 import app.qsmusic.core.model.UiText
 
 import kotlinx.coroutines.launch
@@ -61,7 +62,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -897,6 +897,7 @@ private fun CreatePlaylistDialog(
                     value = text,
                     onValueChange = { text = it.take(40) },
                     singleLine = true,
+                    visualTransformation = app.qsmusic.core.designsystem.theme.inputFonts(),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = Qs.colors.label),
                     cursorBrush = SolidColor(Qs.colors.accent),
                     modifier = Modifier.fillMaxWidth(),

@@ -1,0 +1,35 @@
+<resources>
+    <string name="personalize_title">Personalization</string>
+    <string name="personalize_accent">Accent color</string>
+    <string name="personalize_cover">Follow album artwork</string>
+    <string name="personalize_layout">Home sections</string>
+    <string name="personalize_hint">Drag to reorder. Keep at least one section visible.</string>
+    <string name="personalize_reset">Reset layout</string>
+    <string name="personalize_up">Move up</string>
+    <string name="personalize_down">Move down</string>
+    <string name="navigation_title">Navigation and start page</string>
+    <string name="navigation_hint">Drag to reorder tabs. Tap a row to choose where the app opens next time.</string>
+    <string name="mini_controls">Mini player</string>
+    <string name="mini_controls_hint">Drag to reorder buttons. Swipe on the mini player to change tracks even with all buttons hidden.</string>
+    <string name="player_style_title">Full-screen player</string>
+    <string name="player_style_background">Background</string>
+    <string name="player_style_flow">Flow</string>
+    <string name="player_style_still">Still</string>
+    <string name="player_style_black">Black</string>
+    <string name="player_style_shrink">Shrink on pause</string>
+    <string name="player_style_size">Text size</string>
+    <string name="player_style_volume">Volume slider</string>
+    <string name="player_style_buttons">Bottom controls</string>
+    <string name="player_style_square">Square</string>
+    <string name="player_style_rounded">Rounded</string>
+    <string name="player_style_soft">Soft corners</string>
+    <string name="player_style_circle">Circle</string>
+    <string name="surface_material">Material</string>
+    <string name="surface_hsv">Hue|Saturation|Brightness</string>
+    <string name="audio_settings">Sound and quality</string>
+    <string name="lyric_layout">Layout</string>
+    <string name="lyric_display">Display</string>
+    <string name="player_letters">Animate Latin lyrics letter by letter</string>
+    <string name="player_style_gap">Line spacing</string>
+    <string name="reactive_info">The flowing background zooms and brightens with volume and beats. Level 0 turns off beat response but keeps the flow. The preview uses available audio during playback and sample beats when paused.</string>
+</resources>

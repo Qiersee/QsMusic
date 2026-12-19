@@ -1,5 +1,6 @@
 package app.qsmusic.feature.settings
 
+import app.qsmusic.core.designsystem.theme.QsText as Text
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -25,7 +26,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -190,6 +190,7 @@ internal fun SpotifySetupDialog(
                     value = id,
                     onValueChange = { id = it.trim(); accepted = false },
                     singleLine = true,
+                            visualTransformation = app.qsmusic.core.designsystem.theme.inputFonts(),
                             textStyle = MaterialTheme.typography.bodyMedium.copy(color = Qs.colors.label),
                             cursorBrush = SolidColor(Qs.colors.accent),
                     modifier = Modifier.fillMaxWidth(),

@@ -1,0 +1,35 @@
+<resources>
+    <string name="personalize_title">Personalização</string>
+    <string name="personalize_accent">Cor de destaque</string>
+    <string name="personalize_cover">Usar a capa do álbum</string>
+    <string name="personalize_layout">Início</string>
+    <string name="personalize_hint">Arraste para reordenar. Mantenha pelo menos uma seção visível.</string>
+    <string name="personalize_reset">Restaurar layout</string>
+    <string name="personalize_up">Mover para cima</string>
+    <string name="personalize_down">Mover para baixo</string>
+    <string name="navigation_title">Navegação e início</string>
+    <string name="navigation_hint">Arraste para reordenar. Toque na página que será aberta na próxima inicialização.</string>
+    <string name="mini_controls">Miniplayer</string>
+    <string name="mini_controls_hint">Arraste para reordenar. Deslize para mudar de faixa mesmo sem botões.</string>
+    <string name="player_style_title">Player em tela cheia</string>
+    <string name="player_style_background">Fundo</string>
+    <string name="player_style_flow">Fluido</string>
+    <string name="player_style_still">Estático</string>
+    <string name="player_style_black">Preto</string>
+    <string name="player_style_shrink">Reduzir ao pausar</string>
+    <string name="player_style_size">Tamanho do texto</string>
+    <string name="player_style_volume">Barra de volume</string>
+    <string name="player_style_buttons">Botões inferiores</string>
+    <string name="player_style_square">Quadrado</string>
+    <string name="player_style_rounded">Arredondado</string>
+    <string name="player_style_soft">Muito arredondado</string>
+    <string name="player_style_circle">Círculo</string>
+    <string name="surface_material">Material</string>
+    <string name="surface_hsv">Matiz|Saturação|Brilho</string>
+    <string name="audio_settings">Som e qualidade</string>
+    <string name="lyric_layout">Layout</string>
+    <string name="lyric_display">Exibição</string>
+    <string name="player_letters">Animar o texto latino letra por letra</string>
+    <string name="player_style_gap">Espaço entre linhas</string>
+    <string name="reactive_info">O fundo muda de tamanho e brilho conforme o volume e a batida. No nível 0, só o fluxo permanece. A prévia usa o áudio disponível e uma batida de exemplo durante a pausa.</string>
+</resources>

@@ -1,5 +1,6 @@
 package app.qsmusic.core.designsystem.component
 
+import app.qsmusic.core.designsystem.theme.QsText as Text
 import app.qsmusic.core.model.UiText
 
 import androidx.compose.animation.AnimatedContent
@@ -28,7 +29,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -56,6 +56,11 @@ import app.qsmusic.core.designsystem.R
 import app.qsmusic.core.designsystem.component.liquid.InteractiveHighlight
 import app.qsmusic.core.designsystem.theme.Qs
 import app.qsmusic.core.model.PlaybackState
+import app.qsmusic.core.model.MiniAction
+import app.qsmusic.core.model.MiniControls
+import io.github.neoruaa.glasmio.core.*
+import io.github.neoruaa.glasmio.glass.*
+import io.github.neoruaa.glasmio.glass.render.rememberGlassMaterialContext
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
@@ -108,6 +113,7 @@ val MiniPlayerHeight = 52.dp
 
 @Composable
 fun GlassMiniPlayer(
+    controls: MiniControls = MiniControls(),
     liquid: Boolean = false,
     backdrop: Backdrop,
     state: PlaybackState,
@@ -150,7 +156,23 @@ fun GlassMiniPlayer(
                 scaleY = sy
             }
             .onGloballyPositioned { onCapsuleBounds(it.boundsInRoot()) }
-            .liquidGlass(backdrop, liquid = liquid)
+            .then(
+                when {
+                    !liquid -> Modifier.liquidGlass(backdrop)
+                    android.os.Build.VERSION.SDK_INT >= 31 -> navigationCapsuleSurface()
+                    else -> Modifier.drawBackdrop(
+                        backdrop = rememberFrostedBackdrop(backdrop),
+                        shape = { com.kyant.shapes.Capsule() },
+                        effects = {
+                            val scale = app.qsmusic.core.designsystem.component.liquid.LiquidTabScale
+                            vibrancy()
+                            blur((8f * scale).dp.toPx())
+                            lens((24f * scale).dp.toPx(), (24f * scale).dp.toPx())
+                        },
+                        onDrawSurface = { drawFrostedTint(colors.background) },
+                    )
+                }
+            )
             .clip(RoundedCornerShape(50))
             .then(highlight.modifier)
             .pointerInput(Unit) {
@@ -291,23 +313,44 @@ fun GlassMiniPlayer(
                     }
                 }
             }
-            MotionIconButton(
-                if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
-                if (state.isPlaying) UiText.Pause() else UiText.Play(),
-                colors.label,
-                onPlayPause,
-                Modifier.size(40.dp),
-                iconSize = 22.dp,
-            )
-            MotionIconButton(
-                R.drawable.ic_next,
-                UiText.NextSong(),
-                if (state.hasNext) colors.label else colors.tertiaryLabel,
-                onNext,
-                Modifier.size(40.dp),
-                iconSize = 22.dp,
-                enabled = state.hasNext,
-            )
+            controls.order.forEach { action ->
+                if (action !in controls.hidden) androidx.compose.runtime.key(action) {
+                    when (action) {
+                        MiniAction.Previous -> MotionIconButton(
+                            R.drawable.ic_previous, UiText.PreviousSong(),
+                            if (state.hasPrevious) colors.label else colors.tertiaryLabel,
+                            onPrevious, Modifier.size(40.dp), iconSize = 22.dp, enabled = state.hasPrevious,
+                        )
+                        MiniAction.PlayPause -> MotionIconButton(
+                            if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
+                            if (state.isPlaying) UiText.Pause() else UiText.Play(),
+                            colors.label, onPlayPause, Modifier.size(40.dp), iconSize = 22.dp,
+                        )
+                        MiniAction.Next -> MotionIconButton(
+                            R.drawable.ic_next, UiText.NextSong(),
+                            if (state.hasNext) colors.label else colors.tertiaryLabel,
+                            onNext, Modifier.size(40.dp), iconSize = 22.dp, enabled = state.hasNext,
+                        )
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun navigationCapsuleSurface(): Modifier {
+    val context = rememberGlassMaterialContext()
+    val appearance = LocalGlassAppearance.current
+    val shadows = rememberNavigationInnerShadows(appearance.usesBackdrop, renderScale = 0.5f)
+    val backdrop = LocalGlassBackdrop.current
+    val press = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    return remember(context, appearance, shadows, backdrop) {
+        Modifier.navigationGlassBackground(
+            backdrop = backdrop, shape = { com.kyant.shapes.Capsule() },
+            containerColor = context.colors.container, navigationMaterial = appearance.usesBackdrop,
+            innerShadows = shadows, isDark = context.isDark, materialContext = context,
+            pressProgressState = press, layerBlock = {}, appearance = appearance,
+        )
     }
 }

@@ -1,0 +1,59 @@
+<resources>
+    <string-array name="display_options">
+        <item>Fuentes y escala</item>
+        <item>Tamaño del texto</item>
+        <item>Escala</item>
+        <item>Grosor</item>
+        <item>General</item>
+        <item>Títulos de página</item>
+        <item>Chino</item>
+        <item>Latino</item>
+        <item>Importar fuente</item>
+        <item>Usar ajuste general</item>
+        <item>Fuente no válida</item>
+        <item>Fondo dinámico</item>
+        <item>Suave</item>
+        <item>Normal</item>
+        <item>Fuerte</item>
+        <item>Máx.</item>
+        <item>Zoom</item>
+        <item>Brillo</item>
+        <item>Respuesta</item>
+        <item>Flujo</item>
+        <item>Velocidad</item>
+        <item>Amplitud</item>
+        <item>Respiración</item>
+        <item>Invertir</item>
+        <item>Inclinación</item>
+        <item>Inicio</item>
+        <item>Curvatura</item>
+        <item>Restablecer</item>
+        <item>Página</item>
+        <item>Todos los títulos</item>
+        <item>Fuente</item>
+        <item>Letras flotantes</item>
+        <item>Opiniones</item>
+        <item>Aviso legal</item>
+        <item>Prioridad</item>
+        <item>Ecualizador</item>
+        <item>Cuenta</item>
+        <item>Iniciar sesión</item>
+        <item>Historial</item>
+    </string-array>
+    <string-array name="editor_sections">
+        <item>Estilo</item>
+        <item>Mini</item>
+        <item>Barra</item>
+        <item>Inicio</item>
+        <item>Portada</item>
+        <item>Letra</item>
+        <item>Botones</item>
+        <item>General</item>
+        <item>Letra</item>
+        <item>Títulos</item>
+        <item>Ritmo</item>
+        <item>Flujo</item>
+        <item>Letra</item>
+        <item>Inicio</item>
+    </string-array>
+</resources>

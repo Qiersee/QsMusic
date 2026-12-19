@@ -1,0 +1,59 @@
+<resources>
+    <string-array name="display_options">
+        <item>Шрифты и масштаб</item>
+        <item>Размер текста</item>
+        <item>Масштаб</item>
+        <item>Толщина</item>
+        <item>Общие</item>
+        <item>Заголовки</item>
+        <item>Китайский</item>
+        <item>Латиница</item>
+        <item>Импорт шрифта</item>
+        <item>Общие настройки</item>
+        <item>Ошибка шрифта</item>
+        <item>Динамический фон</item>
+        <item>Слабо</item>
+        <item>Норма</item>
+        <item>Сильно</item>
+        <item>Макс.</item>
+        <item>Масштаб</item>
+        <item>Яркость</item>
+        <item>Отклик</item>
+        <item>Поток</item>
+        <item>Скорость</item>
+        <item>Размах</item>
+        <item>Дыхание</item>
+        <item>Обратно</item>
+        <item>Наклон</item>
+        <item>Начало</item>
+        <item>Кривизна</item>
+        <item>Сбросить</item>
+        <item>Страница</item>
+        <item>Все заголовки</item>
+        <item>Шрифт</item>
+        <item>Плавающий текст</item>
+        <item>Отзывы</item>
+        <item>Оговорка</item>
+        <item>Приоритет</item>
+        <item>Эквалайзер</item>
+        <item>Аккаунт</item>
+        <item>Вход</item>
+        <item>История</item>
+    </string-array>
+    <string-array name="editor_sections">
+        <item>Стиль</item>
+        <item>Мини</item>
+        <item>Меню</item>
+        <item>Домой</item>
+        <item>Обложка</item>
+        <item>Текст</item>
+        <item>Кнопки</item>
+        <item>Общие</item>
+        <item>Текст</item>
+        <item>Название</item>
+        <item>Ритм</item>
+        <item>Поток</item>
+        <item>Текст</item>
+        <item>Старт</item>
+    </string-array>
+</resources>

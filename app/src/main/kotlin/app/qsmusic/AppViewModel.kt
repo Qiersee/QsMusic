@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -42,7 +43,10 @@ class AppViewModel @Inject constructor(
     private val appleMusic: AppleMusicApi,
     private val youtubeMusic: YouTubeMusicApi,
 ) : ViewModel(), TrackActions {
+    private val initialTab = MutableStateFlow<String?>(null)
+    val startupTab = initialTab.asStateFlow()
     val settings: StateFlow<AppSettings> = settingsRepo.settings
+        .onEach { initialTab.compareAndSet(null, it.personalization.startup.name) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
 
     private val _message = MutableStateFlow<String?>(null)

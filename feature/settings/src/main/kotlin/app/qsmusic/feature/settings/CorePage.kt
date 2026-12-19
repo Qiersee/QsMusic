@@ -1,5 +1,6 @@
 package app.qsmusic.feature.settings
 
+import app.qsmusic.core.designsystem.theme.QsText as Text
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Canvas
@@ -28,7 +29,7 @@ fun CorePage(contentPadding: PaddingValues, onBack: () -> Unit) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
             RecordSketch(Modifier.widthIn(max = 420.dp).fillMaxWidth().aspectRatio(1.63f))
             Spacer(Modifier.height(26.dp))
-            Text(stringResource(R.string.core_title), color = ink, fontSize = 26.sp,
+            Text(stringResource(R.string.core_title), pageTitle = true, color = ink, fontSize = 26.sp,
                 lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-.55).sp)
             Spacer(Modifier.height(14.dp))
             Text(stringResource(R.string.core_body), color = ink.copy(alpha = .72f),

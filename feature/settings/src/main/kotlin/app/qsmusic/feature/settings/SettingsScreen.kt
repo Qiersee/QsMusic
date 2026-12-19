@@ -1,5 +1,6 @@
 package app.qsmusic.feature.settings
 
+import app.qsmusic.core.designsystem.theme.QsText as Text
 import app.qsmusic.core.model.UiText
 
 import androidx.compose.ui.unit.sp
@@ -43,7 +44,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -77,6 +77,8 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.qsmusic.core.designsystem.R
+import app.qsmusic.core.data.kugou.RewardStatus
+import app.qsmusic.core.data.kugou.KugouPass
 import app.qsmusic.core.designsystem.component.GlassPage
 import app.qsmusic.core.designsystem.component.GlassPillButton
 import app.qsmusic.core.designsystem.component.LargeTitle
@@ -94,13 +96,9 @@ import app.qsmusic.core.designsystem.theme.Qs
 import app.qsmusic.core.model.AppSettings
 import app.qsmusic.core.model.AudioQuality
 import app.qsmusic.core.model.LibraryLayout
-import app.qsmusic.core.model.LyricAlignment
 import app.qsmusic.core.model.NeteaseProfile
 import app.qsmusic.core.model.Playlist
 import app.qsmusic.core.model.Source
-import app.qsmusic.core.model.NavStyle
-import app.qsmusic.core.model.TabReselect
-import app.qsmusic.core.model.ThemeMode
 import app.qsmusic.core.model.supportedFeatures
 import coil3.compose.AsyncImage
 import com.kyant.backdrop.Backdrop
@@ -374,7 +372,12 @@ internal fun SettingsPage(
 fun SettingsScreen(
     contentPadding: PaddingValues,
     onBack: () -> Unit,
-    onOpenAppearance: () -> Unit,
+    onPersonalize: () -> Unit,
+    onFonts: () -> Unit,
+    onPlayerStyle: () -> Unit,
+    onMotion: () -> Unit,
+    onLyrics: () -> Unit,
+    onEq: () -> Unit,
     onOpenPlayback: () -> Unit,
     onOpenFloatingLyrics: () -> Unit = {},
     onOpenOffline: () -> Unit = {},
@@ -430,138 +433,144 @@ fun SettingsScreen(
         },
         dismissButton = { TextButton(onClick = { removing = false }) { Text(UiText.Cancel()) } },
     )
-    SettingsPage(UiText.Settings(), contentPadding, onBack) {
-        SettingsGroup(title = UiText.General()) {
-            AppLanguageRow()
-            SettingsDivider()
-            SettingsRow(
-                UiText.Appearance(),
-                icon = R.drawable.ic_palette,
-                iconColor = SystemPurple,
-                onClick = onOpenAppearance,
-            )
-            SettingsDivider()
-            SettingsRow(UiText.PlaybackAndLyrics(), icon = R.drawable.ic_lyrics, iconColor = SystemPink, onClick = onOpenPlayback)
-            SettingsDivider()
-            SettingsRow(
-                "悬浮歌词",
-                icon = R.drawable.ic_lyrics,
-                iconColor = SystemBlue,
-                value = if (settings.desktopLyrics) UiText.On() else null,
-                onClick = onOpenFloatingLyrics,
-            )
-            SettingsDivider()
-            SettingsRow(UiText.CacheAndDownloads(), icon = R.drawable.ic_download, iconColor = SystemGreen, value = if (settings.cacheEnabled) UiText.On() else null, onClick = onOpenOffline)
-            SettingsDivider()
-            SettingsRow(UiText.ServicePriority(), icon = R.drawable.ic_reorder, iconColor = SystemGray, value = settings.playbackPriority.firstOrNull { settings.isPlatformEnabled(it) }?.label, onClick = onOpenPriority)
-            SettingsDivider()
-            SettingsRow(UiText.PlaylistOrderAndVisibility(), icon = R.drawable.ic_eye_off, iconColor = SystemGray, value = (settings.hiddenPlaylists.size + settings.hiddenRecommendations.size).takeIf { it > 0 }?.toString(), onClick = onOpenHidden)
-            SettingsDivider()
-            SettingsRow(UiText.Logs(), icon = R.drawable.ic_list, iconColor = SystemGray, onClick = onOpenLogs)
-        }
-        BackupControls()
-        SettingsGroup(title = UiText.Accounts()) {
-            PlatformAccountRow(
-                title = UiText.NetEaseMusic(),
-                value = profile?.nickname ?: UiText.SignedOut(),
-                checkState = settings.checkStateFor(Source.Netease),
-                accentColor = Qs.colors.accent,
-                onToggleCheck = { viewModel.togglePlatformEnabled(Source.Netease) },
-                onClick = if (profile == null) onLogin else onOpenAccount,
-            )
-            SettingsDivider()
-            PlatformAccountRow(
-                title = "Spotify",
-                value = if (spotifyLoggedIn) spotifyProfile?.name ?: UiText.SignedIn() else UiText.SignedOut(),
-                checkState = if (spotifyId.isEmpty()) PlatformCheckState.Unchecked else settings.checkStateFor(Source.Spotify),
-                accentColor = Qs.colors.accent,
-                onToggleCheck = { if (spotifyId.isNotEmpty()) removing = true else configuring = true },
-                onClick = {
-                    when {
-                        spotifyId.isEmpty() || !settings.isPlatformEnabled(Source.Spotify) -> configuring = true
-                        spotifyLoggedIn -> onOpenSpotify()
-                        else -> onSpotifyLogin()
-                    }
-                },
-            )
-            SettingsDivider()
-            PlatformAccountRow(
-                title = UiText.KugouEdition(),
-                value = kugouProfile?.nickname ?: UiText.SignedOut(),
-                checkState = settings.checkStateFor(Source.Kugou),
-                accentColor = Qs.colors.accent,
-                onToggleCheck = { viewModel.togglePlatformEnabled(Source.Kugou) },
-                onClick = if (kugouProfile == null) onKugouLogin else onOpenKugou,
-            )
-            SettingsDivider()
-            PlatformAccountRow(
-                title = UiText.QqMusic(),
-                value = qqProfile?.nickname ?: UiText.SignedOut(),
-                checkState = settings.checkStateFor(Source.QQ),
-                accentColor = Qs.colors.accent,
-                onToggleCheck = { viewModel.togglePlatformEnabled(Source.QQ) },
-                onClick = if (qqProfile == null) onQqLogin else onOpenQq,
-            )
-            SettingsDivider()
-            PlatformAccountRow(
-                title = "Apple Music",
-                value = if (appleLoggedIn) UiText.SignedIn() else UiText.SignedOut(),
-                checkState = settings.checkStateFor(Source.AppleMusic),
-                accentColor = Qs.colors.accent,
-                onToggleCheck = { viewModel.togglePlatformEnabled(Source.AppleMusic) },
-                onClick = if (appleLoggedIn) onOpenApple else onAppleLogin,
-            )
-            SettingsDivider()
-            PlatformAccountRow(
-                title = "YouTube Music",
-                value = if (youtubeLoggedIn) UiText.SignedIn() else UiText.SignedOut(),
-                checkState = settings.checkStateFor(Source.YouTube),
-                accentColor = Qs.colors.accent,
-                onToggleCheck = { viewModel.togglePlatformEnabled(Source.YouTube) },
-                onClick = if (youtubeLoggedIn) onOpenYouTube else onYouTubeLogin,
-            )
-            SettingsDivider()
-            PlatformAccountRow(
-                title = UiText.Bilibili(),
-                value = bilibiliProfile?.nickname ?: UiText.SignedOut(),
-                checkState = settings.checkStateFor(Source.Bilibili),
-                accentColor = Qs.colors.accent,
-                onToggleCheck = { viewModel.togglePlatformEnabled(Source.Bilibili) },
-                onClick = onOpenBilibili,
-            )
-            SettingsDivider()
-            PlatformAccountRow(
-                title = UiText.Qishui(),
-                value = qishuiProfile?.nickname ?: if (qishuiLoggedIn) UiText.SignedIn() else UiText.SignedOut(),
-                checkState = settings.checkStateFor(Source.Qishui),
-                accentColor = Qs.colors.accent,
-                onToggleCheck = { viewModel.togglePlatformEnabled(Source.Qishui) },
-                onClick = if (qishuiLoggedIn) onOpenQishui else onQishuiLogin,
-            )
-        }
-    }
-}
-
-@Composable
-fun AppearanceSettingsScreen(contentPadding: PaddingValues, onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
-    SettingsPage(UiText.Appearance(), contentPadding, onBack) {
-        SettingsGroup {
-            SettingsMenuRow(UiText.DarkMode(), settings.themeMode, ThemeMode.entries, { it.label }, viewModel::setThemeMode, icon = R.drawable.ic_palette)
-            SettingsDivider()
-            SettingsMenuRow(UiText.NavigationBar(), settings.navStyle, NavStyle.entries, { it.label }, viewModel::setNavStyle, icon = R.drawable.ic_more)
-            SettingsDivider()
-            SettingsMenuRow(UiText.MiniSurface(), settings.miniMaterial, app.qsmusic.core.model.NavBarMaterial.entries, { it.label }, viewModel::setMiniMaterial, icon = R.drawable.ic_palette)
-            SettingsDivider()
-            SettingsMenuRow(UiText.NavigationSurface(), settings.navBarMaterial, app.qsmusic.core.model.NavBarMaterial.entries, { it.label }, viewModel::setNavBarMaterial, icon = R.drawable.ic_palette)
-            SettingsDivider()
-            SettingsMenuRow(UiText.LibraryLayout(), settings.libraryLayout, LibraryLayout.entries, { it.label }, viewModel::setLibraryLayout, icon = R.drawable.ic_library)
-            SettingsDivider()
-            SettingsMenuRow(UiText.LyricsAlignment(), settings.lyricAlignment, LyricAlignment.entries, { it.label }, viewModel::setLyricAlignment, icon = R.drawable.ic_lyrics)
-            SettingsDivider()
-            SettingsMenuRow(UiText.TapActiveTabAgain(), settings.tabReselect, TabReselect.entries, { it.label }, viewModel::setTabReselect, icon = R.drawable.ic_home)
-        }
-    }
+    val words = androidx.compose.ui.res.stringArrayResource(app.qsmusic.feature.settings.R.array.display_options)
+    val style = androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.personalize_title)
+    val full = androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.player_style_title)
+    val tabs = androidx.compose.ui.res.stringArrayResource(app.qsmusic.feature.settings.R.array.editor_sections)
+    fun link(title: String, icon: Int, open: () -> Unit, value: String? = null, terms: String = "") =
+        DirectoryRow(title + " " + terms) { SettingsRow(title, icon = icon, value = value, onClick = open) }
+    val groups = listOf(
+        DirectorySection(UiText.General(), listOf(
+            DirectoryRow(style + " " + UiText.Appearance() + " " + UiText.DarkMode() + " " + UiText.NavigationBar() + " " + UiText.TapActiveTabAgain() + " " + tabs.take(4).joinToString(" ") + " " +
+                androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.personalize_accent)) {
+                SettingsRow(style, icon = R.drawable.ic_palette, value = settings.themeMode.label, onClick = onPersonalize) {
+                    Box(Modifier.size(18.dp).background(Qs.colors.accent, androidx.compose.foundation.shape.CircleShape))
+                }
+            },
+            link(words[0], app.qsmusic.feature.settings.R.drawable.pref_font, onFonts, settings.personalization.display.size.toString() + "%",
+                words.slice(1..8).joinToString(" ")),
+            DirectoryRow(UiText.AppLanguage()) { AppLanguageRow() },
+        )),
+        DirectorySection(UiText.Play(), listOf(
+            link(UiText.Lyrics(), R.drawable.ic_lyrics, onLyrics,
+                terms = (words.slice(24..26) + listOf(UiText.LyricsAlignment(), UiText.ShowTranslation(),
+                    UiText.OpenPlayerWithLyrics(), UiText.ShowLyricsUnderSongTitle(),
+                    androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.player_style_gap),
+                    androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.player_letters))).joinToString(" ")),
+            link(full, R.drawable.ic_play, onPlayerStyle, terms = tabs[4] + " " + tabs[6] + " " + UiText.AnimatedArtwork()),
+            link(words[11], app.qsmusic.feature.settings.R.drawable.pref_motion, onMotion, terms = words.slice(16..23).joinToString(" ") + " Audio Reactive Background " + tabs[10]),
+            link(androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.audio_settings),
+                R.drawable.ic_music_note, onOpenPlayback, terms = UiText.DefaultQuality()),
+            link(words[35], app.qsmusic.feature.settings.R.drawable.pref_eq, onEq, if (settings.eqEnabled) UiText.On() else UiText.Off(), "EQ"),
+            link(words[31], R.drawable.ic_lyrics, onOpenFloatingLyrics, if (settings.desktopLyrics) UiText.On() else UiText.Off()),
+        )),
+        DirectorySection(UiText.Library(), listOf(
+            DirectoryRow(UiText.LibraryLayout()) {
+                SettingsMenuRow(UiText.LibraryLayout(), settings.libraryLayout, LibraryLayout.entries, { it.label }, viewModel::setLibraryLayout, icon = R.drawable.ic_library)
+            },
+            link(UiText.CacheAndDownloads(), R.drawable.ic_download, onOpenOffline, if (settings.cacheEnabled) UiText.On() else null,
+                listOf(UiText.CacheLimit(), UiText.CacheQuality(), UiText.DownloadQuality(), UiText.ClearCache()).joinToString(" ")),
+            link(UiText.ServicePriority(), R.drawable.ic_reorder, onOpenPriority, settings.playbackPriority.firstOrNull { settings.isPlatformEnabled(it) }?.label),
+            link(UiText.PlaylistOrderAndVisibility(), R.drawable.ic_eye_off, onOpenHidden,
+                (settings.hiddenPlaylists.size + settings.hiddenRecommendations.size).takeIf { it > 0 }?.toString()),
+        )),
+        DirectorySection(UiText.Accounts(), listOf(
+            DirectoryRow(UiText.NetEaseMusic()) {
+                PlatformAccountRow(
+                    title = UiText.NetEaseMusic(),
+                    value = profile?.nickname ?: UiText.SignedOut(),
+                    checkState = settings.checkStateFor(Source.Netease),
+                    accentColor = Qs.colors.accent,
+                    onToggleCheck = { viewModel.togglePlatformEnabled(Source.Netease) },
+                    onClick = if (profile == null) onLogin else onOpenAccount,
+                )
+            },
+            DirectoryRow("Spotify") {
+                PlatformAccountRow(
+                    title = "Spotify",
+                    value = if (spotifyLoggedIn) spotifyProfile?.name ?: UiText.SignedIn() else UiText.SignedOut(),
+                    checkState = if (spotifyId.isEmpty()) PlatformCheckState.Unchecked else settings.checkStateFor(Source.Spotify),
+                    accentColor = Qs.colors.accent,
+                    onToggleCheck = { if (spotifyId.isNotEmpty()) removing = true else configuring = true },
+                    onClick = {
+                        when {
+                            spotifyId.isEmpty() || !settings.isPlatformEnabled(Source.Spotify) -> configuring = true
+                            spotifyLoggedIn -> onOpenSpotify()
+                            else -> onSpotifyLogin()
+                        }
+                    },
+                )
+            },
+            DirectoryRow(UiText.KugouEdition()) {
+                PlatformAccountRow(
+                    title = UiText.KugouEdition(),
+                    value = kugouProfile?.nickname ?: UiText.SignedOut(),
+                    checkState = settings.checkStateFor(Source.Kugou),
+                    accentColor = Qs.colors.accent,
+                    onToggleCheck = { viewModel.togglePlatformEnabled(Source.Kugou) },
+                    onClick = if (kugouProfile == null) onKugouLogin else onOpenKugou,
+                )
+            },
+            DirectoryRow(UiText.QqMusic()) {
+                PlatformAccountRow(
+                    title = UiText.QqMusic(),
+                    value = qqProfile?.nickname ?: UiText.SignedOut(),
+                    checkState = settings.checkStateFor(Source.QQ),
+                    accentColor = Qs.colors.accent,
+                    onToggleCheck = { viewModel.togglePlatformEnabled(Source.QQ) },
+                    onClick = if (qqProfile == null) onQqLogin else onOpenQq,
+                )
+            },
+            DirectoryRow("Apple Music") {
+                PlatformAccountRow(
+                    title = "Apple Music",
+                    value = if (appleLoggedIn) UiText.SignedIn() else UiText.SignedOut(),
+                    checkState = settings.checkStateFor(Source.AppleMusic),
+                    accentColor = Qs.colors.accent,
+                    onToggleCheck = { viewModel.togglePlatformEnabled(Source.AppleMusic) },
+                    onClick = if (appleLoggedIn) onOpenApple else onAppleLogin,
+                )
+            },
+            DirectoryRow("YouTube Music") {
+                PlatformAccountRow(
+                    title = "YouTube Music",
+                    value = if (youtubeLoggedIn) UiText.SignedIn() else UiText.SignedOut(),
+                    checkState = settings.checkStateFor(Source.YouTube),
+                    accentColor = Qs.colors.accent,
+                    onToggleCheck = { viewModel.togglePlatformEnabled(Source.YouTube) },
+                    onClick = if (youtubeLoggedIn) onOpenYouTube else onYouTubeLogin,
+                )
+            },
+            DirectoryRow(UiText.Bilibili()) {
+                PlatformAccountRow(
+                    title = UiText.Bilibili(),
+                    value = bilibiliProfile?.nickname ?: UiText.SignedOut(),
+                    checkState = settings.checkStateFor(Source.Bilibili),
+                    accentColor = Qs.colors.accent,
+                    onToggleCheck = { viewModel.togglePlatformEnabled(Source.Bilibili) },
+                    onClick = onOpenBilibili,
+                )
+            },
+            DirectoryRow(UiText.Qishui()) {
+                PlatformAccountRow(
+                    title = UiText.Qishui(),
+                    value = qishuiProfile?.nickname ?: if (qishuiLoggedIn) UiText.SignedIn() else UiText.SignedOut(),
+                    checkState = settings.checkStateFor(Source.Qishui),
+                    accentColor = Qs.colors.accent,
+                    onToggleCheck = { viewModel.togglePlatformEnabled(Source.Qishui) },
+                    onClick = if (qishuiLoggedIn) onOpenQishui else onQishuiLogin,
+                )
+            },
+        )),
+        DirectorySection("QsMusic", buildList {
+            add(link(UiText.Logs(), R.drawable.ic_list, onOpenLogs))
+            add(link(UiText.About(), R.drawable.ic_info, onOpenAbout, terms = words[32] + " GitHub QsmCore"))
+        }),
+    )
+    SettingsDirectory(contentPadding, onBack, groups,
+        extra = { BackupControls() },
+        extraTerms = listOf(UiText.BackupTitle(), UiText.BackupExport(), UiText.BackupImport()).joinToString(" "),
+    )
 }
 
 @Composable
@@ -576,17 +585,8 @@ fun PlaybackSettingsScreen(
         app.qsmusic.core.data.player.EqPresets.ALL.firstOrNull { it.id.equals(settings.eqPreset, ignoreCase = true) }?.label ?: "自定义"
     }
     val fadeOptions = listOf(0, 1, 2, 3, 4, 6)
-    SettingsPage(UiText.PlaybackAndLyrics(), contentPadding, onBack) {
-        SettingsGroup(title = UiText.Lyrics()) {
-            SettingsSwitchRow(UiText.OpenPlayerWithLyrics(), settings.showLyricsByDefault, viewModel::setShowLyricsByDefault)
-            SettingsDivider(withIcon = false)
-            SettingsSwitchRow(UiText.ShowTranslation(), settings.showTranslation, viewModel::setShowTranslation)
-            SettingsDivider(withIcon = false)
-            SettingsSwitchRow(UiText.LetterAnimation(), settings.letterLyrics, viewModel::setLetterLyrics)
-            SettingsDivider()
-            SettingsSwitchRow(UiText.ShowLyricsUnderSongTitle(), settings.inlineLyric, viewModel::setInlineLyric)
-        }
-        SettingsGroup(title = "音效与播放") {
+    SettingsPage(androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.audio_settings), contentPadding, onBack) {
+        SettingsGroup {
             SettingsRow(
                 title = "均衡器",
                 value = eqValue,
@@ -602,9 +602,6 @@ fun PlaybackSettingsScreen(
                 { if (it == 0) "关闭" else "${it} 秒" },
                 viewModel::setFadeDurationSec,
             )
-        }
-        SettingsGroup(title = UiText.Artwork()) {
-            SettingsSwitchRow(UiText.AnimatedArtwork(), settings.animatedArtwork, viewModel::setAnimatedArtwork)
         }
         SettingsGroup(title = UiText.DefaultQuality()) {
             SettingsMenuRow("Wi-Fi", settings.wifiQuality, AudioQuality.entries, { it.label }, viewModel::setWifiQuality)
@@ -704,7 +701,11 @@ private val OpenSourceCredits = listOf(
     OpenSourceCredit("Dagger Hilt", "Apache-2.0", "https://dagger.dev/hilt/"),
     OpenSourceCredit("ZXing", "Apache-2.0", "https://github.com/zxing/zxing"),
     OpenSourceCredit("LRCLIB", "MIT", "https://lrclib.net"),
-    OpenSourceCredit("Metrolist / NeteaseCloudMusicApi / KuGouMusicApi", UiText.OpenSourceCommunity(), "https://github.com/mostafaalagamy/Metrolist"),
+    OpenSourceCredit("mytv-android / myMusic", "AGPL-3.0", "https://github.com/mytv-android/myMusic"),
+    OpenSourceCredit("KuGouMusicApi", "MIT", "https://github.com/MakcRe/KuGouMusicApi"),
+    OpenSourceCredit("MoeKoeMusic", "GPL-2.0", "https://github.com/MoeKoeMusic/MoeKoeMusic"),
+    OpenSourceCredit("NeteaseCloudMusicApiEnhanced", "MIT", "https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced"),
+    OpenSourceCredit("Metrolist", "GPL-3.0", "https://github.com/MetrolistGroup/Metrolist"),
 )
 
 private const val GITHUB_REPO_URL = "https://github.com/Qiersee/QsMusic"
@@ -981,7 +982,49 @@ fun KugouAccountScreen(
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(profile?.nickname ?: UiText.KugouMusic(), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), color = Qs.colors.label)
-                Text(if (profile?.isVip == true) UiText.KugouConceptVip() else UiText.KugouConcept(), style = MaterialTheme.typography.bodySmall, color = Qs.colors.secondaryLabel)
+                Text(UiText.KugouConcept(), style = MaterialTheme.typography.bodySmall, color = Qs.colors.secondaryLabel)
+            }
+        }
+        profile?.userId?.let { uid ->
+            val rewards by viewModel.kugouRewards.collectAsStateWithLifecycle()
+            val labels = androidx.compose.ui.res.stringArrayResource(app.qsmusic.feature.settings.R.array.kugou_rewards)
+            LaunchedEffect(uid) {
+                while (true) {
+                    viewModel.refreshKugouRewards(uid).join()
+                    val now = java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Shanghai"))
+                    val boundary = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
+                    kotlinx.coroutines.delay(java.time.Duration.between(now, boundary).toMillis() + 500)
+                }
+            }
+            fun status(pass: KugouPass?): String = when {
+                pass == null -> "—"
+                !pass.active -> labels[2]
+                pass.expiresAt == null -> labels[3]
+                else -> java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+                    .format(java.util.Date(requireNotNull(pass.expiresAt)))
+            }
+            SettingsGroup {
+                SettingsRow(labels[0], value = status(rewards.concept))
+                SettingsDivider(withIcon = false)
+                SettingsRow(labels[1], value = status(rewards.listening))
+            }
+            SettingsGroup {
+                val ready = rewards.status == RewardStatus.Ready || rewards.status == RewardStatus.Failed
+                val title = when (rewards.status) {
+                    RewardStatus.Ready -> labels[4]
+                    RewardStatus.Pending -> labels[5]
+                    RewardStatus.Received -> labels[6]
+                    RewardStatus.OfficialApp -> labels[7]
+                    RewardStatus.Login -> labels[8]
+                    RewardStatus.Failed -> labels[9]
+                }
+                SettingsRow(title, showChevron = false,
+                    onClick = if (ready) ({ viewModel.claimKugou(uid) }) else null) {
+                    if (rewards.status == RewardStatus.Pending)
+                        androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), color = KugouBlue, strokeWidth = 2.dp)
+                }
+                SettingsDivider(withIcon = false)
+                SettingsSwitchRow(labels[10], rewards.automatic, { viewModel.setKugouAuto(uid, it) })
             }
         }
         SettingsGroup {
@@ -1317,6 +1360,6 @@ private fun AppLanguageRow() {
         onSelect = { tag ->
             if (tag != current) app.qsmusic.core.data.AppLanguage.select(context, tag) { activity?.recreate() }
         },
-        icon = R.drawable.ic_settings,
+        icon = app.qsmusic.feature.settings.R.drawable.pref_language,
     )
 }

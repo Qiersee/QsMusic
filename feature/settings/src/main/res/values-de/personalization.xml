@@ -1,0 +1,35 @@
+<resources>
+    <string name="personalize_title">Personalisierung</string>
+    <string name="personalize_accent">Akzentfarbe</string>
+    <string name="personalize_cover">Albumcover verwenden</string>
+    <string name="personalize_layout">Startseite</string>
+    <string name="personalize_hint">Zum Sortieren am Griff ziehen. Mindestens ein Bereich muss sichtbar bleiben.</string>
+    <string name="personalize_reset">Layout zurücksetzen</string>
+    <string name="personalize_up">Nach oben</string>
+    <string name="personalize_down">Nach unten</string>
+    <string name="navigation_title">Navigation und Startseite</string>
+    <string name="navigation_hint">Zum Sortieren ziehen. Tippe auf die Seite, die beim nächsten Start geöffnet werden soll.</string>
+    <string name="mini_controls">Miniplayer</string>
+    <string name="mini_controls_hint">Zum Sortieren ziehen. Auch ohne Tasten kannst du durch Wischen den Titel wechseln.</string>
+    <string name="player_style_title">Vollbildplayer</string>
+    <string name="player_style_background">Hintergrund</string>
+    <string name="player_style_flow">Fließend</string>
+    <string name="player_style_still">Statisch</string>
+    <string name="player_style_black">Schwarz</string>
+    <string name="player_style_shrink">Bei Pause verkleinern</string>
+    <string name="player_style_size">Schriftgröße</string>
+    <string name="player_style_volume">Lautstärkeregler</string>
+    <string name="player_style_buttons">Untere Tasten</string>
+    <string name="player_style_square">Eckig</string>
+    <string name="player_style_rounded">Abgerundet</string>
+    <string name="player_style_soft">Stark abgerundet</string>
+    <string name="player_style_circle">Rund</string>
+    <string name="surface_material">Material</string>
+    <string name="surface_hsv">Farbton|Sättigung|Helligkeit</string>
+    <string name="audio_settings">Klang und Qualität</string>
+    <string name="lyric_layout">Layout</string>
+    <string name="lyric_display">Anzeige</string>
+    <string name="player_letters">Lateinische Schrift buchstabenweise animieren</string>
+    <string name="player_style_gap">Zeilenabstand</string>
+    <string name="reactive_info">Der Hintergrund reagiert mit Zoom und Helligkeit auf Lautstärke und Takt. Stufe 0 lässt nur die Bewegung aktiv. Die Vorschau nutzt verfügbare Audiosignale und in Pausen einen Beispielrhythmus.</string>
+</resources>

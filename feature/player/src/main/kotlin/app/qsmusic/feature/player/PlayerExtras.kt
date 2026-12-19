@@ -1,5 +1,6 @@
 package app.qsmusic.feature.player
 
+import app.qsmusic.core.designsystem.theme.QsText as Text
 import app.qsmusic.core.model.UiText
 
 import androidx.compose.animation.core.Animatable
@@ -23,7 +24,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue

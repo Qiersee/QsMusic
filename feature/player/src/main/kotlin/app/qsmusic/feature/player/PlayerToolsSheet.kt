@@ -1,5 +1,6 @@
 package app.qsmusic.feature.player
 
+import app.qsmusic.core.designsystem.theme.QsText as Text
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -34,7 +35,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue

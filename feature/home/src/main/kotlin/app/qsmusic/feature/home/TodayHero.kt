@@ -1,5 +1,6 @@
 package app.qsmusic.feature.home
 
+import app.qsmusic.core.designsystem.theme.QsText as Text
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -26,7 +27,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -173,6 +173,7 @@ internal fun TodayHero(
                     )
                     Text(
                         UiText.PicksForYouToday(),
+                        pageTitle = true,
                         color = Color.White,
                         fontSize = 30.sp,
                         lineHeight = 36.sp,

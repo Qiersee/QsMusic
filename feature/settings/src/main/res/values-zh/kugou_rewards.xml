@@ -1,0 +1,15 @@
+<resources>
+    <string-array name="kugou_rewards">
+        <item>概念版 VIP</item>
+        <item>畅听 VIP</item>
+        <item>未开通</item>
+        <item>生效中</item>
+        <item>一键领取畅听 VIP</item>
+        <item>领取中…</item>
+        <item>今日已领取</item>
+        <item>请前往酷狗概念版领取</item>
+        <item>请重新登录后领取</item>
+        <item>领取失败，点击重试</item>
+        <item>每日自动领取</item>
+    </string-array>
+</resources>

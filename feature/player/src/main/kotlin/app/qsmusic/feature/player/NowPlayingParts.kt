@@ -1,5 +1,6 @@
 package app.qsmusic.feature.player
 
+import app.qsmusic.core.designsystem.theme.QsText as Text
 import app.qsmusic.core.model.UiText
 
 import android.content.BroadcastReceiver
@@ -55,7 +56,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import app.qsmusic.core.model.supportsLetterWave
 import app.qsmusic.core.model.letterLift
 import app.qsmusic.core.model.letterLight
@@ -372,6 +372,7 @@ private fun lyricItems(l: Lyrics): List<LyricItem> {
  */
 @Composable
 internal fun AppleLyrics(
+    lineGap: Int = 11,
     letterLyrics: Boolean = false,
     lyrics: Lyrics?,
     positionProvider: () -> Long,
@@ -381,6 +382,7 @@ internal fun AppleLyrics(
     onSeek: (Long) -> Unit,
     alignment: LyricAlignment = LyricAlignment.Start,
 ) {
+    val display = app.qsmusic.core.designsystem.theme.LocalDisplay.current
     if (lyrics == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(UiText.FindingLyrics(), color = Color.White.copy(alpha = 0.78f), fontSize = 17.sp)
@@ -521,17 +523,25 @@ internal fun AppleLyrics(
                     Modifier
                         .fillMaxWidth()
                         .clickable { onSeek(item.atMs) }
-                        .padding(horizontal = 28.dp, vertical = 11.dp)
+                        .padding(horizontal = 28.dp, vertical = lineGap.dp)
                         .graphicsLayer {
                             val energy = if (motion && !free) travel.value * (1f - d.coerceAtMost(5) * .12f) else 0f
                             this.alpha = alpha
                             scaleX = scale * (1f + .006f * energy)
                             scaleY = scale * (1f + .022f * energy)
                             // The leading edge leads by a fraction of a degree; the trailing settles behind it.
-                            rotationZ = .32f * energy * dir
+                            val tilt = if (display.tilt == 0) 0f else {
+                                val info = list.layoutInfo
+                                val row = info.visibleItemsInfo.firstOrNull { it.index == i }
+                                val y = if (row == null) 0f else
+                                    (row.offset + row.size / 2f - info.viewportStartOffset) /
+                                        (info.viewportEndOffset - info.viewportStartOffset).coerceAtLeast(1)
+                                display.angle(y)
+                            }
+                            rotationZ = .32f * energy * dir + tilt
                             translationX = -2.dp.toPx() * energy * dir
                             translationY = (lag + lineLift).dp.toPx()
-                            transformOrigin = TransformOrigin(pivotX, .5f)
+                            transformOrigin = TransformOrigin(if (display.tilt == 0) pivotX else display.lyricPivot, .5f)
                         }
                         .then(if (blur > 0.1f) Modifier.blur(blur.dp, BlurredEdgeTreatment.Unbounded) else Modifier),
                     contentAlignment = boxAlign,

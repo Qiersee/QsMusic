@@ -1,5 +1,6 @@
 package app.qsmusic.core.designsystem.component
 
+import app.qsmusic.core.designsystem.theme.QsText as Text
 import app.qsmusic.core.model.UiText
 
 import androidx.compose.animation.animateContentSize
@@ -22,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +79,7 @@ fun CollectionHeader(
         Spacer(Modifier.height(18.dp))
         Text(
             title,
+            pageTitle = true,
             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, shadow = textShadow),
             color = primary,
             textAlign = TextAlign.Center,

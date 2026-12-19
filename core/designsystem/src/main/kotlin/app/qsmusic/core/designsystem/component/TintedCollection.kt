@@ -1,5 +1,6 @@
 package app.qsmusic.core.designsystem.component
 
+import app.qsmusic.core.designsystem.theme.QsText as Text
 import app.qsmusic.core.model.UiText
 
 import androidx.compose.animation.core.animateFloatAsState
@@ -25,7 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -116,6 +116,7 @@ fun TintedCollectionHeader(
         } else {
             Text(
                 title,
+                pageTitle = true,
                 color = palette.label,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,

@@ -1,0 +1,59 @@
+<resources>
+    <string-array name="display_options">
+        <item>Schrift und Skalierung</item>
+        <item>Textgröße</item>
+        <item>Skalierung</item>
+        <item>Schriftstärke</item>
+        <item>Global</item>
+        <item>Seitentitel</item>
+        <item>Chinesisch</item>
+        <item>Lateinisch</item>
+        <item>Schrift importieren</item>
+        <item>Global übernehmen</item>
+        <item>Ungültige Schrift</item>
+        <item>Dynamischer Hintergrund</item>
+        <item>Sanft</item>
+        <item>Normal</item>
+        <item>Stark</item>
+        <item>Max.</item>
+        <item>Zoom</item>
+        <item>Helligkeit</item>
+        <item>Reaktion</item>
+        <item>Fluss</item>
+        <item>Tempo</item>
+        <item>Bereich</item>
+        <item>Atmung</item>
+        <item>Umkehren</item>
+        <item>Neigung</item>
+        <item>Beginn</item>
+        <item>Krümmung</item>
+        <item>Zurücksetzen</item>
+        <item>Seite</item>
+        <item>Alle Titel</item>
+        <item>Schrift</item>
+        <item>Schwebender Liedtext</item>
+        <item>Feedback</item>
+        <item>Haftungsausschluss</item>
+        <item>Dienstpriorität</item>
+        <item>Equalizer</item>
+        <item>Konto</item>
+        <item>Anmelden</item>
+        <item>Verlauf</item>
+    </string-array>
+    <string-array name="editor_sections">
+        <item>Stil</item>
+        <item>Mini</item>
+        <item>Tabs</item>
+        <item>Start</item>
+        <item>Cover</item>
+        <item>Liedtext</item>
+        <item>Tasten</item>
+        <item>Global</item>
+        <item>Liedtext</item>
+        <item>Titel</item>
+        <item>Beat</item>
+        <item>Fluss</item>
+        <item>Liedtext</item>
+        <item>Startseite</item>
+    </string-array>
+</resources>

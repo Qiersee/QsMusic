@@ -1,5 +1,6 @@
 package app.qsmusic.feature.platforms
 
+import app.qsmusic.core.designsystem.theme.QsText as Text
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -42,7 +43,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -207,6 +207,7 @@ fun PlatformsScreen(
                             ) {
                                 Text(
                                     text = source.label,
+                                    pageTitle = true,
                                     style = MaterialTheme.typography.displaySmall.copy(
                                         fontSize = 35.sp,
                                         lineHeight = 42.sp,

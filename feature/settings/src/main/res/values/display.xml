@@ -1,0 +1,59 @@
+<resources>
+    <string-array name="display_options">
+        <item>Fonts and scale</item>
+        <item>Text size</item>
+        <item>Interface scale</item>
+        <item>Weight</item>
+        <item>Global</item>
+        <item>Page titles</item>
+        <item>Chinese</item>
+        <item>Latin</item>
+        <item>Import font</item>
+        <item>Use global</item>
+        <item>Invalid font</item>
+        <item>Dynamic background</item>
+        <item>Weak</item>
+        <item>Balanced</item>
+        <item>Strong</item>
+        <item>Max</item>
+        <item>Zoom</item>
+        <item>Brightness</item>
+        <item>Response</item>
+        <item>Flow</item>
+        <item>Speed</item>
+        <item>Range</item>
+        <item>Breathing</item>
+        <item>Reverse</item>
+        <item>Tilt</item>
+        <item>Start</item>
+        <item>Curve</item>
+        <item>Reset</item>
+        <item>Page</item>
+        <item>All titles</item>
+        <item>Font</item>
+        <item>Floating lyrics</item>
+        <item>Feedback</item>
+        <item>Disclaimer</item>
+        <item>Service priority</item>
+        <item>Equalizer</item>
+        <item>Account</item>
+        <item>Sign in</item>
+        <item>History</item>
+    </string-array>
+    <string-array name="editor_sections">
+        <item>Style</item>
+        <item>Mini</item>
+        <item>Tabs</item>
+        <item>Home</item>
+        <item>Cover</item>
+        <item>Lyrics</item>
+        <item>Buttons</item>
+        <item>Global</item>
+        <item>Lyrics</item>
+        <item>Titles</item>
+        <item>Beat</item>
+        <item>Flow</item>
+        <item>Lyrics</item>
+        <item>Start page</item>
+    </string-array>
+</resources>

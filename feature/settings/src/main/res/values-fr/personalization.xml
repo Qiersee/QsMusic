@@ -1,0 +1,35 @@
+<resources>
+    <string name="personalize_title">Personnalisation</string>
+    <string name="personalize_accent">Couleur d’accentuation</string>
+    <string name="personalize_cover">Suivre la pochette de l’album</string>
+    <string name="personalize_layout">Accueil</string>
+    <string name="personalize_hint">Faites glisser pour réorganiser. Gardez au moins une section visible.</string>
+    <string name="personalize_reset">Réinitialiser la disposition</string>
+    <string name="personalize_up">Monter</string>
+    <string name="personalize_down">Descendre</string>
+    <string name="navigation_title">Navigation et démarrage</string>
+    <string name="navigation_hint">Faites glisser pour réorganiser. Touchez la page à ouvrir au prochain lancement.</string>
+    <string name="mini_controls">Mini-lecteur</string>
+    <string name="mini_controls_hint">Faites glisser pour réorganiser. Balayez pour changer de titre même sans boutons.</string>
+    <string name="player_style_title">Lecteur plein écran</string>
+    <string name="player_style_background">Fond</string>
+    <string name="player_style_flow">Fluide</string>
+    <string name="player_style_still">Fixe</string>
+    <string name="player_style_black">Noir</string>
+    <string name="player_style_shrink">Réduire en pause</string>
+    <string name="player_style_size">Taille du texte</string>
+    <string name="player_style_volume">Barre de volume</string>
+    <string name="player_style_buttons">Boutons du bas</string>
+    <string name="player_style_square">Carré</string>
+    <string name="player_style_rounded">Arrondi</string>
+    <string name="player_style_soft">Très arrondi</string>
+    <string name="player_style_circle">Cercle</string>
+    <string name="surface_material">Matériau</string>
+    <string name="surface_hsv">Teinte|Saturation|Luminosité</string>
+    <string name="audio_settings">Son et qualité</string>
+    <string name="lyric_layout">Mise en page</string>
+    <string name="lyric_display">Affichage</string>
+    <string name="player_letters">Animer les lettres latines une à une</string>
+    <string name="player_style_gap">Interligne</string>
+    <string name="reactive_info">Le fond change de taille et de luminosité selon le volume et le rythme. Au niveau 0, seul le mouvement reste actif. L’aperçu utilise le son disponible ou un rythme de démonstration en pause.</string>
+</resources>

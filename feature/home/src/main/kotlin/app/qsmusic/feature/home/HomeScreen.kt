@@ -1,5 +1,9 @@
 package app.qsmusic.feature.home
 
+import app.qsmusic.core.designsystem.theme.QsText as Text
+import app.qsmusic.core.model.HomeSection
+import app.qsmusic.core.model.Personalization
+import androidx.compose.ui.draw.clipToBounds
 import app.qsmusic.core.model.UiText
 
 import android.widget.Toast
@@ -38,7 +42,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.core.Animatable
@@ -97,6 +100,7 @@ fun HomeScreen(
     onLogin: () -> Unit,
     onOpenList: (HomeList) -> Unit,
     onOpenPlaylist: (Playlist) -> Unit,
+    personalization: Personalization = Personalization(),
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -130,10 +134,18 @@ fun HomeScreen(
     app.qsmusic.core.designsystem.component.LightStatusBarIcons()
     Box(Modifier.fillMaxSize().background(NightBase)) {
     HomeSky(listState, heroHeight)
+    val sections = personalization.visible.filter { section ->
+        when (section) {
+            HomeSection.ForYou -> state.forYou.isNotEmpty()
+            HomeSection.Charts -> state.charts.isNotEmpty()
+            else -> true
+        }
+    }
+    val heroFirst = sections.firstOrNull() == HomeSection.Today
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = if (hasAnyContent) PaddingValues(bottom = contentPadding.calculateBottomPadding()) else contentPadding,
+        contentPadding = if (hasAnyContent && heroFirst) PaddingValues(bottom = contentPadding.calculateBottomPadding()) else contentPadding,
     ) {
         if (!hasAnyContent) {
             item {
@@ -144,100 +156,113 @@ fun HomeScreen(
             return@LazyColumn
         }
 
-        item(key = "todayHero") {
-            TodayHero(
-                covers = heroCovers,
-                height = heroHeight,
-                canPlay = state.smartDaily.data?.isNotEmpty() == true,
-                onPlay = viewModel::playSmartDaily,
-                onOpen = { onOpenList(HomeList.SmartDaily) },
-            )
-        }
-
-        item(key = "roamRow") {
-            RoamRow(
-                songCount = state.seaTrackCount,
-                loading = state.seaLoading,
-                onClick = viewModel::playSeaShuffle,
-            )
-        }
-
-        if (state.forYou.isNotEmpty()) {
-            item(key = "header:forYou") {
-                val refreshing = state.refreshingRows.isNotEmpty()
-                HomeSectionTitle(UiText.ForYou(), refreshing, onClick = viewModel::refreshForYou)
+        if (sections.isEmpty()) item {
+            EmptyState(UiText.NoPicksForThisDay(), "") {
+                PillButton(UiText.Me(), onOpenMe)
             }
-            item(key = "row:forYou") {
-                val row = rememberLazyListState()
-                val busy = state.forYouLoading
-                val ended = state.forYouEnded
-                LazyRow(
-                    state = row,
-                    modifier = Modifier.pointerInput(state.forYou.size, busy, ended) {
-                        if (!busy && !ended) awaitEachGesture {
-                            val down = awaitFirstDown(false, PointerEventPass.Initial)
-                            val atEnd = !row.canScrollForward
-                            while (true) {
-                                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) break
-                                val delta = change.position - down.position
-                                if (kotlin.math.abs(delta.y) > 24.dp.toPx()) break
-                                if (atEnd && delta.x < -36.dp.toPx()) {
-                                    viewModel.loadMoreForYou()
-                                    break
-                                }
-                            }
-                        }
-                    },
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(state.forYou, key = { "fy:${it.source.name}:${it.id}" }) { p ->
-                        PlaylistCard(p, showSource = true) { onOpenPlaylist(p) }
-                    }
-                    item(key = "more:forYou") {
-                        val slot by androidx.compose.animation.core.animateDpAsState(
-                            if (busy) 56.dp else 0.dp, androidx.compose.animation.core.tween(240), label = "rowMore",
-                        )
-                        Box(Modifier.width(slot).height(140.dp), contentAlignment = Alignment.Center) {
-                            if (slot > 8.dp) CircularProgressIndicator(
-                                color = Qs.colors.secondaryLabel, strokeWidth = 2.dp,
-                                modifier = Modifier.size(22.dp).graphicsLayer { alpha = (slot / 56.dp).coerceIn(0f, 1f) },
+        }
+        sections.forEach { section ->
+            when (section) {
+                HomeSection.Today -> {
+                    item(key = "todayHero") {
+                        Box(if (heroFirst) Modifier else Modifier.clipToBounds()) {
+                            TodayHero(
+                                covers = heroCovers,
+                                height = heroHeight,
+                                canPlay = state.smartDaily.data?.isNotEmpty() == true,
+                                onPlay = viewModel::playSmartDaily,
+                                onOpen = { onOpenList(HomeList.SmartDaily) },
                             )
                         }
                     }
                 }
-            }
-        }
-
-        if (state.charts.isNotEmpty()) {
-            item(key = "header:charts") { HomeSectionTitle(UiText.TrendingNow(), false, onClick = null) }
-            item(key = "row:charts") {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(state.charts, key = { (chart, _) -> "chart:" + chart.id }) { (chart, tracks) ->
-                        ChartCard(
-                            chart = chart,
-                            tracks = tracks,
-                            currentKey = state.currentKey,
-                            onOpen = { onOpenPlaylist(chart) },
-                            onPlay = { index -> viewModel.playChart(chart, tracks, index) },
+                HomeSection.Roam -> {
+                    item(key = "roamRow") {
+                        RoamRow(
+                            songCount = state.seaTrackCount,
+                            loading = state.seaLoading,
+                            onClick = viewModel::playSeaShuffle,
                         )
                     }
                 }
-            }
-        }
-
-        item { SectionHeader(UiText.RecentlyPlayed(), action = UiText.All(), onAction = { onOpenList(HomeList.Recent) }) }
-        val recent = state.recent
-        when {
-            recent.error != null -> item { SectionError(recent.error, viewModel::refresh) }
-            recent.data == null -> item { Loading() }
-            recent.data.isEmpty() -> item { EmptyState(UiText.NoListeningHistoryYet(), "") }
-            else -> itemsIndexed(recent.data.take(RECENT_PREVIEW), key = { _, t -> "recent:" + t.key }) { index, track ->
-                TrackRow(track, onClick = { viewModel.playRecent(index) }, isCurrent = track.key == state.currentKey)
+                HomeSection.ForYou -> {
+                    item(key = "header:forYou") {
+                        val refreshing = state.refreshingRows.isNotEmpty()
+                        HomeSectionTitle(UiText.ForYou(), refreshing, onClick = viewModel::refreshForYou)
+                    }
+                    item(key = "row:forYou") {
+                        val row = rememberLazyListState()
+                        val busy = state.forYouLoading
+                        val ended = state.forYouEnded
+                        LazyRow(
+                            state = row,
+                            modifier = Modifier.pointerInput(state.forYou.size, busy, ended) {
+                                if (!busy && !ended) awaitEachGesture {
+                                    val down = awaitFirstDown(false, PointerEventPass.Initial)
+                                    val atEnd = !row.canScrollForward
+                                    while (true) {
+                                        val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) break
+                                        val delta = change.position - down.position
+                                        if (kotlin.math.abs(delta.y) > 24.dp.toPx()) break
+                                        if (atEnd && delta.x < -36.dp.toPx()) {
+                                            viewModel.loadMoreForYou()
+                                            break
+                                        }
+                                    }
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(state.forYou, key = { "fy:${it.source.name}:${it.id}" }) { p ->
+                                PlaylistCard(p, showSource = true) { onOpenPlaylist(p) }
+                            }
+                            item(key = "more:forYou") {
+                                val slot by androidx.compose.animation.core.animateDpAsState(
+                                    if (busy) 56.dp else 0.dp, androidx.compose.animation.core.tween(240), label = "rowMore",
+                                )
+                                Box(Modifier.width(slot).height(140.dp), contentAlignment = Alignment.Center) {
+                                    if (slot > 8.dp) CircularProgressIndicator(
+                                        color = Qs.colors.secondaryLabel, strokeWidth = 2.dp,
+                                        modifier = Modifier.size(22.dp).graphicsLayer { alpha = (slot / 56.dp).coerceIn(0f, 1f) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                HomeSection.Charts -> {
+                    item(key = "header:charts") { HomeSectionTitle(UiText.TrendingNow(), false, onClick = null) }
+                    item(key = "row:charts") {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(state.charts, key = { (chart, _) -> "chart:" + chart.id }) { (chart, tracks) ->
+                                ChartCard(
+                                    chart = chart,
+                                    tracks = tracks,
+                                    currentKey = state.currentKey,
+                                    onOpen = { onOpenPlaylist(chart) },
+                                    onPlay = { index -> viewModel.playChart(chart, tracks, index) },
+                                )
+                            }
+                        }
+                    }
+                }
+                HomeSection.Recent -> {
+                    item(key = "header:recent") { SectionHeader(UiText.RecentlyPlayed(), action = UiText.All(), onAction = { onOpenList(HomeList.Recent) }) }
+                    val recent = state.recent
+                    when {
+                        recent.error != null -> item { SectionError(recent.error, viewModel::refresh) }
+                        recent.data == null -> item { Loading() }
+                        recent.data.isEmpty() -> item { EmptyState(UiText.NoListeningHistoryYet(), "") }
+                        else -> itemsIndexed(recent.data.take(RECENT_PREVIEW), key = { _, t -> "recent:" + t.key }) { index, track ->
+                            TrackRow(track, onClick = { viewModel.playRecent(index) }, isCurrent = track.key == state.currentKey)
+                        }
+                    }
+                }
             }
         }
     }
@@ -526,7 +551,7 @@ private fun NightHeaderBackground(listState: androidx.compose.foundation.lazy.La
 private fun NightTitle() {
     Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 28.dp, bottom = 8.dp)) {
         Text(todayLabel(), color = Color.White.copy(alpha = 0.55f), fontSize = 13.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.1.sp, maxLines = 1)
-        Text(UiText.PicksForYouToday(), style = MaterialTheme.typography.displaySmall, color = Color.White)
+        Text(UiText.PicksForYouToday(), pageTitle = true, style = MaterialTheme.typography.displaySmall, color = Color.White)
     }
 }
 

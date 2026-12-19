@@ -1,0 +1,15 @@
+<resources>
+    <string-array name="kugou_rewards">
+        <item>Concept VIP</item>
+        <item>Listening VIP</item>
+        <item>Inactive</item>
+        <item>Active</item>
+        <item>Claim daily VIP</item>
+        <item>Claiming…</item>
+        <item>Claimed today</item>
+        <item>Claim in KuGou Concept</item>
+        <item>Sign in again to claim</item>
+        <item>Claim failed · Retry</item>
+        <item>Auto-claim daily</item>
+    </string-array>
+</resources>

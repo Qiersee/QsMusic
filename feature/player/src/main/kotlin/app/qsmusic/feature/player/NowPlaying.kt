@@ -1,5 +1,6 @@
 package app.qsmusic.feature.player
 
+import app.qsmusic.core.designsystem.theme.QsText as Text
 import app.qsmusic.core.model.UiText
 
 import android.content.Intent
@@ -58,7 +59,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -121,6 +121,9 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.vibrancy
 import app.qsmusic.core.designsystem.theme.Qs
+import app.qsmusic.core.model.PlayerAction
+import app.qsmusic.core.model.PlayerBackground
+import app.qsmusic.core.model.ArtworkShape
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CoroutineScope
@@ -262,6 +265,8 @@ private fun NowPlayingSheet(
         message?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show(); player.consumeMessage() }
     }
     val settings by player.settings.collectAsStateWithLifecycle()
+    app.qsmusic.core.designsystem.component.LightStatusBarIcons()
+    val style = settings.personalization.player
     val lyricProviders by player.lyricProviders.collectAsStateWithLifecycle()
     val customLyricsVersion by player.customLyricsVersion.collectAsStateWithLifecycle()
     var showManualLyrics by remember { mutableStateOf(false) }
@@ -362,7 +367,7 @@ private fun NowPlayingSheet(
     val inlineLines = lyrics?.lines?.takeIf { l -> l.isNotEmpty() && !l.all { it.text.isBlank() || "纯音乐" in it.text } }
     val inlineOn = settings.inlineLyric && inlineLines != null
     val inlineSlot by animateFloatAsState(if (inlineOn) 1f else 0f, spring(dampingRatio = 0.9f, stiffness = 300f), label = "inlineSlot")
-    val pausedShrink by animateFloatAsState(if (p.isPlaying || p.loading) 1f else 0.84f, spring(dampingRatio = 0.62f, stiffness = 220f), label = "shrink")
+    val pausedShrink by animateFloatAsState(if (!style.shrink || p.isPlaying || p.loading) 1f else 0.84f, spring(dampingRatio = 0.62f, stiffness = 220f), label = "shrink")
     val controlsShown = !controlsAutoHidden
     val controlsAlpha by animateFloatAsState(if (controlsShown) 1f else 0f, tween(if (controlsShown) 220 else 600), label = "controls")
 
@@ -424,7 +429,8 @@ private fun NowPlayingSheet(
             else -> lerpF(mini.height / 2f, with(density) { 40.dp.toPx() }, prog)
         }
         val miniTint = if (android.os.Build.VERSION.SDK_INT < 31) Qs.colors.background.copy(alpha = 0.92f) else Qs.colors.glassTint
-        val motionInCover = motion?.inCover == true
+        val motionInCover = motion?.inCover == true || style.shape != ArtworkShape.Rounded ||
+            style.background == PlayerBackground.Black || style.background == PlayerBackground.Accent
         val motionA = if (motionInCover) 0f else motionShown * (1f - m) * smooth01((prog - 0.8f) / 0.2f)
         val coverMotionA = if (motionInCover) motionShown * smooth01((prog - 0.8f) / 0.2f) else 0f
         val contentAlpha = ((prog - 0.55f) / 0.45f).coerceIn(0f, 1f)
@@ -456,7 +462,13 @@ private fun NowPlayingSheet(
         val artFrom = controller.originArt
             ?: Rect(mini.left + mini.height * .15f, mini.top + mini.height * .15f, mini.left + mini.height * .85f, mini.bottom - mini.height * .15f)
         val art = lerpRect(artFrom, artInSheet, prog)
-        val artRadius = lerpF(with(density) { 7.dp.toPx() }, with(density) { lerpF(12f, 8f, m).dp.toPx() }, prog)
+        val radius = when (style.shape) {
+            ArtworkShape.Rounded -> with(density) { lerpF(12f, 8f, m).dp.toPx() }
+            ArtworkShape.Square -> 0f
+            ArtworkShape.Soft -> artInSheet.width * .14f
+            ArtworkShape.Circle -> artInSheet.width * .5f
+        }
+        val artRadius = lerpF(with(density) { 7.dp.toPx() }, radius, prog)
 
         val menuBackdrop = rememberLayerBackdrop()
         var captureMenuBackdrop by remember { mutableStateOf(false) }
@@ -485,21 +497,28 @@ private fun NowPlayingSheet(
                     }
                 },
         ) {
-            AlbumBackdrop(
-                track?.coverUrl,
-                isPlaying = p.isPlaying,
-                modifier = Modifier
-                    .wrapContentSize(Alignment.TopStart, unbounded = true)
-                    .requiredSize(with(density) { w.toDp() }, with(density) { h.toDp() })
-                    .graphicsLayer {
-                        val k = (sheet.width / w).coerceIn(0.3f, 1f)
-                        scaleX = k; scaleY = k
-                        transformOrigin = TransformOrigin(0f, 0f)
-                    },
-            )
+            when (style.background) {
+                PlayerBackground.Black -> Box(Modifier.fillMaxSize().background(Color.Black))
+                PlayerBackground.Accent -> Box(Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(Color.Black, Qs.colors.accent, .52f), Color.Black))
+                ))
+                else -> AlbumBackdrop(
+                    track?.coverUrl,
+                    isPlaying = p.isPlaying,
+                    animated = style.background == PlayerBackground.Flow,
+                    modifier = Modifier
+                        .wrapContentSize(Alignment.TopStart, unbounded = true)
+                        .requiredSize(with(density) { w.toDp() }, with(density) { h.toDp() })
+                        .graphicsLayer {
+                            val k = (sheet.width / w).coerceIn(0.3f, 1f)
+                            scaleX = k; scaleY = k
+                            transformOrigin = TransformOrigin(0f, 0f)
+                        },
+                )
+            }
             Box(Modifier.fillMaxSize().background(miniTint.copy(alpha = miniTint.alpha * (1f - smooth01(prog / 0.45f)))))
             val mo = motion
-            if (mo != null && !mo.inCover && prog > 0.01f) {
+            if (mo != null && !motionInCover && prog > 0.01f) {
                 val url = mo.tallUrl ?: mo.squareUrl
                 val baseH = if (url == mo.tallUrl) w * 4f / 3f else w
                 val subjectTop = if (url == mo.tallUrl) 0.155f else 0f
@@ -779,16 +798,24 @@ private fun NowPlayingSheet(
                     ) {
                         AnimatedContent(activePane, transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(180)) }, label = "pane") { pane ->
                             when (pane) {
-                                Mode.Lyrics -> AppleLyrics(
-                                    letterLyrics = settings.letterLyrics,
-                                    lyrics = lyrics,
-                                    positionProvider = lyricPositionProvider,
-                                    showTranslation = settings.showTranslation,
-                                    bottomInset = with(density) { controlsHeight.toDp() } * controlsAlpha,
-                                    alignment = settings.lyricAlignment,
-                                    onRetry = { lyricsAttempt++ },
-                                    onSeek = { player.seekTo((it - lyricOffsetMs).coerceAtLeast(0L)); lastTouch = System.currentTimeMillis() },
-                                )
+                                Mode.Lyrics -> androidx.compose.runtime.CompositionLocalProvider(
+                                    app.qsmusic.core.designsystem.theme.LocalFontScope provides "lyrics",
+                                    LocalDensity provides androidx.compose.ui.unit.Density(
+                                        density.density, density.fontScale * style.lyricSize / 100f,
+                                    ),
+                                ) {
+                                    AppleLyrics(
+                                        lineGap = style.lineGap,
+                                        letterLyrics = settings.letterLyrics,
+                                        lyrics = lyrics,
+                                        positionProvider = lyricPositionProvider,
+                                        showTranslation = settings.showTranslation,
+                                        bottomInset = with(density) { controlsHeight.toDp() } * controlsAlpha,
+                                        alignment = settings.lyricAlignment,
+                                        onRetry = { lyricsAttempt++ },
+                                        onSeek = { player.seekTo((it - lyricOffsetMs).coerceAtLeast(0L)); lastTouch = System.currentTimeMillis() },
+                                    )
+                                }
                                 Mode.Queue -> AppleQueue(p, player)
                                 Mode.Art -> Box(Modifier)
                             }
@@ -860,66 +887,76 @@ private fun NowPlayingSheet(
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); player.next()
                         }
                     }
-                    VolumeScrubber(enabled = controlsShown)
+                    if (style.volume) VolumeScrubber(enabled = controlsShown)
                     Row(
                         Modifier.fillMaxWidth().padding(top = 18.dp, start = 26.dp, end = 26.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        val lyricsSelected = mode == Mode.Lyrics
-                        val lyricsDimmed = noLyrics && !lyricsSelected
-                        ToggleGlyph(
-                            icon = R.drawable.ic_lyrics,
-                            label = UiText.Lyrics(),
-                            selected = lyricsSelected,
-                            inner = lyricSourceAnchor.modifier,
-                            dimmed = lyricsDimmed,
-                            onLongClick = {
-                                val t = track ?: return@ToggleGlyph
-                                lastTouch = System.currentTimeMillis()
-                                val providers = player.availableLyricProviders()
-                                lyricSourceAnchor.open(
-                                    providers.map { prov ->
-                                        MorphMenuItem(prov.label, checked = prov == currentLyricProvider) {
-                                            player.setLyricProvider(t.key, prov)
-                                        }
-                                    } + MorphMenuItem("手动匹配 / 粘贴歌词…", R.drawable.ic_search) {
-                                        showManualLyrics = true
-                                    },
-                                    width = 216.dp,
-                                    bare = true,
-                                ) {
-                                    Box(
-                                        Modifier
-                                            .size(40.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.White.copy(alpha = if (lyricsSelected) 0.22f else 0f)),
-                                        contentAlignment = Alignment.Center,
+                        style.actions.forEach { action ->
+                            when (action) {
+                                PlayerAction.Lyrics -> {
+                                    val lyricsSelected = mode == Mode.Lyrics
+                                    val lyricsDimmed = noLyrics && !lyricsSelected
+                                    ToggleGlyph(
+                                        icon = R.drawable.ic_lyrics,
+                                        label = UiText.Lyrics(),
+                                        selected = lyricsSelected,
+                                        inner = lyricSourceAnchor.modifier,
+                                        dimmed = lyricsDimmed,
+                                        onLongClick = {
+                                            val t = track ?: return@ToggleGlyph
+                                            lastTouch = System.currentTimeMillis()
+                                            val providers = player.availableLyricProviders()
+                                            lyricSourceAnchor.open(
+                                                providers.map { prov ->
+                                                    MorphMenuItem(prov.label, checked = prov == currentLyricProvider) {
+                                                        player.setLyricProvider(t.key, prov)
+                                                    }
+                                                } + MorphMenuItem("手动匹配 / 粘贴歌词…", R.drawable.ic_search) {
+                                                    showManualLyrics = true
+                                                },
+                                                width = 216.dp,
+                                                bare = true,
+                                            ) {
+                                                Box(
+                                                    Modifier
+                                                        .size(40.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color.White.copy(alpha = if (lyricsSelected) 0.22f else 0f)),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    androidx.compose.material3.Icon(
+                                                        androidx.compose.ui.res.painterResource(R.drawable.ic_lyrics),
+                                                        null,
+                                                        Modifier.size(22.dp).graphicsLayer { alpha = if (lyricsDimmed) 0.34f else 1f },
+                                                        tint = Color.White.copy(alpha = if (lyricsSelected) 1f else 0.78f),
+                                                    )
+                                                }
+                                            }
+                                        },
                                     ) {
-                                        androidx.compose.material3.Icon(
-                                            androidx.compose.ui.res.painterResource(R.drawable.ic_lyrics),
-                                            null,
-                                            Modifier.size(22.dp).graphicsLayer { alpha = if (lyricsDimmed) 0.34f else 1f },
-                                            tint = Color.White.copy(alpha = if (lyricsSelected) 1f else 0.78f),
-                                        )
+                                        lastTouch = System.currentTimeMillis()
+                                        if (noLyrics && mode != Mode.Lyrics) {
+                                            openLyricsWhenFound = true
+                                            lyricsAttempt++
+                                        } else {
+                                            mode = if (mode == Mode.Lyrics) Mode.Art else Mode.Lyrics
+                                        }
                                     }
                                 }
-                            },
-                        ) {
-                            lastTouch = System.currentTimeMillis()
-                            if (noLyrics && mode != Mode.Lyrics) {
-                                openLyricsWhenFound = true
-                                lyricsAttempt++
-                            } else {
-                                mode = if (mode == Mode.Lyrics) Mode.Art else Mode.Lyrics
+                                PlayerAction.Tools -> {
+                                    ToggleGlyph(R.drawable.ic_tools, UiText.Tools(), selected = showToolsSheet, inner = toolsAnchor.modifier) {
+                                        lastTouch = System.currentTimeMillis()
+                                        showToolsSheet = true
+                                    }
+                                }
+                                PlayerAction.Queue -> {
+                                    ToggleGlyph(R.drawable.ic_queue, UiText.Queue(), mode == Mode.Queue) {
+                                        mode = if (mode == Mode.Queue) Mode.Art else Mode.Queue
+                                    }
+                                }
                             }
-                        }
-                        ToggleGlyph(R.drawable.ic_tools, UiText.Tools(), selected = showToolsSheet, inner = toolsAnchor.modifier) {
-                            lastTouch = System.currentTimeMillis()
-                            showToolsSheet = true
-                        }
-                        ToggleGlyph(R.drawable.ic_queue, UiText.Queue(), mode == Mode.Queue) {
-                            mode = if (mode == Mode.Queue) Mode.Art else Mode.Queue
                         }
                     }
                 }
@@ -943,7 +980,7 @@ private fun NowPlayingSheet(
             ) {
                 Cover(track, with(density) { bigSize.toDp() })
                 val cm = motion
-                if (cm != null && cm.inCover) cm.squareUrl?.let { u ->
+                if (cm != null && motionInCover) (cm.squareUrl ?: cm.tallUrl)?.let { u ->
                     key(u) {
                         MotionArtworkVideo(
                             u,
@@ -1261,6 +1298,7 @@ private fun InlineLyric(text: String, modifier: Modifier = Modifier) {
         }
         Text(
             line,
+            scope = "lyrics",
             color = Color.White.copy(alpha = 0.68f),
             fontSize = 15.sp,
             lineHeight = 20.sp,

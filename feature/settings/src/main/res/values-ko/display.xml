@@ -1,0 +1,59 @@
+<resources>
+    <string-array name="display_options">
+        <item>글꼴 및 배율</item>
+        <item>글자 크기</item>
+        <item>화면 배율</item>
+        <item>두께</item>
+        <item>전체</item>
+        <item>페이지 제목</item>
+        <item>중국어</item>
+        <item>라틴 문자</item>
+        <item>글꼴 가져오기</item>
+        <item>전체 설정 사용</item>
+        <item>글꼴을 읽을 수 없음</item>
+        <item>동적 배경</item>
+        <item>약함</item>
+        <item>균형</item>
+        <item>강함</item>
+        <item>최대</item>
+        <item>확대</item>
+        <item>밝기</item>
+        <item>응답 속도</item>
+        <item>흐름</item>
+        <item>속도</item>
+        <item>범위</item>
+        <item>호흡</item>
+        <item>역방향</item>
+        <item>기울기</item>
+        <item>시작 위치</item>
+        <item>곡률</item>
+        <item>초기화</item>
+        <item>페이지</item>
+        <item>모든 제목</item>
+        <item>글꼴</item>
+        <item>플로팅 가사</item>
+        <item>피드백</item>
+        <item>면책 조항</item>
+        <item>음원 우선순위</item>
+        <item>이퀄라이저</item>
+        <item>계정</item>
+        <item>로그인</item>
+        <item>기록</item>
+    </string-array>
+    <string-array name="editor_sections">
+        <item>스타일</item>
+        <item>미니</item>
+        <item>탭</item>
+        <item>홈</item>
+        <item>표지</item>
+        <item>가사</item>
+        <item>버튼</item>
+        <item>전체</item>
+        <item>가사</item>
+        <item>제목</item>
+        <item>비트</item>
+        <item>흐름</item>
+        <item>가사</item>
+        <item>시작 페이지</item>
+    </string-array>
+</resources>

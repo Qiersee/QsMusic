@@ -1,5 +1,6 @@
 package app.qsmusic.core.designsystem.component
 
+import app.qsmusic.core.designsystem.theme.QsText as Text
 import app.qsmusic.core.model.UiText
 
 import androidx.compose.animation.core.Animatable
@@ -36,7 +37,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -345,6 +345,7 @@ private fun BoxScope.ExpandableGlassSearchBody(
                         value = query,
                         onValueChange = onQueryChange,
                         singleLine = true,
+                        visualTransformation = app.qsmusic.core.designsystem.theme.inputFonts(),
                         textStyle = MaterialTheme.typography.bodyMedium.copy(color = tint),
                         cursorBrush = SolidColor(Qs.colors.accent),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -510,6 +511,7 @@ fun GlassPage(
             if (title != null) {
                 Text(
                     title,
+                    pageTitle = true,
                     style = MaterialTheme.typography.titleMedium,
                     color = titleColor,
                     maxLines = 1,

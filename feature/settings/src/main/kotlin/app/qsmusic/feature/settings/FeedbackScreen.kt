@@ -1,5 +1,6 @@
 package app.qsmusic.feature.settings
 
+import app.qsmusic.core.designsystem.theme.QsText as Text
 import android.graphics.Bitmap
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
@@ -338,6 +339,7 @@ private fun Picture(bitmap: Bitmap) {
 private fun Editor(text: String, hint: Int, enabled: Boolean, change: (String) -> Unit) {
     val creating = hint == R.string.feedback_body
     TextField(text, { if (it.length <= 3000) change(it) }, enabled = enabled, modifier = Modifier.fillMaxWidth(),
+        visualTransformation = app.qsmusic.core.designsystem.theme.inputFonts(),
         textStyle = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
         minLines = if (creating) 5 else 2, maxLines = 9,
         placeholder = { Text(stringResource(hint), color = Qs.colors.label.copy(alpha = .65f)) },

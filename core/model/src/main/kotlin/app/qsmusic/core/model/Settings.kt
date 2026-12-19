@@ -140,6 +140,7 @@ data class AppSettings(
     val floatingLyricStroke: Boolean = false,
     val floatingLyricStrokeColor: Int = 0xFF000000.toInt(),
     val autoCheckUpdates: Boolean = true,
+    val personalization: Personalization = Personalization(),
 ) {
     fun enabledFeatures(source: Source): Set<PlatformFeature> =
         platformFeatures[source] ?: source.supportedFeatures().toSet()

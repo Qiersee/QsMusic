@@ -1,5 +1,8 @@
 package app.qsmusic.core.data.settings
 
+import app.qsmusic.core.model.Personalization
+import app.qsmusic.core.model.DisplayOptions
+import kotlinx.serialization.json.Json
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -36,6 +39,18 @@ class SettingsRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val spotify: app.qsmusic.core.data.spotify.SpotifyAuth,
 ) {
+    private val accentKey = stringPreferencesKey("accent_rgb")
+    private val tabsKey = stringPreferencesKey("navigation_tabs")
+    private val displayKey = stringPreferencesKey("display_options")
+    private val displayJson = Json { ignoreUnknownKeys = true }
+    private fun readDisplay(raw: String?) = raw?.let {
+        runCatching { displayJson.decodeFromString(DisplayOptions.serializer(), it).normalized() }.getOrNull()
+    } ?: DisplayOptions()
+
+    private val playerStyleKey = stringPreferencesKey("full_player_style")
+    private val miniControlsKey = stringPreferencesKey("mini_controls")
+    private val startKey = stringPreferencesKey("startup_tab")
+    private val homeLayoutKey = stringPreferencesKey("home_sections")
     private val themeKey = stringPreferencesKey("theme_mode")
     private val lyricsKey = booleanPreferencesKey("show_lyrics_by_default")
     private val translationKey = booleanPreferencesKey("show_translation")
@@ -120,6 +135,7 @@ class SettingsRepository @Inject constructor(
             }
         }
         AppSettings(
+            personalization = Personalization.decode(prefs[accentKey], prefs[homeLayoutKey], prefs[tabsKey], prefs[startKey], prefs[miniControlsKey], prefs[playerStyleKey]).copy(display = readDisplay(prefs[displayKey])),
             themeMode = prefs[themeKey]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.System,
             showLyricsByDefault = prefs[lyricsKey] ?: true,
             showTranslation = prefs[translationKey] ?: true,
@@ -232,6 +248,19 @@ class SettingsRepository @Inject constructor(
     suspend fun setCellularQuality(quality: AudioQuality) {
         _sessionQuality.value = null
         context.dataStore.edit { it[cellularQualityKey] = quality.name }
+    }
+
+    suspend fun customize(change: (Personalization) -> Personalization) {
+        context.dataStore.edit { prefs ->
+            val next = change(Personalization.decode(prefs[accentKey], prefs[homeLayoutKey], prefs[tabsKey], prefs[startKey], prefs[miniControlsKey], prefs[playerStyleKey]).copy(display = readDisplay(prefs[displayKey])))
+            prefs[accentKey] = next.accent
+            prefs[homeLayoutKey] = next.encode()
+            prefs[tabsKey] = next.tabs.joinToString(",") { it.name }
+            prefs[startKey] = next.startup.name
+            prefs[miniControlsKey] = next.mini.encode()
+            prefs[playerStyleKey] = next.player.encode()
+            prefs[displayKey] = displayJson.encodeToString(DisplayOptions.serializer(), next.display.normalized())
+        }
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {

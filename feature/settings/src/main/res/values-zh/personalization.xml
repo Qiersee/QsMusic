@@ -1,0 +1,35 @@
+<resources>
+    <string name="personalize_title">个性化</string>
+    <string name="personalize_accent">主题色</string>
+    <string name="personalize_cover">跟随专辑封面</string>
+    <string name="personalize_layout">首页布局</string>
+    <string name="personalize_hint">拖动右侧手柄调整顺序，至少保留一个模块。</string>
+    <string name="personalize_reset">恢复默认布局</string>
+    <string name="personalize_up">上移</string>
+    <string name="personalize_down">下移</string>
+    <string name="navigation_title">底栏与启动页</string>
+    <string name="navigation_hint">拖动右侧手柄调整底栏顺序。点选一项，下一次启动时直接打开该页面。</string>
+    <string name="mini_controls">迷你播放器</string>
+    <string name="mini_controls_hint">拖动调整按钮顺序。隐藏全部按钮后，仍可左右滑动切歌。</string>
+    <string name="player_style_title">全屏播放器</string>
+    <string name="player_style_background">背景</string>
+    <string name="player_style_flow">流动</string>
+    <string name="player_style_still">静态</string>
+    <string name="player_style_black">纯黑</string>
+    <string name="player_style_shrink">暂停时缩小封面</string>
+    <string name="player_style_size">字号</string>
+    <string name="player_style_volume">音量条</string>
+    <string name="player_style_buttons">底部按键</string>
+    <string name="player_style_square">直角</string>
+    <string name="player_style_rounded">圆角</string>
+    <string name="player_style_soft">大圆角</string>
+    <string name="player_style_circle">圆形</string>
+    <string name="surface_material">材质</string>
+    <string name="surface_hsv">色相|饱和度|亮度</string>
+    <string name="audio_settings">音效与音质</string>
+    <string name="lyric_layout">排版</string>
+    <string name="lyric_display">显示</string>
+    <string name="player_letters">西文歌词逐字滚动</string>
+    <string name="player_style_gap">歌词间距</string>
+    <string name="reactive_info">流动背景会随音乐的响度和节拍轻微缩放、变亮。强度 0 关闭跟拍，保留流动。播放时使用可用的音频信号，暂停时用示例节拍预览。</string>
+</resources>

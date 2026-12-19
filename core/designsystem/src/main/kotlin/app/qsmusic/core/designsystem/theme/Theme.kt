@@ -1,5 +1,7 @@
 package app.qsmusic.core.designsystem.theme
 
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -62,8 +64,25 @@ val DarkQsColors = QsColors(
 
 val LocalQsColors = staticCompositionLocalOf { LightQsColors }
 
+private val LocalAccent = staticCompositionLocalOf<Color?> { null }
+
+private fun QsColors.withAccent(seed: Color?): QsColors {
+    if (seed == null) return this
+    val toward = if (isDark) Color.White else Color.Black
+    var tint: Color = seed
+    repeat(16) {
+        if (if (isDark) tint.luminance() >= .26f else tint.luminance() <= .17f) return copy(accent = tint)
+        tint = lerp(tint, toward, .1f)
+    }
+    return copy(accent = tint)
+}
+
 object Qs {
-    val colors: QsColors @Composable get() = LocalQsColors.current
+    val colors: QsColors @Composable get() {
+        val palette = LocalQsColors.current
+        val accent = LocalAccent.current
+        return androidx.compose.runtime.remember(palette, accent) { palette.withAccent(accent) }
+    }
 }
 
 private val QsTypography = Typography(
@@ -79,13 +98,13 @@ private val QsTypography = Typography(
 )
 
 @Composable
-fun QsMusicTheme(mode: ThemeMode, content: @Composable () -> Unit) {
+fun QsMusicTheme(mode: ThemeMode, accent: Color? = null, content: @Composable () -> Unit) {
     val dark = when (mode) {
         ThemeMode.System -> isSystemInDarkTheme()
         ThemeMode.Light -> false
         ThemeMode.Dark -> true
     }
-    val colors = if (dark) DarkQsColors else LightQsColors
+    val colors = (if (dark) DarkQsColors else LightQsColors).withAccent(accent)
     val scheme = if (dark) {
         darkColorScheme(
             primary = colors.accent,
@@ -110,6 +129,7 @@ fun QsMusicTheme(mode: ThemeMode, content: @Composable () -> Unit) {
         )
     }
     CompositionLocalProvider(
+        LocalAccent provides accent,
         LocalQsColors provides colors,
         io.github.neoruaa.glasmio.core.LocalGlassAppearance provides io.github.neoruaa.glasmio.core.GlassAppearance(
             reduceTransparency = android.os.Build.VERSION.SDK_INT < 31,

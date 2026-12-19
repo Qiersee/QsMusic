@@ -1,0 +1,35 @@
+<resources>
+    <string name="personalize_title">Personalización</string>
+    <string name="personalize_accent">Color de acento</string>
+    <string name="personalize_cover">Usar la portada del álbum</string>
+    <string name="personalize_layout">Inicio</string>
+    <string name="personalize_hint">Arrastra para reordenar. Deja al menos una sección visible.</string>
+    <string name="personalize_reset">Restablecer diseño</string>
+    <string name="personalize_up">Subir</string>
+    <string name="personalize_down">Bajar</string>
+    <string name="navigation_title">Navegación e inicio</string>
+    <string name="navigation_hint">Arrastra para reordenar. Toca la página que se abrirá al iniciar la aplicación.</string>
+    <string name="mini_controls">Minirreproductor</string>
+    <string name="mini_controls_hint">Arrastra para ordenar. Desliza para cambiar de canción incluso sin botones.</string>
+    <string name="player_style_title">Reproductor a pantalla completa</string>
+    <string name="player_style_background">Fondo</string>
+    <string name="player_style_flow">Fluido</string>
+    <string name="player_style_still">Fijo</string>
+    <string name="player_style_black">Negro</string>
+    <string name="player_style_shrink">Reducir al pausar</string>
+    <string name="player_style_size">Tamaño de texto</string>
+    <string name="player_style_volume">Control de volumen</string>
+    <string name="player_style_buttons">Botones inferiores</string>
+    <string name="player_style_square">Cuadrado</string>
+    <string name="player_style_rounded">Redondeado</string>
+    <string name="player_style_soft">Muy redondeado</string>
+    <string name="player_style_circle">Círculo</string>
+    <string name="surface_material">Material</string>
+    <string name="surface_hsv">Tono|Saturación|Brillo</string>
+    <string name="audio_settings">Sonido y calidad</string>
+    <string name="lyric_layout">Diseño</string>
+    <string name="lyric_display">Vista</string>
+    <string name="player_letters">Animar texto latino letra a letra</string>
+    <string name="player_style_gap">Interlineado</string>
+    <string name="reactive_info">El fondo cambia de tamaño y brillo con el volumen y el ritmo. En el nivel 0 solo fluye. La vista previa usa el audio disponible y un ritmo de ejemplo en pausa.</string>
+</resources>

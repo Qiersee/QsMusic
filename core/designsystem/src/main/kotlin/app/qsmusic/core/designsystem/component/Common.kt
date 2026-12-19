@@ -1,5 +1,6 @@
 package app.qsmusic.core.designsystem.component
 
+import app.qsmusic.core.designsystem.theme.QsText as Text
 import app.qsmusic.core.model.UiText
 
 import androidx.compose.foundation.background
@@ -20,7 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -108,7 +108,7 @@ fun LargeTitle(
             .padding(start = 20.dp, end = 16.dp, top = if (thin) 14.dp else 12.dp, bottom = if (thin) 10.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, style = style, color = Qs.colors.label, modifier = Modifier.weight(1f))
+        Text(text, pageTitle = true, style = style, color = Qs.colors.label, modifier = Modifier.weight(1f))
         trailing?.invoke()
     }
 }

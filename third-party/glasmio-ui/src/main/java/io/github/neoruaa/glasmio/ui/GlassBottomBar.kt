@@ -206,8 +206,9 @@ private fun <T> hasNativeShortTabs(items: List<GlasmioTabItem<T>>): Boolean {
     val symbolTypeface = LocalGlasmioSymbolTypeface.current
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
+    val formatLabel = LocalNavigationText.current
     val labelStyle = NavigationLabelStyle.copy(fontWeight = FontWeight.Medium)
-    return remember(items, symbolTypeface, density, textMeasurer, labelStyle) {
+    return remember(items, symbolTypeface, density, textMeasurer, labelStyle, formatLabel) {
         if (items.size !in 4..5 || symbolTypeface == null) return@remember false
         val maximumIntrinsicWidth = with(density) { 42.dp.toPx() }
         val symbolPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
@@ -217,7 +218,7 @@ private fun <T> hasNativeShortTabs(items: List<GlasmioTabItem<T>>): Boolean {
         }
         items.all { item ->
             val titleWidth = textMeasurer.measure(
-                text = AnnotatedString(item.label),
+                text = formatLabel(item.label, FontWeight.Medium),
                 style = labelStyle,
                 softWrap = false,
                 maxLines = 1,
@@ -1339,7 +1340,7 @@ private fun <T> NavigationTabContent(
             ),
     )
     Text(
-        text = item.label,
+        text = LocalNavigationText.current(item.label, if (selectedContentSource) FontWeight.SemiBold else FontWeight.Medium),
         color = colors.content,
         style = NavigationLabelStyle,
         fontWeight = if (selectedContentSource) FontWeight.SemiBold else FontWeight.Medium,
@@ -1511,4 +1512,9 @@ internal fun <T> BoxScope.MorphingSelectedNavigationItem(
  * QsMusic: when non-null, replaces the navigation bar platter's glass (settled and while morphing to compact)
  * with the given modifier, drawn inside the platter's bounds. The selection indicator keeps Glasmio's lens.
  */
+// QsMusic: share the host label styling between measurement and rendering.
+val LocalNavigationText = androidx.compose.runtime.staticCompositionLocalOf<(String, FontWeight) -> AnnotatedString> {
+    { text, _ -> AnnotatedString(text) }
+}
+
 val LocalNavigationSurfaceOverride = androidx.compose.runtime.staticCompositionLocalOf<Modifier?> { null }

@@ -1,5 +1,8 @@
 package app.qsmusic.core.data.netease
 
+import app.qsmusic.core.data.player.mediaUrl
+import app.qsmusic.core.data.player.streamStatus
+
 import app.qsmusic.core.data.log.NetworkTrace
 import app.qsmusic.core.data.log.Engine
 
@@ -296,9 +299,17 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
     /** Resolves a playable stream URL. Returns null when the song is unavailable to this account. */
     suspend fun songUrl(id: String, level: String = "lossless"): String? {
         val res = weapi("song/enhance/player/url/v1", buildJsonObject {
-            put("ids", "[$id]"); put("level", level); put("encodeType", "flac")
+            put("ids", "[$id]")
+            put("level", level)
+            put("encodeType", if (level == "lossless" || level == "hires") "flac" else "mp3")
         })
-        return res.arr("data")?.firstOrNull()?.jsonObject?.str("url")
+        val row = res.arr("data")?.filterIsInstance<JsonObject>()?.firstOrNull {
+            it.str("id") == null || it.str("id") == id
+        } ?: return null
+        row.streamStatus()?.let { code ->
+            throw NeteaseException(code, "NetEase: " + UiText.RequestFailed() + " ($code)")
+        }
+        return row.mediaUrl()
     }
 
     suspend fun lyrics(id: String): NeteaseLyrics {

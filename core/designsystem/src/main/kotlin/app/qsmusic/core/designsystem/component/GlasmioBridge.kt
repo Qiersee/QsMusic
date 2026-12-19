@@ -246,7 +246,7 @@ fun QsGlasmioSheet(
             containerColor = Qs.colors.secondaryBackground,
             contentColor = Qs.colors.label,
         ) {
-            SheetHeader(title = { androidx.compose.material3.Text(title, maxLines = 1) }, onCancel = onDismissRequest)
+            SheetHeader(title = { app.qsmusic.core.designsystem.theme.QsText(title, maxLines = 1) }, onCancel = onDismissRequest)
             content()
         }
         return
@@ -269,7 +269,7 @@ fun QsGlasmioSheet(
                             .fillMaxWidth()
                             .padding(start = 20.dp, end = 16.dp, top = 6.dp, bottom = 10.dp),
                     ) {
-                        androidx.compose.material3.Text(
+                        app.qsmusic.core.designsystem.theme.QsText(
                             text = title,
                             style = androidx.compose.material3.MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,

@@ -20,6 +20,8 @@ import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.SimpleCache
 import app.qsmusic.core.data.di.AppScope
 import app.qsmusic.core.data.player.StreamResolver
+import app.qsmusic.core.data.player.EmptyStream
+import app.qsmusic.core.data.player.playbackOptions
 import app.qsmusic.core.data.settings.SettingsRepository
 import app.qsmusic.core.model.AppSettings
 import app.qsmusic.core.model.AudioQuality
@@ -124,6 +126,7 @@ class OfflineCache @Inject constructor(
     private inner class TaggingDataSource(private val upstream: DataSource.Factory) : DataSource {
         private val listeners = mutableListOf<TransferListener>()
         private var active: DataSource? = null
+        private var selected: Pair<Uri, AudioQuality>? = null
 
         override fun addTransferListener(transferListener: TransferListener) { listeners += transferListener }
 
@@ -139,19 +142,35 @@ class OfflineCache @Inject constructor(
             }
             val want = wanted(s)
             val have = cachedQuality(source, id)
-            val q = if (have != null && (have.ordinal >= want.ordinal || !s.cacheEnabled)) have else want
-            val tagged = dataSpec.buildUpon()
-                .setUri(uri.buildUpon().clearQuery().appendQueryParameter("q", q.name).build())
-                .setKey(key(source, id, q))
-                .build()
-            if (!s.cacheEnabled && q != have) {
-                active = plain
-                return plain.open(tagged)
+            val initial = if (have != null && (have.ordinal >= want.ordinal || !s.cacheEnabled)) have else want
+            val previous = selected?.takeIf { it.first == uri }?.second
+            val first = if (dataSpec.position > 0L && previous != null) previous else initial
+            val options = playbackOptions(source, first, dataSpec.position)
+            for ((index, q) in options.withIndex()) {
+                val tagged = dataSpec.buildUpon()
+                    .setUri(uri.buildUpon().clearQuery().appendQueryParameter("q", q.name).appendQueryParameter("playback", "1").build())
+                    .setKey(key(source, id, q))
+                    .build()
+                val candidate = if (!s.cacheEnabled && q != have) {
+                    plain
+                } else {
+                    val cached = newCacheSource(upstream.createDataSource())
+                    listeners.forEach(cached::addTransferListener)
+                    cached
+                }
+                active = candidate
+                try {
+                    val length = candidate.open(tagged)
+                    selected = uri to q
+                    return length
+                } catch (error: java.io.IOException) {
+                    val unavailable = generateSequence<Throwable>(error) { it.cause }.take(8).any { it is EmptyStream }
+                    if (!unavailable || index == options.lastIndex) throw error
+                    candidate.close()
+                    active = null
+                }
             }
-            val cached = newCacheSource(upstream.createDataSource())
-            listeners.forEach(cached::addTransferListener)
-            active = cached
-            return cached.open(tagged)
+            error("Missing playback quality")
         }
 
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int = active!!.read(buffer, offset, length)

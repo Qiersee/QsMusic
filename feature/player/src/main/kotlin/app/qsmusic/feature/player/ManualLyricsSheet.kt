@@ -1,5 +1,6 @@
 package app.qsmusic.feature.player
 
+import app.qsmusic.core.designsystem.theme.QsText as Text
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.background
@@ -24,7 +25,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -171,6 +171,7 @@ internal fun ManualLyricsSheet(
                             value = query,
                             onValueChange = { query = it },
                             singleLine = true,
+                            visualTransformation = app.qsmusic.core.designsystem.theme.inputFonts(),
                             textStyle = MaterialTheme.typography.bodyMedium.copy(color = Qs.colors.label),
                             cursorBrush = SolidColor(Qs.colors.accent),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -266,6 +267,7 @@ internal fun ManualLyricsSheet(
                     BasicTextField(
                         value = rawLrc,
                         onValueChange = { rawLrc = it },
+                        visualTransformation = app.qsmusic.core.designsystem.theme.inputFonts(),
                         textStyle = MaterialTheme.typography.bodySmall.copy(color = Qs.colors.label),
                         cursorBrush = SolidColor(Qs.colors.accent),
                         modifier = Modifier.fillMaxWidth(),

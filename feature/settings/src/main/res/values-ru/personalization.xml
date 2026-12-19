@@ -1,0 +1,35 @@
+<resources>
+    <string name="personalize_title">Персонализация</string>
+    <string name="personalize_accent">Цвет акцента</string>
+    <string name="personalize_cover">По обложке альбома</string>
+    <string name="personalize_layout">Главная</string>
+    <string name="personalize_hint">Перетащите разделы за маркеры. Оставьте хотя бы один раздел видимым.</string>
+    <string name="personalize_reset">Сбросить порядок и видимость</string>
+    <string name="personalize_up">Выше</string>
+    <string name="personalize_down">Ниже</string>
+    <string name="navigation_title">Навигация и стартовая страница</string>
+    <string name="navigation_hint">Перетаскивайте вкладки для сортировки. Нажмите на страницу, которая откроется при следующем запуске.</string>
+    <string name="mini_controls">Мини-плеер</string>
+    <string name="mini_controls_hint">Перетаскивайте кнопки для сортировки. Даже без кнопок можно менять треки смахиванием.</string>
+    <string name="player_style_title">Плеер на весь экран</string>
+    <string name="player_style_background">Фон</string>
+    <string name="player_style_flow">Плавный</string>
+    <string name="player_style_still">Статичный</string>
+    <string name="player_style_black">Чёрный</string>
+    <string name="player_style_shrink">Уменьшать при паузе</string>
+    <string name="player_style_size">Размер текста</string>
+    <string name="player_style_volume">Громкость</string>
+    <string name="player_style_buttons">Нижние кнопки</string>
+    <string name="player_style_square">Квадрат</string>
+    <string name="player_style_rounded">Скругление</string>
+    <string name="player_style_soft">Сильное скругление</string>
+    <string name="player_style_circle">Круг</string>
+    <string name="surface_material">Материал</string>
+    <string name="surface_hsv">Оттенок|Насыщенность|Яркость</string>
+    <string name="audio_settings">Звук и качество</string>
+    <string name="lyric_layout">Макет</string>
+    <string name="lyric_display">Показ</string>
+    <string name="player_letters">Анимация латиницы по буквам</string>
+    <string name="player_style_gap">Интервал строк</string>
+    <string name="reactive_info">Масштаб и яркость фона меняются в такт музыке и её громкости. На уровне 0 остаётся только плавное движение. Используется доступный аудиосигнал, а на паузе — пример ритма.</string>
+</resources>

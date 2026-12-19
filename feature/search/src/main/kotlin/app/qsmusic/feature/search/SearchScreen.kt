@@ -1,5 +1,6 @@
 package app.qsmusic.feature.search
 
+import app.qsmusic.core.designsystem.theme.QsText as Text
 import app.qsmusic.core.model.UiText
 
 import android.content.Context
@@ -48,7 +49,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -422,6 +422,7 @@ fun SearchScreen(
                             value = state.query,
                             onValueChange = vm::onQueryChange,
                             singleLine = true,
+                            visualTransformation = app.qsmusic.core.designsystem.theme.inputFonts(),
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = Qs.colors.label),
                             cursorBrush = SolidColor(Qs.colors.accent),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),

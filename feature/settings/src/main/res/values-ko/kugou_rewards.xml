@@ -1,0 +1,15 @@
+<resources>
+    <string-array name="kugou_rewards">
+        <item>콘셉트 VIP</item>
+        <item>무제한 듣기 VIP</item>
+        <item>비활성</item>
+        <item>활성</item>
+        <item>무제한 듣기 VIP 받기</item>
+        <item>받는 중…</item>
+        <item>오늘 받음</item>
+        <item>쿠거우 콘셉트 앱에서 받으세요</item>
+        <item>다시 로그인하세요</item>
+        <item>받기 실패 · 다시 시도</item>
+        <item>매일 자동으로 받기</item>
+    </string-array>
+</resources>

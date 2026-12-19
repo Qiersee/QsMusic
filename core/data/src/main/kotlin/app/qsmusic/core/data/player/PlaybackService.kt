@@ -113,7 +113,8 @@ class PlaybackService : MediaSessionService() {
         }
 
         val player = ExoPlayer.Builder(this, renderersFactory)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(SourceSwitchingDataSource.Factory(dataSource, youtubeStreams)))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(SourceSwitchingDataSource.Factory(dataSource, youtubeStreams))
+                .setLoadErrorHandlingPolicy(PlaybackLoadPolicy()))
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)

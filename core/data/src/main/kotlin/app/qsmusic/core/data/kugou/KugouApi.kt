@@ -1,5 +1,17 @@
 package app.qsmusic.core.data.kugou
 
+import app.qsmusic.core.data.player.KugouFiles
+import app.qsmusic.core.data.log.ResultCode
+import app.qsmusic.core.data.player.StreamStatus
+import app.qsmusic.core.data.player.streamStatus
+import app.qsmusic.core.data.log.PlaybackTrace
+import app.qsmusic.core.data.log.Step
+import app.qsmusic.core.data.log.failureKind
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
 import app.qsmusic.core.data.log.NetworkTrace
 import app.qsmusic.core.data.log.Engine
 
@@ -76,25 +88,30 @@ class KugouApi @Inject constructor(@ApplicationContext context: Context) {
     private fun loadProfile(): KugouProfile? {
         val uid = prefs.getString(KEY_UID, null) ?: return null
         val name = prefs.getString(KEY_NAME, null) ?: return null
-        return KugouProfile(uid, name, prefs.getString(KEY_AVATAR, null), prefs.getBoolean(KEY_VIP, false))
+        return KugouProfile(uid, name, prefs.getString(KEY_AVATAR, null), false)
     }
 
-    fun saveSession(userId: String, token: String, nickname: String, avatar: String?, isVip: Boolean = true) {
+    @Synchronized fun saveSession(userId: String, token: String, nickname: String, avatar: String?, isVip: Boolean = false) {
+        membership = null
         prefs.edit()
             .putString(KEY_UID, userId)
             .putString(KEY_TOKEN, token)
             .putString(KEY_NAME, nickname)
             .putString(KEY_AVATAR, avatar)
-            .putBoolean(KEY_VIP, isVip)
+            .remove(KEY_VIP)
             .apply()
+        prefs.edit().remove("loginNeeded.$userId").apply()
+        _rewards.value = storedRewards(userId)
         _profile.value = KugouProfile(userId, nickname, avatar, isVip)
     }
 
-    fun logout() {
+    @Synchronized fun logout() {
+        membership = null
         prefs.edit()
             .remove(KEY_UID).remove(KEY_TOKEN).remove(KEY_NAME).remove(KEY_AVATAR).remove(KEY_VIP)
             .apply()
         _profile.value = null
+        _rewards.value = KugouRewards()
     }
 
     suspend fun createQrKey(): Pair<String, String> = withContext(Dispatchers.IO) {
@@ -141,14 +158,15 @@ class KugouApi @Inject constructor(@ApplicationContext context: Context) {
                 val nick = data.str("nickname") ?: UiText.KugouUser()
                 val pic = data.str("pic")?.replace("{size}", "240")
                 if (uid.isBlank() || token.isBlank()) return@withContext KugouQrStatus.Failed(UiText.MissingCredentials())
-                saveSession(uid, token, nick, pic, true)
-                KugouQrStatus.Success(KugouProfile(uid, nick, pic, true))
+                saveSession(uid, token, nick, pic, false)
+                KugouQrStatus.Success(KugouProfile(uid, nick, pic, false))
             }
             else -> KugouQrStatus.Waiting
         }
     }
 
     suspend fun searchSongs(query: String, limit: Int = 20): List<Track> = withContext(Dispatchers.IO) {
+        val trace = PlaybackTrace(Engine.KugouApi)
         val primary = runCatching {
             val params = mutableMapOf(
                 "appid" to APPID,
@@ -166,7 +184,7 @@ class KugouApi @Inject constructor(@ApplicationContext context: Context) {
             val o = getJson(signedUrl("https://complexsearch.kugou.com/v2/search/song", params)).jsonObject
             val lists = (o["data"] as? JsonObject)?.get("lists")?.arr().orEmpty()
             lists.mapNotNull { it.toComplexTrack() }
-        }.getOrNull()
+        }.onFailure { trace.mark(Step.LOOKUP, failureKind(it)) }.getOrNull()
         if (!primary.isNullOrEmpty()) return@withContext primary
 
         val url = "https://mobilecdn.kugou.com/api/v3/search/song".toHttpUrl().newBuilder()
@@ -175,56 +193,252 @@ class KugouApi @Inject constructor(@ApplicationContext context: Context) {
             .addQueryParameter("page", "1")
             .addQueryParameter("pagesize", limit.toString())
             .build().toString()
-        val o = getJson(url).jsonObject
+        ensureActive()
+        val o = try {
+            getJson(url).jsonObject
+        } catch (e: IOException) {
+            trace.mark(Step.LOOKUP, failureKind(e))
+            throw e
+        }
         val info = (o["data"] as? JsonObject)?.get("info")?.arr().orEmpty()
         info.mapNotNull { it.toMobileTrack() }
     }
 
-    suspend fun songUrl(hash: String, quality: AudioQuality = AudioQuality.Lossless): String? = withContext(Dispatchers.IO) {
+    // Track.id stays stable for favourites, queues and existing cache keys.
+    private val variants = object : LinkedHashMap<String, KugouFiles>(128, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, KugouFiles>) = size > 4096
+    }
+
+    private fun catalogHash(row: JsonObject, preferBase: Boolean = true): String? {
+        val files = KugouFiles.parse(row)
+        val id = (if (preferBase) files.base else null) ?: files.lossless ?: files.high ?: files.base ?: return null
+        synchronized(variants) {
+            listOfNotNull(files.base, files.high, files.lossless, files.hires).forEach {
+                val key = it.lowercase()
+                if (files.high != null || files.lossless != null || variants[key] == null) variants[key] = files
+            }
+        }
+        return id
+    }
+
+    private fun storedRewards(uid: String): KugouRewards {
+        val today = rewardDay(System.currentTimeMillis())
+        val status = when {
+            prefs.getString("received.$uid", null) == today -> RewardStatus.Received
+            prefs.getString("blocked.$uid", null) == today -> RewardStatus.OfficialApp
+            prefs.getBoolean("loginNeeded.$uid", false) -> RewardStatus.Login
+            else -> RewardStatus.Ready
+        }
+        return KugouRewards(prefs.getBoolean("auto.$uid", false), status)
+    }
+
+    private val _rewards = MutableStateFlow(profile.value?.let { storedRewards(it.userId) } ?: KugouRewards())
+    val rewards = _rewards.asStateFlow()
+    private val rewardLock = Mutex()
+
+    @Synchronized fun setAutomatic(uid: String, enabled: Boolean) {
+        if (profile.value?.userId != uid) return
+        prefs.edit().putBoolean("auto.$uid", enabled).apply()
+        _rewards.update { it.copy(automatic = enabled) }
+    }
+
+    private fun currentSession(uid: String, token: String) = prefs.getString(KEY_UID, null) == uid &&
+        prefs.getString(KEY_TOKEN, null) == token && token.isNotBlank()
+
+    suspend fun refreshRewards(uid: String) = withContext(Dispatchers.IO) {
+        rewardLock.withLock {
+            val token = prefs.getString(KEY_TOKEN, null) ?: return@withLock
+            synchronized(this@KugouApi) {
+                if (!currentSession(uid, token)) return@withLock
+                _rewards.update { it.copy(status = storedRewards(uid).status) }
+            }
+            try { conceptMembership(uid, token) } catch (_: IOException) { }
+        }
+        Unit
+    }
+
+    suspend fun claimReward(uid: String, automatic: Boolean) = withContext(Dispatchers.IO) {
+        rewardLock.withLock {
+            val token = prefs.getString(KEY_TOKEN, null) ?: return@withLock
+            val now = System.currentTimeMillis()
+            val today = rewardDay(now)
+            synchronized(this@KugouApi) {
+                if (!currentSession(uid, token) || prefs.getBoolean("loginNeeded.$uid", false)) return@withLock
+                if (!shouldClaim(automatic, prefs.getBoolean("auto.$uid", false), today,
+                    prefs.getString("received.$uid", null), prefs.getString("blocked.$uid", null),
+                    prefs.getLong("retry.$uid", 0), now)) return@withLock
+                _rewards.update { it.copy(status = RewardStatus.Pending) }
+            }
+            val outcome = try {
+                receiveDay(uid, token, today)
+            } catch (e: IOException) {
+                if ((e as? StreamStatus)?.status == 401) RewardStatus.Login else RewardStatus.Failed
+            } catch (_: IllegalArgumentException) {
+                RewardStatus.Failed
+            }
+            synchronized(this@KugouApi) {
+                if (!currentSession(uid, token)) return@withLock
+                val edit = prefs.edit()
+                when (outcome) {
+                    RewardStatus.Received -> edit.putString("received.$uid", today).remove("retry.$uid")
+                    RewardStatus.OfficialApp -> edit.putString("blocked.$uid", today)
+                    RewardStatus.Login -> edit.putBoolean("loginNeeded.$uid", true)
+                    else -> edit.putLong("retry.$uid", now + 900_000L)
+                }
+                edit.apply()
+                _rewards.update { it.copy(status = outcome) }
+            }
+            if (outcome == RewardStatus.Received) {
+                synchronized(membershipLock) {
+                    membership = null
+                    if (currentSession(uid, token)) {
+                        try { conceptMembership(uid, token) } catch (_: IOException) { }
+                    }
+                }
+            }
+        }
+        Unit
+    }
+
+    private fun receiveDay(uid: String, token: String, day: String): RewardStatus {
+        val time = (System.currentTimeMillis() / 1000).toString()
+        val params = mapOf(
+            "userid" to uid, "token" to token, "mid" to mid, "dfid" to dfid, "uuid" to "-",
+            "clienttime" to time, "clientver" to CLIENTVER, "appid" to APPID,
+            "receive_day" to day, "source_id" to "90139",
+        )
+        val endpoint = "https://gateway.kugou.com/youth/v1/recharge/receive_vip_listen_song"
+        val request = Request.Builder().url(signedUrl(endpoint, params))
+            .header("User-Agent", UA).header("mid", mid).header("dfid", dfid).header("clienttime", time)
+            .post(okhttp3.FormBody.Builder().build()).build()
+        rewardHttp.newCall(request).execute().use {
+            if (!it.isSuccessful) throw kugouFailure(it.code)
+            return rewardResult(json.parseToJsonElement(it.body.string()).jsonObject)
+        }
+    }
+
+    private val rewardHttp by lazy { conceptHttp.newBuilder().retryOnConnectionFailure(false).build() }
+
+    private class MembershipCache(val uid: String, val token: String, val until: Long, val value: ConceptMembership?)
+    @Volatile private var membership: MembershipCache? = null
+    private val membershipLock = Any()
+
+    private fun conceptMembership(uid: String, token: String): ConceptMembership? = synchronized(membershipLock) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        membership?.takeIf { it.uid == uid && it.token == token && now < it.until }?.let { return it.value }
+        val trace = PlaybackTrace(Engine.KugouApi)
+        val value = try {
+            val response = conceptRequest(uid, token, null, null, null, null)
+            ConceptMembership.from(response).also {
+                trace.mark(Step.KG_CONCEPT, if (it == null) ResultCode.UNAVAILABLE else ResultCode.OK,
+                    response.streamStatus() ?: 0)
+            }
+        } catch (e: IOException) {
+            trace.mark(Step.KG_CONCEPT, failureKind(e), (e as? StreamStatus)?.status ?: 0)
+            if (e is StreamStatus && e.status == 429) throw e
+            null
+        } catch (_: IllegalArgumentException) {
+            trace.mark(Step.KG_CONCEPT, ResultCode.ERROR)
+            null
+        }
+        synchronized(this) {
+            if (currentSession(uid, token)) {
+                val wall = System.currentTimeMillis()
+                val ttl = listOfNotNull(value?.concept, value?.listening).filter { it.active }
+                    .mapNotNull { it.expiresAt }.minOrNull()?.minus(wall) ?: Long.MAX_VALUE
+                membership = MembershipCache(uid, token, now + minOf(ttl, if (value == null) 30_000L else 300_000L), value)
+                _profile.value = _profile.value?.copy(isVip = value?.active == true)
+                _rewards.update { it.copy(concept = value?.concept, listening = value?.listening) }
+            }
+        }
+        value
+    }
+
+    private fun conceptKey(hash: String, uid: String) =
+        md5(hash + "185672dd44712f60bb1736df5a377e82" + APPID + mid + uid)
+
+    private fun conceptRequest(
+        uid: String, token: String, hash: String?, tier: String?, files: KugouFiles?, vip: ConceptMembership?,
+        privilegeBody: String? = null,
+    ): JsonObject {
+        val time = (System.currentTimeMillis() / 1000).toString()
+        val params = mutableMapOf(
+            "appid" to APPID, "clientver" to CLIENTVER, "clienttime" to time, "uuid" to "-",
+            "mid" to mid, "dfid" to dfid, "userid" to uid, "token" to token,
+        )
+        val endpoint = if (privilegeBody != null) {
+            "https://tracker.kugou.com/v6/priv_url"
+        } else if (hash == null) {
+            params["busi_type"] = "concept"
+            "https://kugouvip.kugou.com/v1/get_union_vip"
+        } else {
+            params.putAll(mapOf(
+                "hash" to hash, "quality" to requireNotNull(tier), "behavior" to "play",
+                "album_audio_id" to (files?.albumAudio ?: "0"), "album_id" to (files?.album ?: "0"),
+                "pid" to "411", "cmd" to "26", "pidversion" to "3001", "version" to CLIENTVER,
+                "cdnBackup" to "1", "key" to conceptKey(hash, uid),
+            ))
+            "https://gateway.kugou.com/v5/url"
+        }
+        val request = Request.Builder().url(signedUrl(endpoint, params, privilegeBody.orEmpty()))
+            .header("User-Agent", UA).header("mid", mid).header("dfid", dfid).header("clienttime", time)
+        if (hash != null) {
+            if (privilegeBody == null) request.header("x-router", "trackercdn.kugou.com")
+            else request.post(privilegeBody.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            vip?.ticket?.let { request.header("Cookie", "vip_type=" + vip.type + "; vip_token=" + it) }
+        }
+        conceptHttp.newCall(request.build()).execute().use { response ->
+            if (!response.isSuccessful) throw kugouFailure(response.code)
+            return json.parseToJsonElement(response.body.string()).jsonObject
+        }
+    }
+
+    private val conceptHttp by lazy { http.newBuilder().followRedirects(false).build() }
+
+    suspend fun songUrl(id: String, quality: AudioQuality = AudioQuality.Lossless, playback: Boolean = false): String? = withContext(Dispatchers.IO) {
+        val files = synchronized(variants) { variants[id.lowercase()] }
+        val hash = files?.fileFor(quality) ?: id
         val uid = prefs.getString(KEY_UID, "0") ?: "0"
         val token = prefs.getString(KEY_TOKEN, "") ?: ""
-        val qParam = when (quality) {
-            AudioQuality.HiRes -> "high"
-            AudioQuality.Lossless -> "flac"
-            AudioQuality.Exhigh -> "320"
-            AudioQuality.Higher, AudioQuality.Standard -> "128"
-        }
         if (token.isNotBlank()) {
-            val trackerUrl = runCatching {
-                val key = md5("${hash.lowercase()}57ae12eb6890223e355ccfcb74edf70d$APPID$mid$uid")
-                val params = mutableMapOf(
-                    "appid" to APPID,
-                    "clientver" to CLIENTVER,
-                    "clienttime" to (System.currentTimeMillis() / 1000).toString(),
-                    "mid" to mid,
-                    "uuid" to mid,
-                    "dfid" to dfid,
-                    "userid" to uid,
-                    "token" to token,
-                    "hash" to hash.lowercase(),
-                    "key" to key,
-                    "quality" to qParam,
-                    "pid" to "2",
-                    "behavior" to "play",
-                    "vipType" to "6",
-                    "version" to CLIENTVER,
-                )
-                val o = getJson(signedUrl("https://tracker.kugou.com/v5/url", params)).jsonObject
-                o["url"]?.arr()?.firstOrNull()?.jsonPrimitiveOrNull()?.contentOrNull
-                    ?: o.str("url")
-            }.getOrNull()
-            if (!trackerUrl.isNullOrBlank()) return@withContext trackerUrl
+            if (playback && files != null && !files.hasTier(quality) &&
+                (files.high != null || files.lossless != null)) return@withContext null
+            val trackerUrl = try {
+                val vip = conceptMembership(uid, token)
+                ensureActive()
+                val tier = quality.conceptTier()
+                val o = conceptRequest(uid, token, hash.lowercase(), tier, files, vip)
+                o.playableUrl(Step.KG_PLAY, tier) ?: run {
+                    ensureActive()
+                    val file = hash.lowercase()
+                    val body = vip?.privilegeBody(uid, token, file, files?.albumAudio, tier, conceptKey(file, uid))
+                    if (body == null) null else
+                        conceptRequest(uid, token, file, tier, files, vip, body).playableUrl(Step.KG_PRIV, tier)
+                }
+            } catch (e: IOException) {
+                if (e is StreamStatus || playback) throw e
+                null
+            } catch (e: IllegalArgumentException) {
+                if (playback) throw IOException("KuGou: " + UiText.InvalidResponse(), e)
+                null
+            }
+            if (trackerUrl != null) return@withContext trackerUrl
+            if (playback && quality != AudioQuality.Standard && quality != AudioQuality.Higher) return@withContext null
+        } else if (playback && quality != AudioQuality.Standard && quality != AudioQuality.Higher) {
+            return@withContext null
         }
-
-        runCatching {
+        ensureActive()
+        val mobileHash = files?.base ?: hash
+        try {
             val url = "https://m.kugou.com/app/i/getSongInfo.php".toHttpUrl().newBuilder()
                 .addQueryParameter("cmd", "playInfo")
-                .addQueryParameter("hash", hash)
+                .addQueryParameter("hash", mobileHash)
                 .build().toString()
             val o = getJson(url).jsonObject
-            o.str("url")?.takeIf { it.isNotBlank() }
-                ?: o.str("backup_url")?.takeIf { it.isNotBlank() }
-        }.getOrNull()
+            o.playableUrl(Step.KG_MOBILE, "128")
+        } catch (e: IllegalArgumentException) {
+            throw IOException("KuGou: " + UiText.InvalidResponse(), e)
+        }
     }
 
     suspend fun recommendPlaylists(page: Int = 0): List<app.qsmusic.core.model.Playlist> = withContext(Dispatchers.IO) {
@@ -324,7 +538,7 @@ class KugouApi @Inject constructor(@ApplicationContext context: Context) {
             val rows = (o["songs"] as? JsonObject)?.get("list")?.arr().orEmpty().filterIsInstance<JsonObject>()
             if (rows.isEmpty()) break
             for (d in rows) {
-                val hash = d.str("hash")?.takeIf { it.isNotBlank() } ?: continue
+                val hash = catalogHash(d) ?: continue
                 val raw = d.str("filename") ?: continue
                 val parts = raw.split(" - ", limit = 2)
                 val singer = if (parts.size == 2) parts[0].trim() else ""
@@ -348,7 +562,7 @@ class KugouApi @Inject constructor(@ApplicationContext context: Context) {
             val o = getJson("https://m.kugou.com/?json=true").jsonObject
             val rows = o["data"]?.arr().orEmpty().filterIsInstance<JsonObject>()
             rows.take(limit).mapNotNull { d ->
-                val hash = d.str("hash")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val hash = catalogHash(d) ?: return@mapNotNull null
                 val raw = d.str("filename") ?: return@mapNotNull null
                 val parts = raw.split(" - ", limit = 2)
                 val singer = if (parts.size == 2) parts[0].trim() else ""
@@ -382,7 +596,7 @@ class KugouApi @Inject constructor(@ApplicationContext context: Context) {
                 ?: if ((data.str("count")?.toIntOrNull() ?: 0) == 0) break else throw IOException("KuGou: " + UiText.InvalidResponse())
             if (rows.isEmpty()) break
             for (row in rows.filterIsInstance<JsonObject>()) {
-                val hash = row.str("hash")?.takeIf { it.isNotBlank() } ?: continue
+                val hash = catalogHash(row) ?: continue
                 val fullName = row.str("name") ?: row.str("filename").orEmpty()
                 val title = row.str("songname")?.takeIf { it.isNotBlank() }
                     ?: if (" - " in fullName) fullName.substringAfter(" - ").trim() else fullName.trim()
@@ -418,7 +632,7 @@ class KugouApi @Inject constructor(@ApplicationContext context: Context) {
             val info = (o["list"] as? JsonObject)?.get("list")?.let { it as? JsonObject }?.get("info")?.arr().orEmpty()
             info.mapNotNull { el ->
                 val d = el as? JsonObject ?: return@mapNotNull null
-                val hash = d.str("hash")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val hash = catalogHash(d) ?: return@mapNotNull null
                 val raw = d.str("filename") ?: return@mapNotNull null
                 val parts = raw.split(" - ", limit = 2)
                 val singer = if (parts.size == 2) parts[0].trim() else ""
@@ -476,6 +690,17 @@ class KugouApi @Inject constructor(@ApplicationContext context: Context) {
         return builder.build().toString()
     }
 
+    private fun kugouFailure(code: Int) = StreamStatus(code, "KuGou: " + UiText.RequestFailed() + " ($code)")
+
+    private fun JsonObject.playableUrl(step: Step, tier: String): String? {
+        val reply = conceptReply(tier)
+        if (reply.url == null) {
+            PlaybackTrace(Engine.KugouApi).mark(step, reply.result, reply.code)
+            if (reply.code in listOf(401, 403, 429) || reply.code in 500..599) throw kugouFailure(reply.code)
+        }
+        return reply.url
+    }
+
     private fun getJson(url: String): JsonElement {
         val req = Request.Builder()
             .url(url)
@@ -485,17 +710,14 @@ class KugouApi @Inject constructor(@ApplicationContext context: Context) {
             .get()
             .build()
         http.newCall(req).execute().use { res ->
-            if (!res.isSuccessful) throw IOException("KuGou: " + UiText.RequestFailed() + " (" + res.code + ")")
+            if (!res.isSuccessful) throw kugouFailure(res.code)
             return json.parseToJsonElement(res.body.string())
         }
     }
 
     private fun JsonElement.toComplexTrack(): Track? {
         val o = this as? JsonObject ?: return null
-        val hash = o.str("SQFileHash")?.takeIf { it.isNotBlank() }
-            ?: o.str("HQFileHash")?.takeIf { it.isNotBlank() }
-            ?: o.str("FileHash")?.takeIf { it.isNotBlank() }
-            ?: return null
+        val hash = catalogHash(o, preferBase = false) ?: return null
         val title = o.str("SongName") ?: o.str("FileName") ?: return null
         val singer = o.str("SingerName").orEmpty()
         val album = o.str("AlbumName").orEmpty()
@@ -515,10 +737,7 @@ class KugouApi @Inject constructor(@ApplicationContext context: Context) {
 
     private fun JsonElement.toMobileTrack(): Track? {
         val o = this as? JsonObject ?: return null
-        val hash = o.str("sqhash")?.takeIf { it.isNotBlank() }
-            ?: o.str("320hash")?.takeIf { it.isNotBlank() }
-            ?: o.str("hash")?.takeIf { it.isNotBlank() }
-            ?: return null
+        val hash = catalogHash(o, preferBase = false) ?: return null
         val title = o.str("songname") ?: o.str("filename") ?: return null
         val singer = o.str("singername").orEmpty()
         val album = o.str("album_name").orEmpty()

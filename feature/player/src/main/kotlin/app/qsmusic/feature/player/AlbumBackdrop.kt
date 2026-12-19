@@ -80,10 +80,12 @@ private fun softArtwork(input: android.graphics.Bitmap): android.graphics.Bitmap
 private data class ArtLayer(val key: String, val image: ImageBitmap, val color: Color, val weight: Float)
 
 /** One scene shared by every backdrop, so track changes cross-fade instead of cutting. */
-private object AlbumScene {
+private val AlbumScene = ArtworkScene()
+
+private class ArtworkScene {
     var layers by mutableStateOf<List<ArtLayer>>(emptyList())
     var changedAt by mutableLongStateOf(0L)
-    private const val BLEND_MS = 1600f
+    private val BLEND_MS = 1600f
 
     fun blend(time: Long): Float =
         ((time - changedAt) / BLEND_MS).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
@@ -158,27 +160,53 @@ private fun rememberCoverBitmap(url: String?): Pair<String, ImageBitmap>? {
  * drawn as a few slowly drifting and rotating layers.
  */
 @Composable
-fun AlbumBackdrop(coverUrl: String?, modifier: Modifier = Modifier, isPlaying: Boolean = true) {
-    val motion = rememberMotionEnabled()
+fun AlbumBackdrop(coverUrl: String?, modifier: Modifier = Modifier, isPlaying: Boolean = true, animated: Boolean = true) {
     val loaded = rememberCoverBitmap(coverUrl)
     LaunchedEffect(loaded) { loaded?.let { (u, bmp) -> AlbumScene.publish(u, bmp) } }
+    RenderAlbumScene(AlbumScene, modifier, isPlaying, animated, app.qsmusic.core.designsystem.theme.LocalDisplay.current)
+}
 
+@Composable
+fun AlbumMotionPreview(coverUrl: String?, playing: Boolean, options: app.qsmusic.core.model.DisplayOptions, animated: Boolean) {
+    val loaded = rememberCoverBitmap(coverUrl)
+    val scene = remember(coverUrl) { ArtworkScene() }
+    LaunchedEffect(loaded, scene) {
+        if (loaded != null) scene.publish(loaded.first, loaded.second)
+        else {
+            val sample = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
+            val paint = android.graphics.Paint()
+            paint.shader = android.graphics.LinearGradient(0f, 0f, 58f, 52f,
+                intArrayOf(0xff172747.toInt(), 0xff505ca7.toInt(), 0xffdf7769.toInt(), 0xffffc493.toInt()),
+                null, android.graphics.Shader.TileMode.CLAMP)
+            android.graphics.Canvas(sample).drawPaint(paint)
+            scene.publish("sample", softArtwork(sample).asImageBitmap())
+        }
+    }
+    val paused = app.qsmusic.core.designsystem.component.LocalAmbientMotionPaused.current
+    RenderAlbumScene(scene, Modifier.fillMaxSize(), playing, animated && !paused.value, options, preview = true)
+}
+
+@Composable
+private fun RenderAlbumScene(scene: ArtworkScene, modifier: Modifier, isPlaying: Boolean, animated: Boolean,
+    options: app.qsmusic.core.model.DisplayOptions, preview: Boolean = false) {
+    val motion = animated && rememberMotionEnabled()
     var frame by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var reactLevel by remember { mutableFloatStateOf(0f) }
     var reactPulse by remember { mutableFloatStateOf(0f) }
-    val active = LocalMusicMotionActive.current
-    val sceneChangedAt = AlbumScene.changedAt
-    LaunchedEffect(motion, active, isPlaying, sceneChangedAt) {
+    val active = preview || LocalMusicMotionActive.current
+    val sceneChangedAt = scene.changedAt
+    LaunchedEffect(motion, active, isPlaying, sceneChangedAt, options) {
         if (!motion || !active) return@LaunchedEffect
         while (isActive) {
             val now = SystemClock.elapsedRealtime()
             frame = now
-            val targetL = if (isPlaying) AudioLevelMeter.level else 0f
-            val targetP = if (isPlaying) AudioLevelMeter.pulse else 0f
-            reactLevel += (targetL - reactLevel) * 0.28f
-            reactPulse += (targetP - reactPulse) * 0.36f
-            if (isPlaying) AudioLevelMeter.decay()
-            if (!isPlaying && AlbumScene.blend(now) >= 0.999f && reactLevel < 0.002f && reactPulse < 0.002f) {
+            val demo = if (preview && !isPlaying) kotlin.math.exp(-(now % 540L) / 105.0).toFloat() else 0f
+            val targetL = (if (isPlaying) AudioLevelMeter.level else demo * .7f) * options.gain
+            val targetP = (if (isPlaying) AudioLevelMeter.pulse else demo) * options.gain
+            reactLevel += (targetL - reactLevel) * (0.28f * options.response / 100f)
+            reactPulse += (targetP - reactPulse) * (0.36f * options.response / 100f)
+            if (isPlaying && !preview) AudioLevelMeter.decay()
+            if (!preview && !isPlaying && scene.blend(now) >= 0.999f && reactLevel < 0.002f && reactPulse < 0.002f) {
                 reactLevel = 0f
                 reactPulse = 0f
                 break
@@ -200,36 +228,39 @@ fun AlbumBackdrop(coverUrl: String?, modifier: Modifier = Modifier, isPlaying: B
                 .graphicsLayer {
                     transformOrigin = TransformOrigin(0f, 0f); scaleX = 4f; scaleY = 4f
                     if (android.os.Build.VERSION.SDK_INT >= 31) {
-                        renderEffect = BlurEffect(18.dp.toPx(), 18.dp.toPx(), TileMode.Mirror)
+                        val radius = if (preview) size.minDimension * .24f else 18.dp.toPx()
+                        renderEffect = BlurEffect(radius.coerceAtLeast(1f), radius.coerceAtLeast(1f), TileMode.Mirror)
                     }
                 },
         ) {
             val now = frame
-            val p = if (motion) AlbumScene.blend(now) else 1f
-            val layers = AlbumScene.layers
+            val p = if (motion) scene.blend(now) else 1f
+            val layers = scene.layers
             if (layers.isEmpty()) {
                 drawRect(Color(0xFF30303B))
                 return@Canvas
             }
-            val seconds = if (motion) now / 1000.0 else 0.0
+            val seconds = if (motion) now / 1000.0 * options.speed / 100.0 * (if (options.reverse) -1 else 1) else 0.0
+            val level = if (motion && options.intensity > 0) reactLevel else 0f
+            val pulse = if (motion && options.intensity > 0) reactPulse else 0f
             if (layers.size == 1 || p >= 0.999f) {
                 val layer = layers.last()
-                drawRect(lerp(layer.color, Color.Black, (.55f - reactPulse * .06f).coerceIn(.42f, .55f)))
-                drawAlbum(layer.image, seconds, filter, reactLevel, reactPulse)
+                drawRect(lerp(layer.color, Color.Black, (.55f - pulse * .06f * options.light / 100f).coerceIn(.42f, .55f)))
+                drawAlbum(layer.image, seconds, filter, level, pulse, options)
             } else {
                 layers.forEachIndexed { i, layer ->
                     val weight = if (i == layers.lastIndex) p else layer.weight * (1f - p)
                     if (weight > .001f) {
                         blendPaint.alpha = weight
                         drawContext.canvas.saveLayer(Rect(Offset.Zero, size), blendPaint)
-                        drawRect(lerp(layer.color, Color.Black, (.55f - reactPulse * .06f).coerceIn(.42f, .55f)))
-                        drawAlbum(layer.image, seconds, filter, reactLevel, reactPulse)
+                        drawRect(lerp(layer.color, Color.Black, (.55f - pulse * .06f * options.light / 100f).coerceIn(.42f, .55f)))
+                        drawAlbum(layer.image, seconds, filter, level, pulse, options)
                         drawContext.canvas.restore()
                     }
                 }
             }
         }
-        val liftStep = ((reactPulse * 0.065f + reactLevel * 0.025f).coerceIn(0f, 0.08f) * 200f).roundToInt()
+        val liftStep = if (!motion || options.intensity == 0) 0 else ((options.light / 100f) * (reactPulse * 0.065f + reactLevel * 0.025f).coerceIn(0f, 0.08f) * 200f).roundToInt()
         val scrimBrush = remember(liftStep) {
             val lift = liftStep / 200f
             Brush.verticalGradient(
@@ -246,13 +277,13 @@ fun AlbumBackdrop(coverUrl: String?, modifier: Modifier = Modifier, isPlaying: B
     }
 }
 
-private fun DrawScope.drawAlbum(image: ImageBitmap, time: Double, filter: ColorFilter, level: Float, pulse: Float) {
+private fun DrawScope.drawAlbum(image: ImageBitmap, time: Double, filter: ColorFilter, level: Float, pulse: Float, options: app.qsmusic.core.model.DisplayOptions) {
     for (i in 0..3) {
         val speed = 0.24 - i * 0.042
         val a = time * speed * (if (i % 2 == 1) -1.0 else 1.0) + i * 1.65
-        val cx = size.width * (.5 + .34 * cos(a)).toFloat()
-        val cy = size.height * (.48 + .30 * sin(a * 0.85 + i * 0.6)).toFloat()
-        val breathe = 1f + 0.12f * sin(time * 0.38 + i * 1.4).toFloat() + level * 0.035f + pulse * 0.045f
+        val cx = size.width * (.5 + .34 * options.drift / 100.0 * cos(a)).toFloat()
+        val cy = size.height * (.48 + .30 * options.drift / 100.0 * sin(a * 0.85 + i * 0.6)).toFloat()
+        val breathe = 1f + 0.12f * options.breathing / 100f * sin(time * 0.38 + i * 1.4).toFloat() + (level * 0.035f + pulse * 0.045f) * options.zoom / 100f
         val edge = size.maxDimension * (1.28f - i * 0.14f) * breathe
         rotate(((a * 180.0 / PI * 0.9) % 360.0).toFloat(), Offset(cx, cy)) {
             drawImage(
@@ -260,7 +291,7 @@ private fun DrawScope.drawAlbum(image: ImageBitmap, time: Double, filter: ColorF
                 dstOffset = IntOffset((cx - edge / 2).roundToInt(), (cy - edge / 2).roundToInt()),
                 dstSize = IntSize(edge.roundToInt(), edge.roundToInt()),
                 colorFilter = filter,
-                alpha = (if (i == 0) 0.95f else 0.72f + pulse * 0.08f).coerceAtMost(1f),
+                alpha = (if (i == 0) 0.95f else 0.72f + pulse * 0.08f * options.light / 100f).coerceAtMost(1f),
             )
         }
     }

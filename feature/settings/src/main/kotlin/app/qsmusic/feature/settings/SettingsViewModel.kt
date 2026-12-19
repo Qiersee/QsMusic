@@ -81,6 +81,13 @@ class SettingsViewModel @Inject constructor(
     }
 
     val kugouProfile: StateFlow<KugouProfile?> = kugou.profile
+    val kugouRewards = kugou.rewards
+    fun refreshKugouRewards(uid: String) = viewModelScope.launch { kugou.refreshRewards(uid) }
+    fun claimKugou(uid: String) = viewModelScope.launch { kugou.claimReward(uid, automatic = false) }
+    fun setKugouAuto(uid: String, enabled: Boolean) {
+        kugou.setAutomatic(uid, enabled)
+        if (enabled) viewModelScope.launch { kugou.claimReward(uid, automatic = true) }
+    }
     fun logoutKugou() = kugou.logout()
 
     val qqProfile: StateFlow<QqProfile?> = qq.profile
@@ -123,6 +130,10 @@ class SettingsViewModel @Inject constructor(
                 _weeklyStats.value = runCatching { statsRepo.currentWeek() }.getOrDefault(WeeklyListenSummary())
             }
         }
+    }
+
+    fun customize(change: (app.qsmusic.core.model.Personalization) -> app.qsmusic.core.model.Personalization) {
+        viewModelScope.launch { settingsRepository.customize(change) }
     }
 
     fun setThemeMode(mode: ThemeMode) = viewModelScope.launch { settingsRepository.setThemeMode(mode) }

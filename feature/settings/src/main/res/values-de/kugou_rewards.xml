@@ -1,0 +1,15 @@
+<resources>
+    <string-array name="kugou_rewards">
+        <item>Concept VIP</item>
+        <item>Musik-VIP</item>
+        <item>Inaktiv</item>
+        <item>Aktiv</item>
+        <item>Tages-VIP abholen</item>
+        <item>Wird abgeholt…</item>
+        <item>Heute abgeholt</item>
+        <item>In KuGou Concept abholen</item>
+        <item>Bitte erneut anmelden</item>
+        <item>Fehler · Erneut versuchen</item>
+        <item>Täglich automatisch abholen</item>
+    </string-array>
+</resources>

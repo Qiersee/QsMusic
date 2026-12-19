@@ -38,16 +38,20 @@ class StreamResolver(
         }
         val quality = uri.getQueryParameter("q")?.let { runCatching { app.qsmusic.core.model.AudioQuality.valueOf(it) }.getOrNull() }
             ?: runBlocking { settings.currentQuality() }
-        val trace = PlaybackTrace(Engine.Resolver)
+        val trace = PlaybackTrace(when (uri.host) {
+            "netease" -> Engine.NeteaseApi
+            "kugou" -> Engine.KugouApi
+            else -> Engine.Resolver
+        })
         trace.mark(Step.RESOLVE, ResultCode.BEGIN)
         val url = try {
             when (uri.host) {
                 Source.Netease.name.lowercase() -> runBlocking {
                     netease.songUrl(id, quality.neteaseLevel)
-                } ?: throw IOException("NetEase: " + UiText.NoStreamAvailableCheckYourSignIn())
+                } ?: throw EmptyStream("NetEase: " + UiText.NoStreamAvailableCheckYourSignIn())
                 Source.Kugou.name.lowercase() -> runBlocking {
-                    kugou.songUrl(id, quality)
-                } ?: throw IOException("KuGou: " + UiText.NoStreamAvailableCheckYourSignIn())
+                    kugou.songUrl(id, quality, playback = uri.getQueryParameter("playback") == "1")
+                } ?: throw EmptyStream("KuGou: " + UiText.NoStreamAvailableCheckYourSignIn())
                 Source.QQ.name.lowercase() -> runBlocking {
                     qq.songUrl(id, quality)
                 } ?: throw IOException("QQ Music: " + UiText.NoStreamAvailableCheckYourSignIn())
@@ -60,7 +64,16 @@ class StreamResolver(
                 else -> throw IOException(UiText.PlaybackUnavailableFromThisSource())
             }
         } catch (e: Throwable) {
-            trace.mark(Step.RESOLVE, failureKind(e))
+            val status = when (e) {
+                is StreamStatus -> e.status
+                is app.qsmusic.core.data.netease.NeteaseException -> e.code
+                else -> null
+            }
+            when {
+                e is EmptyStream -> trace.mark(Step.RESOLVE, ResultCode.UNAVAILABLE, quality.ordinal)
+                status != null && status in 400..599 -> trace.mark(Step.RESOLVE, httpResult(status), status)
+                else -> trace.mark(Step.RESOLVE, failureKind(e))
+            }
             throw e
         }
         trace.mark(Step.RESOLVE)
