@@ -1,0 +1,35 @@
+<resources>
+    <string name="player_audio_info">오디오 정보</string>
+    <string name="player_quality">음질 선택</string>
+    <string name="player_source">음원</string>
+    <string name="player_codec">코덱</string>
+    <string name="player_sample_rate">샘플 레이트</string>
+    <string name="player_bitrate">비트레이트</string>
+    <string name="player_peak">최대 비트레이트</string>
+    <string name="player_channels">채널 수</string>
+    <string name="player_depth">비트 깊이</string>
+    <string name="player_duration">재생 시간</string>
+    <string name="player_lyric_source">가사 출처</string>
+    <string name="player_match_lyrics">가사 직접 찾기</string>
+    <string name="player_highest">최고</string>
+    <string name="player_medium">중간</string>
+    <string name="player_low">낮음</string>
+    <string name="player_no_choices">다른 음질이 없습니다</string>
+    <string name="player_failed">음질을 불러오지 못했습니다</string>
+    <string name="player_retry">다시 시도</string>
+    <string-array name="player_lyrics_menu">
+        <item>가사 검색</item>
+        <item>LRC 붙여넣기</item>
+        <item>사용자 가사</item>
+        <item>자동으로 찾기</item>
+        <item>곡명 또는 가수</item>
+        <item>일치하는 가사 없음</item>
+        <item>여기에 LRC 가사를 붙여넣으세요…</item>
+        <item>붙여넣기</item>
+        <item>가사 저장</item>
+        <item>남은 부분 건너뛰기</item>
+        <item>고정 안 함</item>
+        <item>플로팅 가사</item>
+        <item>다른 앱 위에 표시 권한을 허용하세요</item>
+    </string-array>
+</resources>

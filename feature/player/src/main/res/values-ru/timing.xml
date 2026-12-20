@@ -1,0 +1,14 @@
+<resources>
+    <string-array name="device_timing">
+        <item>Синхронизация вывода</item>
+        <item>Этот трек</item>
+        <item>Позже</item>
+        <item>Раньше</item>
+        <item>Нет активного устройства</item>
+        <item>Встроенный динамик</item>
+        <item>Bluetooth</item>
+        <item>Проводные наушники</item>
+        <item>USB-аудио</item>
+        <item>Аудиовыход</item>
+    </string-array>
+</resources>

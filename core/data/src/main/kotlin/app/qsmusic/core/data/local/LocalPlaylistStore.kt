@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import app.qsmusic.core.data.replaceTextAtomically
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -126,7 +127,13 @@ class LocalPlaylistStore @Inject constructor(
     }.getOrDefault(emptyList())
 
     private fun saveLocked() {
-        runCatching { file.writeText(json.encodeToString(items)) }
+        try {
+            file.replaceTextAtomically(json.encodeToString(items))
+        } catch (failure: Exception) {
+            items.clear()
+            items.addAll(load())
+            throw failure
+        }
         _version.value++
     }
 

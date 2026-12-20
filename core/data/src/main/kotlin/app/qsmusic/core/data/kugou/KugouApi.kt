@@ -395,6 +395,18 @@ class KugouApi @Inject constructor(@ApplicationContext context: Context) {
 
     private val conceptHttp by lazy { http.newBuilder().followRedirects(false).build() }
 
+    internal suspend fun audioOptions(id: String): List<app.qsmusic.core.data.player.AudioOption> {
+        val files = synchronized(variants) { variants[id.lowercase()] } ?: return emptyList()
+        return listOf(
+            AudioQuality.Standard to files.base, AudioQuality.Exhigh to files.high,
+            AudioQuality.Lossless to files.lossless, AudioQuality.HiRes to files.hires,
+        ).filter { !it.second.isNullOrBlank() }.distinctBy { it.second?.lowercase() }.mapNotNull { (q, _) ->
+            val available = try { songUrl(id, q, playback = true) != null }
+                catch (e: IOException) { false }
+            if (available) app.qsmusic.core.data.player.AudioOption(q) else null
+        }
+    }
+
     suspend fun songUrl(id: String, quality: AudioQuality = AudioQuality.Lossless, playback: Boolean = false): String? = withContext(Dispatchers.IO) {
         val files = synchronized(variants) { variants[id.lowercase()] }
         val hash = files?.fileFor(quality) ?: id

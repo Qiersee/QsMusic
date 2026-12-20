@@ -290,10 +290,44 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
         return ids.chunked(500).flatMap { songDetails(it) }
     }
 
-    suspend fun songDetails(ids: List<Long>): List<Track> {
+    suspend fun songDetails(ids: List<Long>): List<Track> =
+        detailRows(ids).arr("songs")?.mapNotNull { it.toTrack() }.orEmpty()
+
+    private suspend fun detailRows(ids: List<Long>): JsonObject {
         val c = JsonArray(ids.map { JsonObject(mapOf("id" to JsonPrimitive(it))) })
-        val res = weapi("v3/song/detail", buildJsonObject { put("c", c.toString()) })
-        return res.arr("songs")?.mapNotNull { it.toTrack() }.orEmpty()
+        return weapi("v3/song/detail", buildJsonObject { put("c", c.toString()) })
+    }
+
+    internal suspend fun audioOptions(id: String): List<app.qsmusic.core.data.player.AudioOption> {
+        val value = id.toLongOrNull() ?: return emptyList()
+        val data = detailRows(listOf(value))
+        val row = data.arr("songs")?.filterIsInstance<JsonObject>()?.firstOrNull { it.long("id") == value }
+            ?: return emptyList()
+        val limit = data.arr("privileges")?.filterIsInstance<JsonObject>()?.firstOrNull { it.long("id") == value }
+        return app.qsmusic.core.data.player.neteaseOptions(row, limit)
+    }
+
+    internal suspend fun replacements(track: Track): List<Track> {
+        val id = track.id.toLongOrNull() ?: return emptyList()
+        val song = detailRows(listOf(id)).arr("songs")?.filterIsInstance<JsonObject>()
+            ?.firstOrNull { it.long("id") == id } ?: return emptyList()
+        val ids = replacementIds(id, song)
+        if (ids.isEmpty()) return emptyList()
+        val result = detailRows(ids)
+        val unavailable = result.arr("privileges")?.filterIsInstance<JsonObject>()
+            ?.filter { (it.int("st") ?: 0) < 0 }?.mapNotNull { it.long("id") }.orEmpty()
+        return result.arr("songs")?.filterIsInstance<JsonObject>()?.filter {
+            it.long("id") in ids && it.long("id") !in unavailable
+        }?.mapNotNull { it.toTrack() }.orEmpty()
+    }
+
+    internal suspend fun recordingCandidates(query: String): List<Track> {
+        val res = eapi("/api/cloudsearch/pc", buildJsonObject {
+            put("s", query); put("type", 1); put("limit", 40); put("offset", 0); put("total", true)
+        })
+        return res.obj("result")?.arr("songs")?.filterIsInstance<JsonObject>()?.filter {
+            (it.obj("privilege")?.int("st") ?: 0) >= 0 && it.obj("noCopyrightRcmd") == null
+        }?.mapNotNull { it.toTrack() }.orEmpty()
     }
 
     /** Resolves a playable stream URL. Returns null when the song is unavailable to this account. */
@@ -699,3 +733,9 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
 
 private fun randomHex(length: Int): String =
     buildString(length) { repeat(length) { append("0123456789abcdef"[(0..15).random()]) } }
+
+internal fun replacementIds(id: Long, song: JsonObject): List<Long> {
+    val hint = song["noCopyrightRcmd"] as? JsonObject ?: return emptyList()
+    val suggested = (hint["songId"] as? JsonPrimitive)?.longOrNull
+    return listOfNotNull(suggested?.takeIf { it > 0 && it != id })
+}

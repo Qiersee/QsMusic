@@ -1,5 +1,6 @@
 package app.qsmusic.core.data.player
 
+import kotlinx.coroutines.flow.onEach
 import app.qsmusic.core.data.log.NetworkTrace
 import app.qsmusic.core.data.log.Engine
 
@@ -61,6 +62,10 @@ class PlaybackService : MediaSessionService() {
     private var likeJob: kotlinx.coroutines.Job? = null
     private var lastButtons: List<CommandButton>? = null
 
+    private var transitions: PlaybackTransition? = null
+    private var settingsJob: kotlinx.coroutines.Job? = null
+    private var callGuard: CallGuard? = null
+
     private companion object {
         const val LIKE_ACTION = "app.qsmusic.LIKE"
         val LIKE_COMMAND = SessionCommand(LIKE_ACTION, Bundle.EMPTY)
@@ -71,12 +76,8 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         app.qsmusic.core.data.log.AppLogger.i("PlaybackService", "onCreate")
         AudioEffectsEngine.init(this)
+        AudioOutputTiming.start(this)
         desktopLyrics.start()
-        scope.launch {
-            settings.settings.collect { s ->
-                AudioEffectsEngine.updateSettings(s.eqEnabled, s.eqBands, s.loudnessNormalization)
-            }
-        }
         val httpClient = OkHttpClient.Builder().eventListenerFactory { NetworkTrace(Engine.PlaybackService) }
             .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
@@ -103,6 +104,10 @@ class PlaybackService : MediaSessionService() {
                 enableAudioTrackPlaybackParams: Boolean,
             ): AudioSink? = runCatching<AudioSink?> {
                 DefaultAudioSink.Builder(context)
+                    .setAudioTrackProvider { config, attributes, sessionId, ctx ->
+                        DefaultAudioSink.AudioTrackProvider.DEFAULT.getAudioTrack(config, attributes, sessionId, ctx)
+                            .also { AudioOutputTiming.observe(it) }
+                    }
                     .setAudioProcessors(arrayOf(AudioEffectsEngine.createProcessor(), AudioLevelMeter.createProcessor()))
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
@@ -112,13 +117,41 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
-        val player = ExoPlayer.Builder(this, renderersFactory)
+        val bandwidth = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.getSingletonInstance(this)
+        fun engine(focus: Boolean) = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(SourceSwitchingDataSource.Factory(dataSource, youtubeStreams))
                 .setLoadErrorHandlingPolicy(PlaybackLoadPolicy()))
-            .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
+            .setBandwidthMeter(bandwidth)
+            .setLoadControl(AdaptiveBuffer(bandwidth))
+            .setAudioAttributes(audioAttributes, focus)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
+
+        val player = PlaybackTransition(engine(true), audioAttributes) { engine(false) }
+        player.bandwidth = { bandwidth.bitrateEstimate }
+        transitions = player
+        player.start(scope)
+        val guard = CallGuard(getSystemService(android.media.AudioManager::class.java), player)
+        callGuard = guard
+        settingsJob = scope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
+            val playbackSettings = settings.settings.onEach { s ->
+                AudioEffectsEngine.updateSettings(s.eqEnabled, s.eqBands, s.loudnessNormalization)
+                AudioOutputTiming.readLegacy(s.bluetoothDelay)
+                player.configure(s.crossfadeSec)
+                player.powerSaving(s.canOffload())
+            }
+            kotlinx.coroutines.flow.combine(playbackSettings, settings.volumePreview) { config, preview ->
+                config to (preview ?: config.appVolume)
+            }.collect { (s, volume) ->
+                player.configureMix(s.simultaneousPlayback, volume)
+                guard.enable(s.simultaneousPlayback)
+                val gain = volume / 100f
+                spotify.setAppGain(gain)
+                appleMusic.setAppGain(gain)
+                youtube.setAppGain(gain)
+            }
+        }
 
         val openApp = PendingIntent.getActivity(
             this,
@@ -175,7 +208,7 @@ class PlaybackService : MediaSessionService() {
                 modeChanges = youtubeStreams.modes,
             ),
         )
-        externalSync = ExternalSync(player, engines, audioAttributes).also { it.start() }
+        externalSync = ExternalSync(player.externalTransport, engines, audioAttributes).also { it.start() }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -223,6 +256,11 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        settingsJob?.cancel()
+        callGuard?.enable(false)
+        callGuard = null
+        transitions?.close()
+        transitions = null
         desktopLyrics.stop()
         likeJob?.cancel(); likeJob = null
         externalSync?.stop(); externalSync = null

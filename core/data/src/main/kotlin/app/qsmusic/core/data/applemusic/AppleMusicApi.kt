@@ -186,6 +186,11 @@ class AppleMusicApi @Inject constructor(@ApplicationContext context: Context) {
         val rows = catalog("songs?ids=" + ids.joinToString(",")).rows().mapNotNull { song(it) }.associateBy { it.id }
         return ids.mapNotNull { rows[it] }
     }
+    internal suspend fun equivalentSongs(id: String): List<Track> {
+        if (id.isEmpty() || !id.all { it in '0'..'9' }) return emptyList()
+        return catalog("songs?filter%5Bequivalents%5D=$id").rows().mapNotNull { song(it) }
+    }
+
     suspend fun details(id: String) = song(catalog("songs/$id").rows().first())
 
     suspend fun libraryPlaylists(): List<app.qsmusic.core.model.Playlist> = withContext(Dispatchers.IO) {

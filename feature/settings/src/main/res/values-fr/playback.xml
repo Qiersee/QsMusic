@@ -1,0 +1,14 @@
+<resources>
+    <string name="auto_switch_source">Changer de source en cas d’échec de lecture</string>
+    <string name="crossfade">Fondu enchaîné</string>
+    <string-array name="listening_options">
+        <item>Retard des paroles Bluetooth</item>
+        <item>Lecture économe</item>
+        <item>Deux colonnes sur tablette</item>
+        <item>Exporter le thème</item>
+        <item>Importer le thème</item>
+        <item>Partager le thème</item>
+    </string-array>
+    <string name="compact_cover">Pochette compacte</string>
+    <string name="skip_unavailable">Passer les titres indisponibles après le délai d’attente</string>
+</resources>

@@ -31,17 +31,19 @@ class LibraryCache @Inject constructor(@ApplicationContext context: Context) :
         }
     }
 
-    private fun write(bucket: String, rows: List<Pair<String, String>>) {
+    private inline fun <T> write(
+        bucket: String, rows: Iterable<T>, key: (T) -> String, encode: (T) -> String,
+    ) {
         val db = writableDatabase
         db.beginTransaction()
         try {
             db.delete("entries", "bucket=?", arrayOf(bucket))
             db.compileStatement("INSERT INTO entries VALUES(?,?,?,?)").use { stmt ->
-                rows.forEachIndexed { index, (id, data) ->
-                    stmt.bindString(1, bucket)
+                stmt.bindString(1, bucket)
+                rows.forEachIndexed { index, row ->
                     stmt.bindLong(2, index.toLong())
-                    stmt.bindString(3, id)
-                    stmt.bindString(4, data)
+                    stmt.bindString(3, key(row))
+                    stmt.bindString(4, encode(row))
                     stmt.executeInsert()
                 }
             }
@@ -61,11 +63,11 @@ class LibraryCache @Inject constructor(@ApplicationContext context: Context) :
     }
 
     suspend fun saveLists(bucket: String, lists: List<Playlist>) = io {
-        write(bucket, lists.map { it.id to json.encodeToString(Playlist.serializer(), it) })
+        write(bucket, lists, { it.id }) { json.encodeToString(Playlist.serializer(), it) }
     }
     suspend fun lists(bucket: String) = io { read(bucket) { json.decodeFromString(Playlist.serializer(), it) } }
     suspend fun saveTracks(bucket: String, tracks: List<Track>) = io {
-        write(bucket, tracks.map { it.key to json.encodeToString(Track.serializer(), it) })
+        write(bucket, tracks, { it.key }) { json.encodeToString(Track.serializer(), it) }
     }
     suspend fun tracks(bucket: String) = io { read(bucket) { json.decodeFromString(Track.serializer(), it) } }
 
@@ -81,7 +83,7 @@ class LibraryCache @Inject constructor(@ApplicationContext context: Context) :
     }.orEmpty()
 
     suspend fun replaceLikes(account: String, keys: Set<String>) = io {
-        write("likes:$account", keys.map { it to "" })
+        write("likes:$account", keys, { it }) { "" }
     }
 
     suspend fun changeLikes(account: String, changes: Map<String, Boolean>) = io {

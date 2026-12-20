@@ -1,5 +1,7 @@
 package app.qsmusic.feature.settings
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import app.qsmusic.core.designsystem.theme.QsText as Text
 import app.qsmusic.core.model.UiText
 
@@ -411,6 +413,7 @@ fun SettingsScreen(
     val spotifyLoggedIn by viewModel.spotifyLoggedIn.collectAsStateWithLifecycle()
     val kugouProfile by viewModel.kugouProfile.collectAsStateWithLifecycle()
     val qqProfile by viewModel.qqProfile.collectAsStateWithLifecycle()
+    LaunchedEffect(qqProfile?.uin) { if (qqProfile != null) viewModel.refreshQq() }
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val profile by viewModel.profile.collectAsStateWithLifecycle()
     val spotifyId by viewModel.spotifyClient.collectAsStateWithLifecycle()
@@ -460,7 +463,12 @@ fun SettingsScreen(
             link(full, R.drawable.ic_play, onPlayerStyle, terms = tabs[4] + " " + tabs[6] + " " + UiText.AnimatedArtwork()),
             link(words[11], app.qsmusic.feature.settings.R.drawable.pref_motion, onMotion, terms = words.slice(16..23).joinToString(" ") + " Audio Reactive Background " + tabs[10]),
             link(androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.audio_settings),
-                R.drawable.ic_music_note, onOpenPlayback, terms = UiText.DefaultQuality()),
+                R.drawable.ic_music_note, onOpenPlayback, terms = UiText.DefaultQuality() + " " +
+                    androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.simultaneous_playback) + " " +
+                    androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.app_volume) + " " +
+                    androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.auto_switch_source) + " " +
+                    androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.skip_unavailable) + " " +
+                    androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.crossfade)),
             link(words[35], app.qsmusic.feature.settings.R.drawable.pref_eq, onEq, if (settings.eqEnabled) UiText.On() else UiText.Off(), "EQ"),
             link(words[31], R.drawable.ic_lyrics, onOpenFloatingLyrics, if (settings.desktopLyrics) UiText.On() else UiText.Off()),
         )),
@@ -514,11 +522,11 @@ fun SettingsScreen(
             DirectoryRow(UiText.QqMusic()) {
                 PlatformAccountRow(
                     title = UiText.QqMusic(),
-                    value = qqProfile?.nickname ?: UiText.SignedOut(),
+                    value = if (qqProfile?.expired == true) UiText.SessionExpiredSignInAgain() else qqProfile?.nickname ?: UiText.SignedOut(),
                     checkState = settings.checkStateFor(Source.QQ),
                     accentColor = Qs.colors.accent,
                     onToggleCheck = { viewModel.togglePlatformEnabled(Source.QQ) },
-                    onClick = if (qqProfile == null) onQqLogin else onOpenQq,
+                    onClick = if (qqProfile == null || qqProfile?.expired == true) onQqLogin else onOpenQq,
                 )
             },
             DirectoryRow("Apple Music") {
@@ -593,6 +601,23 @@ fun PlaybackSettingsScreen(
                 onClick = onOpenEq,
             )
             SettingsDivider(withIcon = false)
+            SettingsSwitchRow(
+                androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.simultaneous_playback),
+                settings.simultaneousPlayback, viewModel::setSimultaneousPlayback,
+            )
+            SettingsDivider(withIcon = false)
+            AppVolumeControl(settings.appVolume, viewModel::previewAppVolume, viewModel::setAppVolume)
+            SettingsDivider(withIcon = false)
+            SettingsSwitchRow(
+                androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.auto_switch_source),
+                settings.autoSwitchSource, viewModel::setAutoSwitchSource,
+            )
+            SettingsDivider(withIcon = false)
+            SettingsSwitchRow(
+                androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.skip_unavailable),
+                settings.autoSkipUnavailable, viewModel::setAutoSkipUnavailable,
+            )
+            SettingsDivider(withIcon = false)
             SettingsSwitchRow("响度均衡", settings.loudnessNormalization, viewModel::setLoudnessNormalization)
             SettingsDivider(withIcon = false)
             SettingsMenuRow(
@@ -602,6 +627,16 @@ fun PlaybackSettingsScreen(
                 { if (it == 0) "关闭" else "${it} 秒" },
                 viewModel::setFadeDurationSec,
             )
+            SettingsDivider(withIcon = false)
+            SettingsMenuRow(
+                androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.crossfade),
+                settings.crossfadeSec, (0..8).toList(),
+                { if (it == 0) UiText.Off() else "$it s" },
+                viewModel::setCrossfade,
+            )
+            val options = androidx.compose.ui.res.stringArrayResource(app.qsmusic.feature.settings.R.array.listening_options)
+            SettingsDivider(withIcon = false)
+            SettingsSwitchRow(options[1], settings.powerSaving, viewModel::setPowerSaving)
         }
         SettingsGroup(title = UiText.DefaultQuality()) {
             SettingsMenuRow("Wi-Fi", settings.wifiQuality, AudioQuality.entries, { it.label }, viewModel::setWifiQuality)
@@ -701,6 +736,7 @@ private val OpenSourceCredits = listOf(
     OpenSourceCredit("Dagger Hilt", "Apache-2.0", "https://dagger.dev/hilt/"),
     OpenSourceCredit("ZXing", "Apache-2.0", "https://github.com/zxing/zxing"),
     OpenSourceCredit("LRCLIB", "MIT", "https://lrclib.net"),
+    OpenSourceCredit("L-1124 / QQMusicApi", "GPL-3.0", "https://github.com/L-1124/QQMusicApi"),
     OpenSourceCredit("mytv-android / myMusic", "AGPL-3.0", "https://github.com/mytv-android/myMusic"),
     OpenSourceCredit("KuGouMusicApi", "MIT", "https://github.com/MakcRe/KuGouMusicApi"),
     OpenSourceCredit("MoeKoeMusic", "GPL-2.0", "https://github.com/MoeKoeMusic/MoeKoeMusic"),
@@ -1066,7 +1102,7 @@ fun QqAccountScreen(
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(profile?.nickname ?: UiText.QqMusic(), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), color = Qs.colors.label)
-                Text(profile?.uin?.let { "QQ $it" } ?: UiText.QqMusic(), style = MaterialTheme.typography.bodySmall, color = Qs.colors.secondaryLabel)
+                Text(profile?.uin?.let { "QQ $it" + if (profile?.vip == true) "  ·  VIP" else "" } ?: UiText.QqMusic(), style = MaterialTheme.typography.bodySmall, color = Qs.colors.secondaryLabel)
             }
         }
         SettingsGroup {
@@ -1362,4 +1398,33 @@ private fun AppLanguageRow() {
         },
         icon = app.qsmusic.feature.settings.R.drawable.pref_language,
     )
+}
+
+@Composable
+private fun AppVolumeControl(percent: Int, preview: (Int?) -> Unit, save: (Int) -> Unit) {
+    val title = androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.app_volume)
+    var drag by remember { mutableStateOf<Int?>(null) }
+    val value = drag ?: percent
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { preview(null) } }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = Qs.colors.label)
+            Text("$value%", style = MaterialTheme.typography.bodyMedium, color = Qs.colors.secondaryLabel)
+        }
+        androidx.compose.material3.Slider(
+            value = value.toFloat(),
+            valueRange = 0f..100f,
+            onValueChange = { raw ->
+                val next = (raw + .5f).toInt().coerceIn(0, 100)
+                if (next != drag) {
+                    drag = next
+                    preview(next)
+                }
+            },
+            onValueChangeFinished = { drag?.let(save); drag = null },
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = title },
+            colors = androidx.compose.material3.SliderDefaults.colors(
+                thumbColor = Qs.colors.accent, activeTrackColor = Qs.colors.accent, inactiveTrackColor = Qs.colors.fill),
+        )
+    }
 }

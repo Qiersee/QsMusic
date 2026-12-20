@@ -1,0 +1,8 @@
+<resources>
+    <string name="glass_transparency">유리 투명도</string>
+    <string-array name="glass_levels">
+        <item>투명</item>
+        <item>기본</item>
+        <item>색조</item>
+    </string-array>
+</resources>

@@ -325,7 +325,7 @@ private fun MorphMenuOverlay(
             val base = if (colors.isDark) Color(0xFF2C2C2E) else Color.White
             // Keep the source button's material through the hand-off, then ease into the menu.
             val material = ((open - .35f) / .65f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
-            val surface = if (android.os.Build.VERSION.SDK_INT < 31) base.copy(alpha = 0.81f) else androidx.compose.ui.graphics.lerp(colors.glassTint, base.copy(alpha = if (colors.isDark) 0.62f else 0.72f), material)
+            val surface = (if (android.os.Build.VERSION.SDK_INT < 31) base.copy(alpha = 0.81f) else androidx.compose.ui.graphics.lerp(colors.glassTint, base.copy(alpha = if (colors.isDark) 0.62f else 0.72f), material)).glassTone(LocalGlassLevel.current)
             val rim = if (colors.isDark) 0.14f else 0.45f
             val glassAlpha = if (request.bare) (open / 0.35f).coerceIn(0f, 1f) else 1f
             val edge = (if (colors.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.06f)).let { it.copy(alpha = it.alpha * material) }

@@ -1,0 +1,14 @@
+<resources>
+    <string name="auto_switch_source">Менять источник при ошибке воспроизведения</string>
+    <string name="crossfade">Плавный переход</string>
+    <string-array name="listening_options">
+        <item>Задержка текста по Bluetooth</item>
+        <item>Энергосбережение звука</item>
+        <item>Две колонки на планшете</item>
+        <item>Экспорт темы</item>
+        <item>Импорт темы</item>
+        <item>Поделиться темой</item>
+    </string-array>
+    <string name="compact_cover">Компактная обложка</string>
+    <string name="skip_unavailable">Пропускать недоступные треки после тайм-аута</string>
+</resources>

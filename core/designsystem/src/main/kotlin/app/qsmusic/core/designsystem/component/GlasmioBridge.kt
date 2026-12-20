@@ -64,8 +64,12 @@ internal fun glasmioBackdropOf(backdrop: Backdrop): GlasmioLayerBackdrop? = sync
 @Composable
 internal fun QsGlasmioTheme(faint: Boolean = false, content: @Composable () -> Unit) {
     val colors = Qs.colors
-    val tone: (GlassColors) -> GlassColors = { g -> if (faint) g.copy(container = g.container.copy(alpha = minOf(g.container.alpha, FaintContainerAlpha))) else g }
-    val glass = remember(colors.isDark, colors.accent, faint) { tone(defaultGlassColors(colors.isDark, colors.accent)) }
+    val level = LocalGlassLevel.current
+    val tone: (GlassColors) -> GlassColors = { g ->
+        val tint = if (faint) g.container.copy(alpha = minOf(g.container.alpha, FaintContainerAlpha)) else g.container
+        g.copy(container = tint.glassTone(level))
+    }
+    val glass = remember(colors.isDark, colors.accent, faint, level) { tone(defaultGlassColors(colors.isDark, colors.accent)) }
     val chromeDark = LocalChromeOnDark.current
     if (chromeDark == null) {
         GlasmioTheme(appearance = io.github.neoruaa.glasmio.core.LocalGlassAppearance.current, isDark = colors.isDark, colors = glass, content = content)
@@ -74,7 +78,7 @@ internal fun QsGlasmioTheme(faint: Boolean = false, content: @Composable () -> U
     val f = chromeDark.coerceIn(0f, 1f)
     val light = remember(colors.accent) { defaultGlassColors(false, colors.accent) }
     val dark = remember(colors.accent) { defaultGlassColors(true, colors.accent) }
-    val mixed = remember(light, dark, f, faint) { tone(lerpGlassColors(light, dark, f)) }
+    val mixed = remember(light, dark, f, faint, level) { tone(lerpGlassColors(light, dark, f)) }
     GlasmioTheme(appearance = io.github.neoruaa.glasmio.core.LocalGlassAppearance.current, isDark = f >= 0.5f, colors = mixed, content = content)
 }
 

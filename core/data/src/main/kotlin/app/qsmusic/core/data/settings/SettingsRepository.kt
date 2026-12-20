@@ -81,11 +81,21 @@ class SettingsRepository @Inject constructor(
     private val downloadDirKey = stringPreferencesKey("download_dir")
     private val biliSponsorBlockKey = booleanPreferencesKey("bili_sponsor_block")
     private val biliReportHistoryKey = booleanPreferencesKey("bili_report_history")
+    private val skipUnavailableKey = booleanPreferencesKey("skip_unavailable")
+    private val autoSwitchKey = booleanPreferencesKey("auto_switch_source")
     private val loudnessNormKey = booleanPreferencesKey("loudness_normalization")
+    private val bluetoothKey = intPreferencesKey("bluetooth_delay")
+    private val mixKey = booleanPreferencesKey("simultaneous_playback")
+    private val volumeKey = intPreferencesKey("app_volume")
+    private val powerKey = booleanPreferencesKey("power_audio")
+    private val splitKey = booleanPreferencesKey("split_player")
+    private val crossfadeKey = intPreferencesKey("crossfade_sec")
     private val fadeDurationSecKey = intPreferencesKey("fade_duration_sec")
     private val eqEnabledKey = booleanPreferencesKey("eq_enabled")
     private val eqPresetKey = stringPreferencesKey("eq_preset")
     private val eqBandsKey = stringPreferencesKey("eq_bands")
+    private val glassLevelKey = intPreferencesKey("glass_level")
+    private val keepScreenOnKey = booleanPreferencesKey("player_keep_screen_on")
     private val desktopLyricsKey = booleanPreferencesKey("desktop_lyrics")
     private val desktopLyricsLockedKey = booleanPreferencesKey("desktop_lyrics_locked")
     private val floatingLyricColorKey = intPreferencesKey("floating_lyric_color")
@@ -113,6 +123,10 @@ class SettingsRepository @Inject constructor(
             .filter { it != Source.Spotify || spotifyEnabled }
     private fun platformKey(source: Source) = stringPreferencesKey("platform_features_${source.name}")
     private fun seenKey(source: Source) = stringPreferencesKey("platform_features_seen_${source.name}")
+
+    private val previewGain = MutableStateFlow<Int?>(null)
+    internal val volumePreview = previewGain.asStateFlow()
+    fun previewAppVolume(value: Int?) { previewGain.value = value?.coerceIn(0, 100) }
 
     private val _sessionQuality = MutableStateFlow<AudioQuality?>(null)
     val sessionQuality: StateFlow<AudioQuality?> = _sessionQuality.asStateFlow()
@@ -167,11 +181,21 @@ class SettingsRepository @Inject constructor(
             downloadDir = prefs[downloadDirKey]?.takeIf { it.isNotBlank() },
             biliSponsorBlock = prefs[biliSponsorBlockKey] ?: false,
             biliReportHistory = prefs[biliReportHistoryKey] ?: false,
+            autoSwitchSource = prefs[autoSwitchKey] ?: false,
+            autoSkipUnavailable = prefs[skipUnavailableKey] ?: false,
             loudnessNormalization = prefs[loudnessNormKey] ?: false,
+            bluetoothDelay = (prefs[bluetoothKey] ?: 0).coerceIn(0, 500),
+            simultaneousPlayback = prefs[mixKey] ?: false,
+            appVolume = prefs[volumeKey]?.coerceIn(0, 100) ?: 100,
+            powerSaving = prefs[powerKey] ?: false,
+            splitPlayer = prefs[splitKey] ?: false,
+            crossfadeSec = (prefs[crossfadeKey] ?: 0).coerceIn(0, 8),
             fadeDurationSec = (prefs[fadeDurationSecKey] ?: 0).coerceIn(0, 6),
             eqEnabled = prefs[eqEnabledKey] ?: false,
             eqPreset = prefs[eqPresetKey] ?: "Flat",
             eqBands = parseEqBands(prefs[eqBandsKey]),
+            glassLevel = prefs[glassLevelKey]?.coerceIn(0, 2) ?: 1,
+            keepScreenOn = prefs[keepScreenOnKey] ?: true,
             desktopLyrics = prefs[desktopLyricsKey] ?: false,
             desktopLyricsLocked = prefs[desktopLyricsLockedKey] ?: false,
             floatingLyricColor = prefs[floatingLyricColorKey] ?: 0xFFFFFFFF.toInt(),
@@ -188,7 +212,7 @@ class SettingsRepository @Inject constructor(
         )
     }
 
-    private val backupBooleans = listOf(letterKey, eqEnabledKey, loudnessNormKey, autoCheckUpdatesKey, cacheEnabledKey, lyricsKey, translationKey, inlineLyricKey, animatedArtworkKey)
+    private val backupBooleans = listOf(letterKey, eqEnabledKey, autoSwitchKey, loudnessNormKey, autoCheckUpdatesKey, cacheEnabledKey, lyricsKey, translationKey, inlineLyricKey, animatedArtworkKey)
     private val backupStrings = listOf(
         miniKey, eqPresetKey, eqBandsKey,
         cacheLimitKey, cacheQualityKey, downloadFormatKey, downloadQualityKey,
@@ -351,7 +375,17 @@ class SettingsRepository @Inject constructor(
     suspend fun setDownloadDir(value: String?) { context.dataStore.edit { if (value == null) it.remove(downloadDirKey) else it[downloadDirKey] = value } }
     suspend fun setBiliSponsorBlock(value: Boolean) { context.dataStore.edit { it[biliSponsorBlockKey] = value } }
     suspend fun setBiliReportHistory(value: Boolean) { context.dataStore.edit { it[biliReportHistoryKey] = value } }
+    suspend fun setAutoSkipUnavailable(value: Boolean) { context.dataStore.edit { it[skipUnavailableKey] = value } }
+    suspend fun setAutoSwitchSource(value: Boolean) { context.dataStore.edit { it[autoSwitchKey] = value } }
     suspend fun setLoudnessNormalization(value: Boolean) { context.dataStore.edit { it[loudnessNormKey] = value } }
+    suspend fun setSimultaneousPlayback(enabled: Boolean) { context.dataStore.edit { it[mixKey] = enabled } }
+    suspend fun setAppVolume(percent: Int) {
+        context.dataStore.edit { it[volumeKey] = percent.coerceIn(0, 100) }
+        previewGain.compareAndSet(percent, null)
+    }
+    suspend fun setPowerSaving(value: Boolean) { context.dataStore.edit { it[powerKey] = value } }
+    suspend fun setSplitPlayer(value: Boolean) { context.dataStore.edit { it[splitKey] = value } }
+    suspend fun setCrossfade(value: Int) { context.dataStore.edit { it[crossfadeKey] = value.coerceIn(0, 8) } }
     suspend fun setFadeDurationSec(value: Int) { context.dataStore.edit { it[fadeDurationSecKey] = value.coerceIn(0, 6) } }
     suspend fun setEqEnabled(value: Boolean) { context.dataStore.edit { it[eqEnabledKey] = value } }
     suspend fun setEqPresetAndBands(preset: String, bands: List<Float>) {
@@ -361,6 +395,8 @@ class SettingsRepository @Inject constructor(
             it[eqBandsKey] = safe.joinToString(",")
         }
     }
+    suspend fun setGlassLevel(value: Int) { context.dataStore.edit { it[glassLevelKey] = value.coerceIn(0, 2) } }
+    suspend fun setKeepScreenOn(value: Boolean) { context.dataStore.edit { it[keepScreenOnKey] = value } }
     suspend fun setDesktopLyrics(value: Boolean) { context.dataStore.edit { it[desktopLyricsKey] = value } }
     suspend fun setDesktopLyricsLocked(value: Boolean) { context.dataStore.edit { it[desktopLyricsLockedKey] = value } }
     suspend fun setFloatingLyricColor(argb: Int) { context.dataStore.edit { it[floatingLyricColorKey] = argb } }

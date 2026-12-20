@@ -1,0 +1,4 @@
+<resources>
+    <string name="simultaneous_playback">다른 앱과 동시 재생</string>
+    <string name="app_volume">앱 음량</string>
+</resources>

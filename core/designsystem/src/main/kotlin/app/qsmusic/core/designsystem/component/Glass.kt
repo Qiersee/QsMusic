@@ -74,7 +74,8 @@ import kotlin.math.tanh
 
 @Composable
 fun Modifier.liquidGlass(backdrop: Backdrop, cornerRadius: Int = 50, liquid: Boolean = false): Modifier {
-    val tint = Qs.colors.glassTint
+    val level = LocalGlassLevel.current
+    val tint = Qs.colors.glassTint.glassTone(level)
     if (android.os.Build.VERSION.SDK_INT < 31) {
         val shape = RoundedCornerShape(cornerRadius)
         val colors = Qs.colors
@@ -92,7 +93,7 @@ fun Modifier.liquidGlass(backdrop: Backdrop, cornerRadius: Int = 50, liquid: Boo
                 backdrop = rememberFrostedBackdrop(backdrop, liquid),
                 shape = { shape },
                 effects = {},
-                onDrawSurface = { drawFrostedTint(base, liquid) },
+                onDrawSurface = { drawFrostedTint(base, liquid, level) },
             )
     }
     return this.drawBackdrop(
@@ -127,6 +128,7 @@ fun GlassMiniPlayer(
 ) {
     val track = state.track ?: return
     val colors = Qs.colors
+    val level = LocalGlassLevel.current
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val highlight = remember(scope) { InteractiveHighlight(scope) }
@@ -169,7 +171,7 @@ fun GlassMiniPlayer(
                             blur((8f * scale).dp.toPx())
                             lens((24f * scale).dp.toPx(), (24f * scale).dp.toPx())
                         },
-                        onDrawSurface = { drawFrostedTint(colors.background) },
+                        onDrawSurface = { drawFrostedTint(colors.background, level = level) },
                     )
                 }
             )

@@ -28,7 +28,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.net.URLDecoder
-import java.util.concurrent.ConcurrentHashMap
+import app.qsmusic.core.data.MemoryLru
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -43,7 +43,7 @@ class YouTubeStreams @Inject constructor() {
     private val lock = Mutex()
 
     private data class Cached(val url: String, val expiresAt: Long)
-    private val cache = ConcurrentHashMap<String, Cached>()
+    private val cache = MemoryLru<Cached>(128)
     @Volatile private var visitor: Pair<String, Long>? = null
 
     private val _modes = MutableStateFlow<Map<String, Boolean>>(emptyMap())

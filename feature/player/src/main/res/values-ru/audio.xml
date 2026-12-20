@@ -1,0 +1,35 @@
+<resources>
+    <string name="player_audio_info">Сведения об аудио</string>
+    <string name="player_quality">Качество звука</string>
+    <string name="player_source">Источник</string>
+    <string name="player_codec">Кодек</string>
+    <string name="player_sample_rate">Частота дискретизации</string>
+    <string name="player_bitrate">Битрейт</string>
+    <string name="player_peak">Пиковый битрейт</string>
+    <string name="player_channels">Каналы</string>
+    <string name="player_depth">Разрядность</string>
+    <string name="player_duration">Длительность</string>
+    <string name="player_lyric_source">Источник текста</string>
+    <string name="player_match_lyrics">Найти текст</string>
+    <string name="player_highest">Высокое</string>
+    <string name="player_medium">Среднее</string>
+    <string name="player_low">Низкое</string>
+    <string name="player_no_choices">Других вариантов качества нет</string>
+    <string name="player_failed">Ошибка загрузки качества</string>
+    <string name="player_retry">Повторить</string>
+    <string-array name="player_lyrics_menu">
+        <item>Найти текст</item>
+        <item>Вставить LRC</item>
+        <item>Свой текст</item>
+        <item>Автопоиск</item>
+        <item>Песня или артист</item>
+        <item>Текст не найден</item>
+        <item>Вставьте текст LRC…</item>
+        <item>Вставить</item>
+        <item>Сохранить</item>
+        <item>Пропустить остальные части</item>
+        <item>Не закреплено</item>
+        <item>Плавающий текст</item>
+        <item>Разрешите показ поверх других приложений</item>
+    </string-array>
+</resources>

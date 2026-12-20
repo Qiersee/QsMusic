@@ -1,0 +1,14 @@
+<resources>
+    <string name="auto_switch_source">재생 실패 시 음원 자동 전환</string>
+    <string name="crossfade">크로스페이드</string>
+    <string-array name="listening_options">
+        <item>블루투스 가사 지연</item>
+        <item>저전력 재생</item>
+        <item>태블릿 두 열 보기</item>
+        <item>테마 내보내기</item>
+        <item>테마 가져오기</item>
+        <item>테마 공유</item>
+    </string-array>
+    <string name="compact_cover">작은 앨범 커버</string>
+    <string name="skip_unavailable">시간 초과 시 재생할 수 없는 곡 자동 건너뛰기</string>
+</resources>

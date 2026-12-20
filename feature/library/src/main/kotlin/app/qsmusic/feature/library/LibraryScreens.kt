@@ -201,6 +201,7 @@ fun LibraryScreen(
                 add(Source.Local)
                 if (state.profile != null) add(Source.Netease)
                 if (state.spotifyLoggedIn) add(Source.Spotify)
+                if (viewModel.qqAvailable) add(Source.QQ)
                 if (state.bilibiliLoggedIn) add(Source.Bilibili)
             },
             onDismiss = { creating = false },

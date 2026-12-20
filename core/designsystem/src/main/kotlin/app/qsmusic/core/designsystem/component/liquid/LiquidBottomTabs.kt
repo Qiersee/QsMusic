@@ -63,6 +63,8 @@ import androidx.compose.ui.util.lerp
 import app.qsmusic.core.designsystem.component.GlassTab
 import app.qsmusic.core.designsystem.theme.Qs
 import app.qsmusic.core.designsystem.component.rememberFrostedBackdrop
+import app.qsmusic.core.designsystem.component.LocalGlassLevel
+import app.qsmusic.core.designsystem.component.glassTone
 import app.qsmusic.core.designsystem.component.drawFrostedTint
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -99,7 +101,8 @@ fun LiquidBottomTabs(
     val colors = Qs.colors
     val legacy = android.os.Build.VERSION.SDK_INT < 31
     val accentColor = colors.accent
-    val containerColor = colors.glassTint
+    val level = LocalGlassLevel.current
+    val containerColor = colors.glassTint.glassTone(level)
     val rimAlpha = if (colors.isDark) 0.22f else 1f
     val tabsBackdrop = rememberLayerBackdrop()
 
@@ -223,7 +226,7 @@ fun LiquidBottomTabs(
                         scaleX = scale; scaleY = scale
                     },
                     highlight = { Highlight.Default.copy(alpha = rimAlpha) },
-                    onDrawSurface = { if (legacy) drawFrostedTint(colors.background) else drawRect(containerColor) },
+                    onDrawSurface = { if (legacy) drawFrostedTint(colors.background, level = level) else drawRect(containerColor) },
                 )
                 .then(highlight.modifier)
                 .height((64f * S).dp)

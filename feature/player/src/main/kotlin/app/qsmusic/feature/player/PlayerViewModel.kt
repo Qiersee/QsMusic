@@ -48,6 +48,7 @@ class PlayerViewModel @Inject constructor(
     private val motionArtwork: MotionArtworkRepository,
     private val appleMusic: app.qsmusic.core.data.applemusic.AppleMusicApi,
     private val youtubeMusic: app.qsmusic.core.data.youtube.YouTubeMusicApi,
+    private val catalog: app.qsmusic.core.data.player.AudioCatalog,
     private val offlineCache: app.qsmusic.core.data.offline.OfflineCache,
 ) : ViewModel() {
     val state: StateFlow<PlaybackState> = player.state
@@ -89,6 +90,10 @@ class PlayerViewModel @Inject constructor(
     fun skipRemainingBiliParts() {
         player.skipRemainingBiliParts()
         _message.value = "已跳过本视频剩余分 P"
+    }
+
+    fun setKeepScreenOn(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setKeepScreenOn(enabled) }
     }
 
     fun setDesktopLyrics(enabled: Boolean) {
@@ -200,13 +205,14 @@ class PlayerViewModel @Inject constructor(
     fun effectiveQuality(s: AppSettings, override: AudioQuality?): AudioQuality =
         override ?: settingsRepository.effectiveQuality(s)
 
-    fun switchQuality(quality: AudioQuality) {
-        viewModelScope.launch { settingsRepository.rememberQualityForCurrentNetwork(quality) }
-        val cur = state.value.track
-        if (cur?.source == Source.Netease) {
-            player.reloadCurrentTrack()
+    suspend fun availableQuality(track: Track) = catalog.options(track)
+
+    fun switchQuality(track: Track, quality: AudioQuality) {
+        if (track.key != state.value.track?.key) return
+        viewModelScope.launch {
+            settingsRepository.rememberQualityForCurrentNetwork(quality)
+            if (track.key == state.value.track?.key) player.reloadCurrentTrack()
         }
-        _message.value = UiText.AudioQuality(quality.label)
     }
 
     fun setSleepTimer(minutes: Int?) {
@@ -243,7 +249,8 @@ class PlayerViewModel @Inject constructor(
         Source.Spotify -> spotifyAuth.loggedIn.value
         Source.AppleMusic -> appleMusic.loggedIn.value
         Source.YouTube -> youtubeMusic.loggedIn.value
-        Source.Kugou, Source.QQ, Source.Bilibili, Source.Qishui, Source.Local -> true
+        Source.QQ -> likes.qqLoggedIn
+        Source.Kugou, Source.Bilibili, Source.Qishui, Source.Local -> true
     }
 
     fun switchSource(track: Track, target: Source = otherSourceOf(track.source)) {
@@ -308,7 +315,8 @@ class PlayerViewModel @Inject constructor(
             Source.Spotify -> if (!spotifyAuth.loggedIn.value) { _message.value = UiText.SignInTo("Spotify"); return }
             Source.AppleMusic -> if (!appleMusic.loggedIn.value) { _message.value = UiText.SignInTo("Apple Music"); return }
             Source.YouTube -> if (!youtubeMusic.loggedIn.value) { _message.value = UiText.SignInTo("YouTube Music"); return }
-            Source.Kugou, Source.QQ, Source.Bilibili, Source.Qishui, Source.Local -> { _message.value = UiText.HoldTheStarToLikeOnOther(); return }
+            Source.QQ -> if (!isSourceLoggedIn(Source.QQ)) { _message.value = UiText.SignInTo(UiText.QqMusic()); return }
+            Source.Kugou, Source.Bilibili, Source.Qishui, Source.Local -> { _message.value = UiText.HoldTheStarToLikeOnOther(); return }
         }
         likes.toggle(track)
     }

@@ -36,7 +36,7 @@ import okhttp3.Request
 import java.io.IOException
 import java.net.URLEncoder
 import java.security.MessageDigest
-import java.util.concurrent.ConcurrentHashMap
+import app.qsmusic.core.data.MemoryLru
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -98,8 +98,8 @@ class BilibiliApi @Inject constructor(
     private var buvid: String? = null
     private var mixinKey: String? = null
     private var keyAt = 0L
-    private val cidCache = ConcurrentHashMap<String, Long>()
-    private val aidCache = ConcurrentHashMap<String, Long>()
+    private val cidCache = MemoryLru<Long>(1024)
+    private val aidCache = MemoryLru<Long>(1024)
 
     private val _profile = MutableStateFlow(loadProfile())
     val profile: StateFlow<BilibiliProfile?> = _profile.asStateFlow()
@@ -878,7 +878,22 @@ class BilibiliApi @Inject constructor(
         }
     }
 
-    suspend fun songUrl(trackId: String, quality: AudioQuality = AudioQuality.Lossless): String? = withContext(Dispatchers.IO) {
+    suspend fun songUrl(trackId: String, quality: AudioQuality = AudioQuality.Lossless): String? {
+        val options = streams(trackId) ?: return null
+        val key = when (quality) {
+            AudioQuality.HiRes, AudioQuality.Lossless -> AudioQuality.Lossless
+            AudioQuality.Higher -> AudioQuality.Higher
+            AudioQuality.Exhigh -> AudioQuality.Exhigh
+            else -> AudioQuality.Standard
+        }
+        return (options[key] ?: options[AudioQuality.Exhigh] ?: options.values.firstOrNull())?.second
+    }
+
+    internal suspend fun audioOptions(id: String) = streams(id).orEmpty().entries
+        .distinctBy { it.value.second }
+        .map { (quality, stream) -> app.qsmusic.core.data.player.AudioOption(quality, stream.first) }
+
+    private suspend fun streams(trackId: String): Map<AudioQuality, Pair<Int, String>>? = withContext(Dispatchers.IO) {
         val bvid = trackId.substringBefore('#')
         val explicitCid = trackId.substringAfter('#', "").toLongOrNull()
         val cid = explicitCid ?: cidCache[bvid] ?: run {
@@ -902,13 +917,17 @@ class BilibiliApi @Inject constructor(
             .mapNotNull { it as? JsonObject }
             .sortedByDescending { it.int("bandwidth") }
 
-        val picked = when (quality) {
-            AudioQuality.HiRes, AudioQuality.Lossless -> flacAudio ?: audios.firstOrNull()
-            AudioQuality.Exhigh, AudioQuality.Higher -> audios.firstOrNull()
-            AudioQuality.Standard -> audios.lastOrNull() ?: audios.firstOrNull()
-        } ?: return@withContext null
-
-        picked.str("baseUrl").ifBlank { picked.str("base_url") }.takeIf { it.isNotBlank() }
+        fun variant(row: JsonObject?): Pair<Int, String>? {
+            if (row == null) return null
+            val url = row.str("baseUrl").ifBlank { row.str("base_url") }
+            return if (url.isBlank()) null else row.int("bandwidth") to url
+        }
+        buildMap {
+            variant(audios.lastOrNull())?.let { put(AudioQuality.Standard, it) }
+            if (audios.size > 2) variant(audios[audios.size / 2])?.let { put(AudioQuality.Higher, it) }
+            variant(audios.firstOrNull())?.let { put(AudioQuality.Exhigh, it) }
+            variant(flacAudio)?.let { put(AudioQuality.Lossless, it) }
+        }
     }
 
     /** Creates a new Bilibili favorite folder and automatically selects it as a Library playlist. */

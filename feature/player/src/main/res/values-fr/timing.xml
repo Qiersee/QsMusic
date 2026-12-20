@@ -1,0 +1,14 @@
+<resources>
+    <string-array name="device_timing">
+        <item>Synchronisation de sortie</item>
+        <item>Ce titre</item>
+        <item>Retarder</item>
+        <item>Avancer</item>
+        <item>Aucune sortie active</item>
+        <item>Haut-parleur intégré</item>
+        <item>Bluetooth</item>
+        <item>Casque filaire</item>
+        <item>Audio USB</item>
+        <item>Sortie audio</item>
+    </string-array>
+</resources>

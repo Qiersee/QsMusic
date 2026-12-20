@@ -1,0 +1,14 @@
+<resources>
+    <string-array name="device_timing">
+        <item>出力機器の同期補正</item>
+        <item>この曲</item>
+        <item>遅く</item>
+        <item>早く</item>
+        <item>出力機器が見つかりません</item>
+        <item>内蔵スピーカー</item>
+        <item>Bluetooth</item>
+        <item>有線イヤホン</item>
+        <item>USB オーディオ</item>
+        <item>音声出力</item>
+    </string-array>
+</resources>

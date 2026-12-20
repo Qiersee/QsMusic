@@ -110,7 +110,7 @@ private data class Content(
 class LibraryViewModel @Inject constructor(
     account: NeteaseAccount,
     spotifyAuth: SpotifyAuth,
-    qq: app.qsmusic.core.data.qq.QqMusicApi,
+    private val qq: app.qsmusic.core.data.qq.QqMusicApi,
     kugou: app.qsmusic.core.data.kugou.KugouApi,
     apple: app.qsmusic.core.data.applemusic.AppleMusicApi,
     youtube: app.qsmusic.core.data.youtube.YouTubeMusicApi,
@@ -125,6 +125,8 @@ class LibraryViewModel @Inject constructor(
     private val content = MutableStateFlow(Content())
     private val archives = MutableStateFlow<List<DailyArchiveSummary>>(emptyList())
 
+    var qqAvailable: Boolean = false
+        private set
     val state: StateFlow<LibraryUiState> = combine(
         combine(content, settings.settings.map { it.libraryLayout to it.hiddenPlaylists.map { h -> h.id }.toSet() }, library.localHistory) { c, l, r -> Triple(c, l, r) },
         combine(recommend.seaLibraryIds, archives) { sea, arch -> sea to arch },
@@ -150,6 +152,7 @@ class LibraryViewModel @Inject constructor(
             ) { p, s, cfg, (other, biliLocal) ->
                 val (qk, ay) = other
                 val (qOk, kOk) = qk
+                qqAvailable = qq.isLoggedIn && cfg.isFeatureEnabled(Source.QQ, PlatformFeature.Library)
                 val (aOk, yOk) = ay
                 val bOk = biliLocal[0] as Boolean
                 val bFavs = biliLocal[1] as Set<*>
@@ -400,7 +403,7 @@ class PlaylistViewModel @Inject constructor(
     fun canRemoveTrack(): Boolean = content.value.playlist?.let {
         (it.isLiked && likes.canLike(it.source)) ||
             (!it.subscribed && !it.isLiked &&
-                (it.source in setOf(Source.Netease, Source.Spotify) || app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(it.id)))
+                (it.source in setOf(Source.Netease, Source.Spotify, Source.QQ) || app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(it.id)))
     } == true
 
     fun removeTrack(track: Track) {

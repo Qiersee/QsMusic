@@ -1,0 +1,14 @@
+<resources>
+    <string name="auto_switch_source">Cambiar de fuente si falla la reproducción</string>
+    <string name="crossfade">Fundido cruzado</string>
+    <string-array name="listening_options">
+        <item>Retardo de letra Bluetooth</item>
+        <item>Reproducción de bajo consumo</item>
+        <item>Dos columnas en tabletas</item>
+        <item>Exportar tema</item>
+        <item>Importar tema</item>
+        <item>Compartir tema</item>
+    </string-array>
+    <string name="compact_cover">Portada compacta</string>
+    <string name="skip_unavailable">Saltar canciones no disponibles tras el tiempo de espera</string>
+</resources>

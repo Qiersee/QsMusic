@@ -12,6 +12,7 @@ data class PlayerStyle(
     val shrink: Boolean = true,
     val volume: Boolean = true,
     val actions: List<PlayerAction> = PlayerAction.entries,
+    val compactCover: Boolean = false,
 ) {
     fun move(action: PlayerAction, shift: Int): PlayerStyle {
         val from = actions.indexOf(action)
@@ -20,7 +21,7 @@ data class PlayerStyle(
     }
 
     fun encode() = listOf(shape.name, background.name, lyricSize, lineGap, shrink, volume,
-        actions.joinToString(",") { it.name }).joinToString("|")
+        actions.joinToString(",") { it.name }, compactCover).joinToString("|")
 
     companion object {
         val sizes = listOf(80, 90, 100, 110, 120, 135)
@@ -38,6 +39,7 @@ data class PlayerStyle(
                 parts.getOrNull(4) != "false",
                 parts.getOrNull(5) != "false",
                 (order + PlayerAction.entries).distinct(),
+                parts.getOrNull(7) == "true",
             )
         }
     }

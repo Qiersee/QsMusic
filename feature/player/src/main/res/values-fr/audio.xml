@@ -1,0 +1,35 @@
+<resources>
+    <string name="player_audio_info">Informations audio</string>
+    <string name="player_quality">Qualité audio</string>
+    <string name="player_source">Source</string>
+    <string name="player_codec">Codec</string>
+    <string name="player_sample_rate">Échantillonnage</string>
+    <string name="player_bitrate">Débit</string>
+    <string name="player_peak">Débit maximal</string>
+    <string name="player_channels">Canaux</string>
+    <string name="player_depth">Profondeur</string>
+    <string name="player_duration">Durée</string>
+    <string name="player_lyric_source">Source des paroles</string>
+    <string name="player_match_lyrics">Rechercher des paroles</string>
+    <string name="player_highest">Maximale</string>
+    <string name="player_medium">Moyenne</string>
+    <string name="player_low">Faible</string>
+    <string name="player_no_choices">Aucune autre qualité disponible</string>
+    <string name="player_failed">Qualité indisponible</string>
+    <string name="player_retry">Réessayer</string>
+    <string-array name="player_lyrics_menu">
+        <item>Paroles</item>
+        <item>Coller le LRC</item>
+        <item>Paroles perso</item>
+        <item>Recherche automatique</item>
+        <item>Titre ou artiste</item>
+        <item>Aucune parole trouvée</item>
+        <item>Coller le texte LRC ici…</item>
+        <item>Coller</item>
+        <item>Enregistrer</item>
+        <item>Ignorer les parties restantes</item>
+        <item>Non épinglé</item>
+        <item>Paroles flottantes</item>
+        <item>Autorisez la superposition sur les autres applications</item>
+    </string-array>
+</resources>

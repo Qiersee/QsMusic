@@ -171,8 +171,9 @@ class DesktopLyricsOverlay @Inject constructor(
                         }.distinctUntilChanged(),
                         player.state,
                         lyricsRepo.offsets,
-                    ) { style, state, offsets ->
-                        OverlayTick(style, state.track, state.positionMs, state.isPlaying, offsets[state.track?.key] ?: 0L)
+                        AudioOutputTiming.current,
+                    ) { style, state, offsets, device ->
+                        OverlayTick(style, state.track, state.positionMs, state.isPlaying, (offsets[state.track?.key] ?: 0L) + (device?.offsetMs ?: 0L))
                     }
                 }
             }.collect { tick ->

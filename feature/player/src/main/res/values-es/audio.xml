@@ -1,0 +1,35 @@
+<resources>
+    <string name="player_audio_info">Información de audio</string>
+    <string name="player_quality">Calidad de audio</string>
+    <string name="player_source">Fuente</string>
+    <string name="player_codec">Códec</string>
+    <string name="player_sample_rate">Frecuencia de muestreo</string>
+    <string name="player_bitrate">Tasa de bits</string>
+    <string name="player_peak">Tasa máxima</string>
+    <string name="player_channels">Canales</string>
+    <string name="player_depth">Profundidad de bits</string>
+    <string name="player_duration">Duración</string>
+    <string name="player_lyric_source">Fuente de la letra</string>
+    <string name="player_match_lyrics">Buscar letra</string>
+    <string name="player_highest">Máxima</string>
+    <string name="player_medium">Media</string>
+    <string name="player_low">Baja</string>
+    <string name="player_no_choices">No hay otra calidad disponible</string>
+    <string name="player_failed">No se pudo obtener la calidad</string>
+    <string name="player_retry">Reintentar</string>
+    <string-array name="player_lyrics_menu">
+        <item>Buscar letra</item>
+        <item>Pegar LRC</item>
+        <item>Letra propia</item>
+        <item>Usar búsqueda automática</item>
+        <item>Canción o artista</item>
+        <item>Sin coincidencias</item>
+        <item>Pega la letra LRC aquí…</item>
+        <item>Pegar</item>
+        <item>Guardar letra</item>
+        <item>Saltar partes restantes</item>
+        <item>Sin fijar</item>
+        <item>Letra flotante</item>
+        <item>Permite mostrar sobre otras aplicaciones</item>
+    </string-array>
+</resources>

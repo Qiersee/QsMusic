@@ -13,7 +13,7 @@ import app.qsmusic.core.model.TrackPage
 import app.qsmusic.core.model.Source
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import java.util.concurrent.ConcurrentHashMap
+import app.qsmusic.core.data.MemoryLru
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -27,11 +27,11 @@ class ArtistRepository @Inject constructor(
     private val youtube: app.qsmusic.core.data.youtube.YouTubeMusicApi,
     private val spotifyAuth: SpotifyAuth,
 ) {
-    private val profiles = ConcurrentHashMap<String, ArtistProfile>()
-    private val albums = ConcurrentHashMap<String, List<Album>>()
-    private val albumDetails = ConcurrentHashMap<String, Pair<Album, List<Track>>>()
+    private val profiles = MemoryLru<ArtistProfile>(512)
+    private val albums = MemoryLru<List<Album>>(64, 3000) { it.size }
+    private val albumDetails = MemoryLru<Pair<Album, List<Track>>>(96, 3000) { it.second.size }
 
-    private val records = ConcurrentHashMap<String, Album>()
+    private val records = MemoryLru<Album>(1024)
     fun source(id: String) = when {
         id.startsWith("am:") -> Source.AppleMusic
         id.startsWith("related:") -> Source.valueOf(id.split(':')[1])
@@ -86,7 +86,9 @@ class ArtistRepository @Inject constructor(
                             else -> emptyList()
                         }
                     }.getOrDefault(emptyList())
-                    emptyList<ArtistProfile>() to direct
+                    val people = if (src == Source.QQ) runCatching { qq.searchArtists(query) }.getOrDefault(emptyList())
+                        else emptyList()
+                    people to direct
                 }
             }
         } }.map { it.await() }
@@ -114,12 +116,19 @@ class ArtistRepository @Inject constructor(
             Source.AppleMusic -> apple.artist(id.substringAfter(':'))
             Source.Spotify -> spotify.artistProfile(id)
             Source.Netease -> netease.artistProfile(id)
+            Source.QQ -> {
+                val (name, _, mid) = RelatedCatalog.fields(id)
+                if (mid.isBlank()) profiles[id] ?: ArtistProfile(src, id, name, null, null)
+                else runCatching { qq.artist(id, mid, name) }.getOrElse { profiles[id] ?: ArtistProfile(src, id, name, null, null) }
+            }
             else -> profiles[id] ?: ArtistProfile(src, id, RelatedCatalog.fields(id)[0], null, null, UiText.BasedOnServiceSearchResults())
         })
             .also { profiles[id] = it }
 
     suspend fun songs(id: String, order: ArtistSongOrder, offset: Int): TrackPage =
-        if (!writable(id)) {
+        if (source(id) == Source.QQ && RelatedCatalog.fields(id)[2].isNotBlank()) {
+            qq.singerPage(RelatedCatalog.fields(id)[2], offset, order == ArtistSongOrder.Hot)
+        } else if (!writable(id)) {
             val tracks = if (source(id) == Source.AppleMusic) {
                 val top = if (order == ArtistSongOrder.Hot) runCatching { apple.topSongs(id.substringAfter(':')) }.getOrNull() else null
                 top?.takeIf { it.isNotEmpty() } ?: albums(id).take(5).flatMap { album(it.id).second }
@@ -137,11 +146,16 @@ class ArtistRepository @Inject constructor(
             Source.AppleMusic -> apple.artistAlbums(artistId.substringAfter(':'))
             Source.Spotify -> spotify.artistAlbums(artistId)
             Source.Netease -> netease.artistAlbums(artistId)
+            Source.QQ -> {
+                val mid = RelatedCatalog.fields(artistId)[2]
+                val direct = if (mid.isBlank()) emptyList() else runCatching { qq.artistAlbums(mid) }.getOrDefault(emptyList())
+                direct.ifEmpty { related(artistId, false).filter { it.albumId != null }.map(RelatedCatalog::album).distinctBy { it.id } }
+            }
             else -> related(artistId, false).filter { it.albumId != null }.map(RelatedCatalog::album).distinctBy { it.id }
         })
             .also { albums[artistId] = it }
 
-    fun cachedAlbum(id: String): Album? = albumDetails[id]?.first ?: records[id] ?: albums.values.firstNotNullOfOrNull { list -> list.firstOrNull { it.id == id } }
+    fun cachedAlbum(id: String): Album? = albumDetails[id]?.first ?: records[id] ?: albums.snapshot().firstNotNullOfOrNull { list -> list.firstOrNull { it.id == id } }
 
     suspend fun album(id: String): Pair<Album, List<Track>> =
         albumDetails[id] ?: (when (source(id)) {

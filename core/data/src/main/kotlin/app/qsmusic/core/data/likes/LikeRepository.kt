@@ -41,7 +41,8 @@ class LikeRepository @Inject constructor(
     private val recommend: RecommendationEngine,
     @AppScope private val scope: CoroutineScope,
 ) {
-    val likeSources = listOf(Source.Netease, Source.Spotify, Source.AppleMusic, Source.YouTube)
+    val qqLoggedIn: Boolean get() = qq.isLoggedIn
+    val likeSources = listOf(Source.Netease, Source.Spotify, Source.QQ, Source.AppleMusic, Source.YouTube)
 
     fun canLike(source: Source) = source in likeSources
 
@@ -152,10 +153,11 @@ class LikeRepository @Inject constructor(
                             }
                             netease.likeSong(track.id, like, likedPid)
                         }
+                        Source.QQ -> qq.editSong(track, like)
                         Source.Spotify -> spotify.likeTrack(track.id, like)
                         Source.AppleMusic -> apple.loveSong(track.id, like)
                         Source.YouTube -> youtube.likeSong(track.id, like)
-                        Source.Kugou, Source.QQ, Source.Bilibili, Source.Qishui, Source.Local -> Unit
+                        Source.Kugou, Source.Bilibili, Source.Qishui, Source.Local -> Unit
                     }
                 }.onSuccess {
                     if (owner != library.owner(track.source)) return@launch
@@ -187,10 +189,11 @@ class LikeRepository @Inject constructor(
                         }
                         netease.likeSong(track.id, false, likedPid)
                     }
+                    Source.QQ -> qq.editSong(track, false)
                     Source.Spotify -> spotify.likeTrack(track.id, false)
                     Source.AppleMusic -> apple.loveSong(track.id, false)
                     Source.YouTube -> youtube.likeSong(track.id, false)
-                    Source.Kugou, Source.QQ, Source.Bilibili, Source.Qishui, Source.Local -> Unit
+                    Source.Kugou, Source.Bilibili, Source.Qishui, Source.Local -> Unit
                 }
                 if (owner != library.owner(track.source)) return
                 cache.changeLikes(owner, mapOf(key to false))

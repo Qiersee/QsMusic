@@ -33,7 +33,7 @@ import kotlinx.serialization.json.jsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.util.concurrent.ConcurrentHashMap
+import app.qsmusic.core.data.MemoryLru
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -56,7 +56,7 @@ class LyricsRepository @Inject constructor(
         Lrclib(null, "LRCLIB"),
     }
 
-    private val cache = ConcurrentHashMap<String, Lyrics>()
+    private val cache = MemoryLru<Lyrics>(48, 24000) { lyrics -> lyrics.lines.sumOf { 1 + it.words.size } }
     private val offsetPrefs = context.getSharedPreferences("lyric_offsets", Context.MODE_PRIVATE)
     private val providerPrefs = context.getSharedPreferences("lyric_providers", Context.MODE_PRIVATE)
     private val customPrefs = context.getSharedPreferences("custom_lyrics", Context.MODE_PRIVATE)

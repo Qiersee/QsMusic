@@ -503,7 +503,21 @@ class QishuiApi @Inject constructor(
         out.distinctBy { it.id }.take(limit)
     }
 
-    suspend fun songUrl(trackId: String, quality: AudioQuality = AudioQuality.Lossless): String? = withContext(Dispatchers.IO) {
+    suspend fun songUrl(trackId: String, quality: AudioQuality = AudioQuality.Lossless): String? {
+        val options = streams(trackId) ?: return null
+        val key = when (quality) {
+            AudioQuality.Standard -> AudioQuality.Standard
+            AudioQuality.Higher, AudioQuality.Exhigh -> AudioQuality.Exhigh
+            else -> AudioQuality.Lossless
+        }
+        return (options[key] ?: options[AudioQuality.Exhigh] ?: options.values.firstOrNull())?.second
+    }
+
+    internal suspend fun audioOptions(id: String) = streams(id).orEmpty().entries
+        .distinctBy { it.value.second }
+        .map { (quality, stream) -> app.qsmusic.core.data.player.AudioOption(quality, stream.first) }
+
+    private suspend fun streams(trackId: String): Map<AudioQuality, Pair<Int, String>>? = withContext(Dispatchers.IO) {
         val res = fetchTrackV2(trackId) ?: return@withContext null
         cacheLyricsFromTrackV2(trackId, res)
         val track = res.obj("track_player")?.obj("track")
@@ -552,12 +566,12 @@ class QishuiApi @Inject constructor(
         }
         walk(model)
         if (candidates.isEmpty()) return@withContext null
-        candidates.sortByDescending { it.first }
-        when (quality) {
-            AudioQuality.Standard -> candidates.last().second
-            AudioQuality.Higher, AudioQuality.Exhigh -> candidates[candidates.size / 2].second
-            AudioQuality.Lossless, AudioQuality.HiRes -> candidates.first().second
-        }
+        val sorted = candidates.distinctBy { it.second }.distinctBy { it.first }.sortedByDescending { it.first }
+        mapOf(
+            AudioQuality.Standard to sorted.last(),
+            AudioQuality.Exhigh to sorted[sorted.size / 2],
+            AudioQuality.Lossless to sorted.first(),
+        )
     }
 
     suspend fun lyrics(trackId: String): Pair<String?, String?> = withContext(Dispatchers.IO) {

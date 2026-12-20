@@ -23,7 +23,7 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
-import java.util.concurrent.ConcurrentHashMap
+import android.util.LruCache
 import kotlin.math.pow
 
 
@@ -48,17 +48,22 @@ fun tintPalette(base: Color): TintPalette = TintPalette(
     band = lerp(base, Color.Black, 0.16f),
 )
 
-private val tintCache = ConcurrentHashMap<String, Int>()
+private val tintCache = LruCache<String, Int>(512)
 
 @Composable
 fun rememberCoverTint(url: String?): Color? {
     val context = LocalContext.current
-    val color by produceState(url?.let { tintCache[it] }?.let { Color(it) }, url) {
-        if (url == null || value != null) return@produceState
+    if (url == null) return null
+    val cached = remember(url) { tintCache[url]?.let { Color(it) } }
+    val color by produceState(cached, url) {
+        if (cached != null) {
+            value = cached
+            return@produceState
+        }
         val request = ImageRequest.Builder(context).data(sizedCover(url, 96)).size(96).allowHardware(false).build()
         val bitmap = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image?.toBitmap() ?: return@produceState
-        val argb = dominantTint(bitmap)
-        tintCache[url] = argb
+        val argb = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { dominantTint(bitmap) }
+        tintCache.put(url, argb)
         value = Color(argb)
     }
     return color

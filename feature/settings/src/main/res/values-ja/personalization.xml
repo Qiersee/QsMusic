@@ -26,7 +26,7 @@
     <string name="player_style_circle">円形</string>
     <string name="surface_material">素材</string>
     <string name="surface_hsv">色相|彩度|明度</string>
-    <string name="audio_settings">音響と音質</string>
+    <string name="audio_settings">再生と音響</string>
     <string name="lyric_layout">レイアウト</string>
     <string name="lyric_display">表示</string>
     <string name="player_letters">欧文歌詞を一文字ずつ表示</string>

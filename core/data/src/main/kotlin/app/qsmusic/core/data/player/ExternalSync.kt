@@ -4,7 +4,6 @@ import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
 import app.qsmusic.core.data.spotify.SpotifyPlayback
 import app.qsmusic.core.model.Source
 import kotlinx.coroutines.CoroutineScope
@@ -40,7 +39,7 @@ class ExternalEngine(
 }
 
 class ExternalSync(
-    private val player: ExoPlayer,
+    private val player: Player,
     private val engines: List<ExternalEngine>,
     private val audioAttributes: AudioAttributes,
 ) : Player.Listener {

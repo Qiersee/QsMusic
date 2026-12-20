@@ -94,7 +94,7 @@ class YouTubeEngine @Inject constructor(
                 if (url.startsWith("https://music.youtube.com")) {
                     val want = wantedTrackId?.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
                     if (want != null) view.evaluateJavascript("window.qsytWant = {id: '$want', ms: $wantedPositionMs, play: true};", null)
-                    view.evaluateJavascript(CONTROL, null)
+                    view.evaluateJavascript("window.qsGain = $appGain; " + CONTROL, null)
                 }
             }
 
@@ -115,6 +115,14 @@ class YouTubeEngine @Inject constructor(
         view.onResume()
         web = view
         return view
+    }
+
+    private var appGain = 1f
+
+    fun setAppGain(value: Float) {
+        if (appGain == value) return
+        appGain = value.coerceIn(0f, 1f)
+        js("window.qsGain = $appGain; var video = document.querySelector('video'); if (video) video.volume = $appGain;")
     }
 
     private fun js(code: String) = main.post { web?.evaluateJavascript(code, null) }
@@ -143,7 +151,11 @@ class YouTubeEngine @Inject constructor(
               function vid() { return document.querySelector('video'); }
               function mp() { var p = document.getElementById('movie_player'); return (p && p.seekTo && p.playVideo) ? p : null; }
               function seekTo(ms) { var p = mp(); if (p) p.seekTo(ms / 1000, true); else { var v = vid(); if (v) v.currentTime = ms / 1000; } }
-              function playIt() { var p = mp(); if (p) p.playVideo(); else { var v = vid(); if (v) v.play().catch(function () {}); } }
+              function applyGain(v) {
+                if (v && typeof window.qsGain === 'number' && v.volume !== window.qsGain) v.volume = window.qsGain;
+              }
+              document.addEventListener('loadedmetadata', function (e) { if (e.target === vid()) applyGain(e.target); }, true);
+              function playIt() { applyGain(vid()); var p = mp(); if (p) p.playVideo(); else { var v = vid(); if (v) v.play().catch(function () {}); } }
               function pauseIt() { var p = mp(); if (p) p.pauseVideo(); else { var v = vid(); if (v) v.pause(); } }
               function dead() { var v = vid(); return !v || (!v.src && v.readyState === 0); }
               function reopen() { var w = window.qsytWant; var id = (w && w.id) || curId(); if (id) location.href = 'https://music.youtube.com/watch?v=' + id; }
@@ -152,6 +164,7 @@ class YouTubeEngine @Inject constructor(
               var applied = null;
               function tick() {
                 var v = vid();
+                applyGain(v);
                 if (!v) return;
                 if (ad()) {
                   v.muted = true;

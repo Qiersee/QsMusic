@@ -279,7 +279,7 @@ class SpotifyEngine @Inject constructor(
             startIssued = true
             trace.mark(Step.PAGE)
             phase(Step.BRIDGE)
-            view.evaluateJavascript("typeof window.startSpotify === 'function' && (window.startSpotify(), true)") { result ->
+            view.evaluateJavascript("window.qsGain = $appGain; typeof window.startSpotify === 'function' && (window.startSpotify(), true)") { result ->
                 if (web === view && !deviceReady.isCompleted && result == "false") {
                     interrupted(ResultCode.JS_FAILED)
                 }
@@ -375,6 +375,14 @@ class SpotifyEngine @Inject constructor(
         view.resumeTimers()
         view.onResume()
         return true
+    }
+
+    private var appGain = 1f
+
+    fun setAppGain(value: Float) {
+        if (appGain == value) return
+        appGain = value.coerceIn(0f, 1f)
+        js("window.qsGain = $appGain; if (window.qs) qs.setVolume($appGain).catch(function(){});")
     }
 
     private fun js(code: String) {
@@ -484,7 +492,7 @@ class SpotifyEngine @Inject constructor(
               send('stage', 'SDK');
               var player = new Spotify.Player({
                 name: 'QsMusic',
-                volume: 1.0,
+                volume: typeof window.qsGain === 'number' ? window.qsGain : 1.0,
                 getOAuthToken: function (cb) { tokenCallbacks.push(cb); send("requestToken"); }
               });
               window.qs = player;

@@ -1,0 +1,35 @@
+<resources>
+    <string name="player_audio_info">オーディオ情報</string>
+    <string name="player_quality">音質の選択</string>
+    <string name="player_source">音源</string>
+    <string name="player_codec">コーデック</string>
+    <string name="player_sample_rate">サンプルレート</string>
+    <string name="player_bitrate">ビットレート</string>
+    <string name="player_peak">最大ビットレート</string>
+    <string name="player_channels">チャンネル数</string>
+    <string name="player_depth">ビット深度</string>
+    <string name="player_duration">再生時間</string>
+    <string name="player_lyric_source">歌詞の取得元</string>
+    <string name="player_match_lyrics">歌詞を手動で選択</string>
+    <string name="player_highest">最高</string>
+    <string name="player_medium">中</string>
+    <string name="player_low">低</string>
+    <string name="player_no_choices">他の音質はありません</string>
+    <string name="player_failed">音質を取得できません</string>
+    <string name="player_retry">再試行</string>
+    <string-array name="player_lyrics_menu">
+        <item>歌詞を検索</item>
+        <item>LRC を貼り付け</item>
+        <item>カスタム歌詞</item>
+        <item>自動検索に戻す</item>
+        <item>曲名または歌手</item>
+        <item>一致する歌詞がありません</item>
+        <item>ここに LRC を貼り付け…</item>
+        <item>貼り付け</item>
+        <item>歌詞を保存</item>
+        <item>残りのパートをスキップ</item>
+        <item>固定なし</item>
+        <item>フローティング歌詞</item>
+        <item>他のアプリの上に表示する権限を許可してください</item>
+    </string-array>
+</resources>

@@ -7,11 +7,14 @@ import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -68,13 +71,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.qsmusic.core.data.lyrics.LyricsRepository
 import app.qsmusic.core.designsystem.R
 import app.qsmusic.core.designsystem.component.Artwork
-import app.qsmusic.core.designsystem.component.LocalSheet
+import androidx.compose.foundation.layout.imePadding
 import app.qsmusic.core.designsystem.component.LocalTrackActions
-import app.qsmusic.core.designsystem.component.MorphAnchor
+import app.qsmusic.feature.player.R as PlayerR
+import androidx.compose.ui.res.stringResource
+import app.qsmusic.core.model.AudioQuality
+import app.qsmusic.core.data.player.selectedTier
 import app.qsmusic.core.designsystem.component.MorphMenuItem
 import app.qsmusic.core.designsystem.component.PlatformLogo
-import app.qsmusic.core.designsystem.component.pickDuration
-import app.qsmusic.core.designsystem.component.rememberMorphAnchor
+import app.qsmusic.core.designsystem.component.WheelPicker
 import app.qsmusic.core.designsystem.component.rememberTintPalette
 import app.qsmusic.core.designsystem.theme.Qs
 import app.qsmusic.core.model.AppSettings
@@ -82,6 +87,10 @@ import app.qsmusic.core.model.Lyrics
 import app.qsmusic.core.model.PlatformFeature
 import app.qsmusic.core.model.Source
 import app.qsmusic.core.model.Track
+import app.qsmusic.core.data.player.AudioOutputTiming
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import app.qsmusic.core.model.UiText
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
@@ -94,6 +103,7 @@ import kotlin.math.roundToInt
 @Composable
 internal fun PlayerToolsSheet(
     visible: Boolean,
+    initialPage: ToolPage,
     backdrop: Backdrop,
     track: Track?,
     lyrics: Lyrics?,
@@ -102,7 +112,6 @@ internal fun PlayerToolsSheet(
     currentLyricProvider: LyricsRepository.LyricProvider,
     player: PlayerViewModel,
     onDismiss: () -> Unit,
-    onOpenManualLyrics: () -> Unit,
 ) {
     val anim = remember { Animatable(0f) }
     val dragOffset = remember { Animatable(0f) }
@@ -121,10 +130,31 @@ internal fun PlayerToolsSheet(
         }
     }
     if (!shown) return
-    BackHandler(enabled = visible) { onDismiss() }
+    var page by remember(track?.key) { mutableStateOf(initialPage) }
+    var menu by remember(track?.key) { mutableStateOf<ToolMenu?>(null) }
+    val nested = menu != null || page != ToolPage.Main
+    fun back() {
+        if (page == ToolPage.Manual && initialPage == ToolPage.Lyrics) {
+            page = ToolPage.Lyrics
+        } else if (nested && initialPage == ToolPage.Main) {
+            menu = null
+            page = ToolPage.Main
+        } else onDismiss()
+    }
+    BackHandler(enabled = visible) { back() }
+    val words = androidx.compose.ui.res.stringArrayResource(PlayerR.array.player_lyrics_menu)
+    val lyricsTitle = stringResource(PlayerR.string.player_lyric_source)
+    val infoTitle = stringResource(PlayerR.string.player_audio_info)
+    val title = menu?.title ?: when (page) {
+        ToolPage.Lyrics -> lyricsTitle
+        ToolPage.Audio -> infoTitle
+        ToolPage.Manual -> stringResource(PlayerR.string.player_match_lyrics)
+        ToolPage.Duration -> UiText.CustomTimer()
+        ToolPage.Timing -> UiText.LyricsTiming()
+        ToolPage.Main -> ""
+    }
 
     val context = LocalContext.current
-    val sheetHost = LocalSheet.current
     val trackActions = LocalTrackActions.current
     val density = LocalDensity.current
     val screenH = LocalConfiguration.current.screenHeightDp.dp
@@ -144,14 +174,21 @@ internal fun PlayerToolsSheet(
     val offsets by player.lyricOffsets.collectAsStateWithLifecycle()
     val lyricOffsetMs = track?.let { offsets[it.key] } ?: 0L
 
-    val sourceAnchor = rememberMorphAnchor()
-    val pinAnchor = rememberMorphAnchor()
-    val timerAnchor = rememberMorphAnchor()
-    val lyricSourceAnchor = rememberMorphAnchor()
-    val lyricOffsetAnchor = rememberMorphAnchor()
-    val downloadAnchor = rememberMorphAnchor()
 
-    val scrollState = rememberScrollState()
+    val mainScroll = rememberScrollState()
+    val detailScroll = rememberScrollState()
+    val audioPage = page == ToolPage.Audio || page == ToolPage.Timing
+    val slide = remember { Animatable(1f) }
+    var wasAudio by remember { mutableStateOf(audioPage) }
+    LaunchedEffect(audioPage) {
+        if (wasAudio != audioPage) {
+            wasAudio = audioPage
+            slide.snapTo(0f)
+            slide.animateTo(1f, tween(240))
+        }
+    }
+    val scrollState = if (nested) detailScroll else mainScroll
+    LaunchedEffect(title) { if (nested) detailScroll.scrollTo(0) }
     val nestedDismiss = remember(scrollState, dismissThresholdPx) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -187,7 +224,7 @@ internal fun PlayerToolsSheet(
 
     val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
-    Box(Modifier.fillMaxSize()) {
+    Box(if (page == ToolPage.Manual) Modifier.fillMaxSize().imePadding() else Modifier.fillMaxSize()) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -213,7 +250,7 @@ internal fun PlayerToolsSheet(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .heightIn(max = screenH * 0.80f)
+                .heightIn(max = screenH * (if (nested) .88f else .80f))
                 .offset { IntOffset(0, (((1f - anim.value) * slidePx) + dragOffset.value).roundToInt().coerceAtLeast(0)) }
                 .graphicsLayer { alpha = anim.value.coerceIn(0f, 1f) }
                 .drawBackdrop(
@@ -299,294 +336,336 @@ internal fun PlayerToolsSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .animateContentSize(animationSpec = tween(240), alignment = Alignment.BottomCenter)
+                    .graphicsLayer {
+                        alpha = slide.value
+                        translationX = (1f - slide.value) * (if (audioPage) 32.dp else (-32).dp).toPx()
+                    }
                     .verticalScroll(scrollState)
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                SheetGroup(groupBg) {
-                    var needsDivider = false
-
-                    if (player.hasMoreBiliParts()) {
-                        ToolsRow(
-                            icon = R.drawable.ic_next,
-                            title = "跳过本视频剩余分 P",
-                            onSurface = onSurface,
-                            onSurfaceMuted = onSurfaceMuted,
-                            showChevron = false,
-                        ) {
-                            player.skipRemainingBiliParts()
-                            onDismiss()
-                        }
-                        needsDivider = true
+                if (nested && track != null) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (initialPage == ToolPage.Main || page == ToolPage.Manual) {
+                            Box(Modifier.size(40.dp).clip(CircleShape).clickable { back() },
+                                contentAlignment = Alignment.Center) {
+                                Icon(painterResource(R.drawable.ic_back), UiText.Back(), Modifier.size(18.dp), tint = onSurface)
+                            }
+                        } else Spacer(Modifier.width(12.dp))
+                        Text(title, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = onSurface)
                     }
-
-                    val otherSources = remember(track?.source, settings) {
-                        track?.let { t ->
-                            player.otherSourcesOf(t.source)
-                                .filter { settings.isFeatureEnabled(it, PlatformFeature.Playback) }
-                        }.orEmpty()
+                    val active = menu
+                    if (page == ToolPage.Audio) {
+                        SheetGroup(groupBg) { StreamRows(track, player, onSurface, onSurfaceMuted, hairline) }
                     }
-                    if (track != null && otherSources.isNotEmpty()) {
-                        if (needsDivider) SheetInsetDivider(hairline)
-                        ToolsRow(
-                            icon = R.drawable.ic_music_note,
-                            title = UiText.SwitchSource(),
-                            value = track.source.label,
-                            anchor = sourceAnchor,
-                            onSurface = onSurface,
-                            onSurfaceMuted = onSurfaceMuted,
-                        ) {
-                            sourceAnchor.open(
-                                otherSources.map { target ->
-                                    MorphMenuItem(target.label) {
-                                        player.switchSource(track, target)
+                    if (page == ToolPage.Manual) {
+                        ManualLyricsContent(onSurface, track, player, onDismiss)
+                    } else if (page == ToolPage.Timing) {
+                        TimingPanel(player, track.key, groupBg, onSurface, onSurfaceMuted, hairline)
+                    } else if (page != ToolPage.Audio) SheetGroup(groupBg) {
+                        androidx.compose.runtime.CompositionLocalProvider(LocalToolTint provides onSurface) {
+                            when {
+                                active != null -> OptionRows(active.items, onSurface, hairline) { menu = null }
+                                page == ToolPage.Duration -> {
+                                    val start = sleepTimer?.takeIf { it > 0 } ?: 90
+                                    var hours by remember { mutableStateOf(start / 60) }
+                                    var minutes by remember { mutableStateOf(start % 60) }
+                                    val total = hours * 60 + minutes
+                                    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                        contentAlignment = Alignment.Center) {
+                                        Box(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(12.dp)).background(groupBg))
+                                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            WheelPicker(24, hours, { it.toString() }, { hours = it }, Modifier.weight(1f), onSurface)
+                                            Text(UiText.HoursUnit(), color = onSurfaceMuted)
+                                            WheelPicker(60, minutes, { it.toString() }, { minutes = it }, Modifier.weight(1f), onSurface)
+                                            Text(UiText.MinutesUnit(), color = onSurfaceMuted)
+                                        }
+                                    }
+                                    HorizontalDivider(thickness = .5.dp, color = hairline)
+                                    Box(Modifier.fillMaxWidth().clickable(enabled = total > 0) {
+                                        player.setSleepTimer(total)
                                         onDismiss()
+                                    }.height(54.dp), contentAlignment = Alignment.Center) {
+                                        Text(UiText.Start(), color = if (total > 0) onSurface else onSurfaceMuted,
+                                            fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                                     }
-                                },
-                                width = 200.dp,
-                                bare = true,
-                            ) { AnchorValueGhost(track.source.label, onSurfaceMuted) }
-                        }
-                        needsDivider = true
-                    }
-
-                    val pinnable = player.pinnableSources()
-                    if (pinnable.size > 1) {
-                        if (needsDivider) SheetInsetDivider(hairline)
-                        val pinVal = if (settings.pinnedSources.isEmpty()) "未固定" else "${settings.pinnedSources.size} 个平台"
-                        ToolsRow(
-                            icon = R.drawable.ic_reorder,
-                            title = UiText.PinSources(),
-                            value = pinVal,
-                            anchor = pinAnchor,
-                            onSurface = onSurface,
-                            onSurfaceMuted = onSurfaceMuted,
-                        ) {
-                            pinAnchor.open(
-                                listOf(
-                                    MorphMenuItem(UiText.UnpinAll(), keepOpen = true, trailing = { ToolsPinCheck(player, null) }) {
-                                        player.clearPinnedSources()
-                                    },
-                                ) + pinnable.map { src ->
-                                    MorphMenuItem(src.label, keepOpen = true, trailing = { ToolsPinCheck(player, src) }) {
-                                        player.togglePinnedSource(src)
-                                    }
-                                },
-                                width = 210.dp,
-                                bare = true,
-                            ) { AnchorValueGhost(pinVal, onSurfaceMuted) }
-                        }
-                        needsDivider = true
-                    }
-
-                    if (needsDivider) SheetInsetDivider(hairline)
-                    val timerVal = when (sleepTimer) {
-                        null -> UiText.Off()
-                        0 -> UiText.EndOfSong()
-                        else -> formatTimerMinutes(sleepTimer)
-                    }
-                    ToolsRow(
-                        icon = R.drawable.ic_history,
-                        title = UiText.SleepTimer(),
-                        value = timerVal,
-                        anchor = timerAnchor,
-                        onSurface = onSurface,
-                        onSurfaceMuted = onSurfaceMuted,
-                    ) {
-                        val custom = sleepTimer?.takeIf { it !in listOf(0, 15, 30, 45, 60) }
-                        timerAnchor.open(
-                            listOf(
-                                null to UiText.Off(),
-                                15 to UiText.Minutes(15),
-                                30 to UiText.Minutes(30),
-                                45 to UiText.Minutes(45),
-                                60 to UiText.Minutes(60),
-                                0 to UiText.EndOfSong(),
-                            ).map { (mins, lbl) ->
-                                MorphMenuItem(lbl, checked = sleepTimer == mins) { player.setSleepTimer(mins) }
-                            } + MorphMenuItem(
-                                if (custom != null) UiText.CustomTimer() + " · " + formatTimerMinutes(custom) else UiText.CustomTimer() + "…",
-                                checked = custom != null,
-                            ) {
-                                onDismiss()
-                                sheetHost.pickDuration(UiText.SleepTimer(), custom ?: 90) { player.setSleepTimer(it) }
-                            },
-                            width = 210.dp,
-                            bare = true,
-                        ) { AnchorValueGhost(timerVal, onSurfaceMuted) }
-                    }
-                }
-
-                if (track != null) {
-                    SheetGroup(groupBg) {
-                        ToolsRow(
-                            icon = R.drawable.ic_lyrics,
-                            title = "切换歌词源",
-                            value = currentLyricProvider.label,
-                            anchor = lyricSourceAnchor,
-                            onSurface = onSurface,
-                            onSurfaceMuted = onSurfaceMuted,
-                        ) {
-                            lyricSourceAnchor.open(
-                                player.availableLyricProviders().map { prov ->
-                                    MorphMenuItem(prov.label, checked = prov == currentLyricProvider) {
-                                        player.setLyricProvider(track.key, prov)
-                                    }
-                                },
-                                width = 200.dp,
-                                bare = true,
-                            ) { AnchorValueGhost(currentLyricProvider.label, onSurfaceMuted) }
-                        }
-
-                        SheetInsetDivider(hairline)
-                        val offsetVal = formatLyricOffset(lyricOffsetMs)
-                        ToolsRow(
-                            icon = R.drawable.ic_lyrics_timing,
-                            title = UiText.LyricsTiming(),
-                            value = offsetVal,
-                            anchor = lyricOffsetAnchor,
-                            onSurface = onSurface,
-                            onSurfaceMuted = onSurfaceMuted,
-                        ) {
-                            lyricOffsetAnchor.open(
-                                listOf(
-                                    MorphMenuItem(UiText.CurrentOffset(), keepOpen = true, trailing = { ToolsOffsetBadge(player, track.key) }) {},
-                                    MorphMenuItem(UiText.EarlierS(String.format("%.1f", 0.1)), keepOpen = true) { player.adjustLyricOffset(track.key, 100L) },
-                                    MorphMenuItem(UiText.LaterS(String.format("%.1f", 0.1)), keepOpen = true) { player.adjustLyricOffset(track.key, -100L) },
-                                    MorphMenuItem(UiText.EarlierS(String.format("%.1f", 0.5)), keepOpen = true) { player.adjustLyricOffset(track.key, 500L) },
-                                    MorphMenuItem(UiText.LaterS(String.format("%.1f", 0.5)), keepOpen = true) { player.adjustLyricOffset(track.key, -500L) },
-                                    MorphMenuItem(UiText.ResetTiming(), keepOpen = true) { player.resetLyricOffset(track.key) },
-                                ),
-                                width = 220.dp,
-                                bare = true,
-                            ) { AnchorValueGhost(offsetVal, onSurfaceMuted) }
-                        }
-
-                        SheetInsetDivider(hairline)
-                        ToolsRow(
-                            icon = R.drawable.ic_search,
-                            title = "手动匹配歌词",
-                            onSurface = onSurface,
-                            onSurfaceMuted = onSurfaceMuted,
-                        ) {
-                            onDismiss()
-                            onOpenManualLyrics()
-                        }
-
-                        SheetInsetDivider(hairline)
-                        ToolsRow(
-                            icon = R.drawable.ic_lyrics,
-                            title = "悬浮歌词",
-                            value = if (settings.desktopLyrics) UiText.On() else UiText.Off(),
-                            showChevron = false,
-                            onSurface = onSurface,
-                            onSurfaceMuted = onSurfaceMuted,
-                        ) {
-                            val want = !settings.desktopLyrics
-                            if (want && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) {
-                                Toast.makeText(context, "请先授予「悬浮窗」权限", Toast.LENGTH_SHORT).show()
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(
-                                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                            Uri.parse("package:${context.packageName}"),
-                                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                    )
                                 }
-                            } else {
-                                player.setDesktopLyrics(want)
+                                page == ToolPage.Lyrics -> {
+                                    val match = stringResource(PlayerR.string.player_match_lyrics)
+                                    OptionRows(player.availableLyricProviders().map { provider ->
+                                        MorphMenuItem(provider.label, checked = provider == currentLyricProvider) {
+                                            player.setLyricProvider(track.key, provider)
+                                        }
+                                    } + MorphMenuItem(match, R.drawable.ic_search, keepOpen = true) { page = ToolPage.Manual },
+                                        onSurface, hairline, onDismiss)
+                                }
                             }
                         }
                     }
-
+                } else {
                     SheetGroup(groupBg) {
-                        var hasPrev = false
-                        if (player.canCache(track)) {
-                            val prog = cacheProgress[track.key]
-                            val cached = cacheVersion.let { player.cachedQuality(track) }
+                        var needsDivider = false
+
+                        if (player.hasMoreBiliParts()) {
                             ToolsRow(
-                                icon = R.drawable.ic_cache,
-                                title = when {
-                                    prog != null -> UiText.CachingProgress((prog * 100).toInt())
-                                    cached != null -> UiText.RemoveFromCache()
-                                    else -> UiText.CacheThisSong()
-                                },
-                                value = cached?.label,
+                                icon = R.drawable.ic_next,
+                                title = words[9],
+                                onSurface = onSurface,
+                                onSurfaceMuted = onSurfaceMuted,
                                 showChevron = false,
-                                onSurface = onSurface,
-                                onSurfaceMuted = onSurfaceMuted,
                             ) {
-                                when {
-                                    prog != null -> Unit
-                                    cached != null -> player.removeFromCache(track)
-                                    else -> player.cacheNow(track)
-                                }
+                                player.skipRemainingBiliParts()
+                                onDismiss()
                             }
-                            hasPrev = true
+                            needsDivider = true
                         }
 
-                        val dlSources = trackActions?.downloadSources(track).orEmpty()
-                        if (dlSources.isNotEmpty()) {
-                            if (hasPrev) SheetInsetDivider(hairline)
+                        val otherSources = remember(track?.source, settings) {
+                            track?.let { t ->
+                                player.otherSourcesOf(t.source)
+                                    .filter { settings.isFeatureEnabled(it, PlatformFeature.Playback) }
+                            }.orEmpty()
+                        }
+                        if (track != null && otherSources.isNotEmpty()) {
+                            if (needsDivider) SheetInsetDivider(hairline)
                             ToolsRow(
-                                icon = R.drawable.ic_download,
-                                title = UiText.Download(),
-                                value = dlSources.first().label,
-                                anchor = downloadAnchor,
+                                icon = R.drawable.ic_music_note,
+                                title = UiText.SwitchSource(),
+                                value = track.source.label,
                                 onSurface = onSurface,
                                 onSurfaceMuted = onSurfaceMuted,
                             ) {
-                                downloadAnchor.open(
-                                    dlSources.map { src ->
-                                        MorphMenuItem(src.label) {
-                                            trackActions?.downloadFrom(listOf(track), src)
+                                menu = ToolMenu(UiText.SwitchSource(),
+                                    otherSources.map { target ->
+                                        MorphMenuItem(target.label) {
+                                            player.switchSource(track, target)
                                             onDismiss()
                                         }
                                     },
-                                    width = 200.dp,
-                                    bare = true,
-                                ) { AnchorValueGhost(dlSources.first().label, onSurfaceMuted) }
+                                )
                             }
-                            hasPrev = true
+                            needsDivider = true
                         }
 
-                        if (hasPrev) SheetInsetDivider(hairline)
-                        ToolsRow(
-                            icon = R.drawable.ic_share,
-                            title = UiText.ShareSong(),
-                            showChevron = false,
-                            onSurface = onSurface,
-                            onSurfaceMuted = onSurfaceMuted,
-                        ) {
-                            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, player.shareText(track))
-                            context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                            onDismiss()
+                        val pinnable = player.pinnableSources()
+                        if (pinnable.size > 1) {
+                            if (needsDivider) SheetInsetDivider(hairline)
+                            val pinVal = if (settings.pinnedSources.isEmpty()) words[10] else settings.pinnedSources.size.toString()
+                            ToolsRow(
+                                icon = R.drawable.ic_reorder,
+                                title = UiText.PinSources(),
+                                value = pinVal,
+                                onSurface = onSurface,
+                                onSurfaceMuted = onSurfaceMuted,
+                            ) {
+                                menu = ToolMenu(UiText.PinSources(),
+                                    listOf(
+                                        MorphMenuItem(UiText.UnpinAll(), keepOpen = true, trailing = { ToolsPinCheck(player, null) }) {
+                                            player.clearPinnedSources()
+                                        },
+                                    ) + pinnable.map { src ->
+                                        MorphMenuItem(src.label, keepOpen = true, trailing = { ToolsPinCheck(player, src) }) {
+                                            player.togglePinnedSource(src)
+                                        }
+                                    },
+                                )
+                            }
+                            needsDivider = true
                         }
 
+                        if (needsDivider) SheetInsetDivider(hairline)
+                        ToolsRow(icon = R.drawable.ic_screen_awake, title = stringResource(PlayerR.string.keep_screen_on),
+                            showChevron = false, toggle = settings.keepScreenOn,
+                            onSurface = onSurface, onSurfaceMuted = onSurfaceMuted) {
+                            player.setKeepScreenOn(!settings.keepScreenOn)
+                        }
                         SheetInsetDivider(hairline)
+                        val timerVal = when (sleepTimer) {
+                            null -> UiText.Off()
+                            0 -> UiText.EndOfSong()
+                            else -> formatTimerMinutes(sleepTimer)
+                        }
                         ToolsRow(
-                            icon = R.drawable.ic_lyrics,
-                            title = UiText.ShareLyrics(),
-                            showChevron = false,
+                            icon = R.drawable.ic_history,
+                            title = UiText.SleepTimer(),
+                            value = timerVal,
                             onSurface = onSurface,
                             onSurfaceMuted = onSurfaceMuted,
                         ) {
-                            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, player.shareLyricsText(track, lyrics))
-                            context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                            onDismiss()
+                            val custom = sleepTimer?.takeIf { it !in listOf(0, 15, 30, 45, 60) }
+                            menu = ToolMenu(UiText.SleepTimer(),
+                                listOf(
+                                    null to UiText.Off(),
+                                    15 to UiText.Minutes(15),
+                                    30 to UiText.Minutes(30),
+                                    45 to UiText.Minutes(45),
+                                    60 to UiText.Minutes(60),
+                                    0 to UiText.EndOfSong(),
+                                ).map { (mins, lbl) ->
+                                    MorphMenuItem(lbl, checked = sleepTimer == mins) { player.setSleepTimer(mins) }
+                                } + MorphMenuItem(
+                                    if (custom != null) UiText.CustomTimer() + " · " + formatTimerMinutes(custom) else UiText.CustomTimer() + "…",
+                                    checked = custom != null,
+                                ) {
+                                    page = ToolPage.Duration
+                                },
+                            )
                         }
+                    }
 
-                        if (track.coverUrl != null) {
+                    if (track != null) {
+                        SheetGroup(groupBg) {
+                            ToolsRow(
+                                icon = R.drawable.ic_lyrics,
+                                title = lyricsTitle,
+                                value = currentLyricProvider.label,
+                                onSurface = onSurface,
+                                onSurfaceMuted = onSurfaceMuted,
+                            ) {
+                                menu = ToolMenu(lyricsTitle,
+                                    player.availableLyricProviders().map { prov ->
+                                        MorphMenuItem(prov.label, checked = prov == currentLyricProvider) {
+                                            player.setLyricProvider(track.key, prov)
+                                        }
+                                    },
+                                )
+                            }
+
+                            SheetInsetDivider(hairline)
+                            val offsetVal = formatLyricOffset(lyricOffsetMs)
+                            ToolsRow(
+                                icon = R.drawable.ic_lyrics_timing,
+                                title = UiText.LyricsTiming(),
+                                value = offsetVal,
+                                onSurface = onSurface,
+                                onSurfaceMuted = onSurfaceMuted,
+                            ) {
+                                page = ToolPage.Timing
+                            }
+
                             SheetInsetDivider(hairline)
                             ToolsRow(
-                                icon = R.drawable.ic_download_cover,
-                                title = UiText.DownloadAlbumCover(),
+                                icon = R.drawable.ic_search,
+                                title = stringResource(PlayerR.string.player_match_lyrics),
+                                onSurface = onSurface,
+                                onSurfaceMuted = onSurfaceMuted,
+                            ) {
+                                page = ToolPage.Manual
+                            }
+
+                            SheetInsetDivider(hairline)
+                            ToolsRow(
+                                icon = R.drawable.ic_lyrics,
+                                title = words[11],
+                                value = if (settings.desktopLyrics) UiText.On() else UiText.Off(),
                                 showChevron = false,
                                 onSurface = onSurface,
                                 onSurfaceMuted = onSurfaceMuted,
                             ) {
-                                player.saveCover(track)
+                                val want = !settings.desktopLyrics
+                                if (want && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) {
+                                    Toast.makeText(context, words[12], Toast.LENGTH_SHORT).show()
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(
+                                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                Uri.parse("package:${context.packageName}"),
+                                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                        )
+                                    }
+                                } else {
+                                    player.setDesktopLyrics(want)
+                                }
+                            }
+                        }
+
+                        SheetGroup(groupBg) {
+                            ToolsRow(icon = R.drawable.ic_info, title = infoTitle,
+                                onSurface = onSurface, onSurfaceMuted = onSurfaceMuted) { page = ToolPage.Audio }
+                            if (player.canCache(track)) {
+                                SheetInsetDivider(hairline)
+                                val prog = cacheProgress[track.key]
+                                val cached = cacheVersion.let { player.cachedQuality(track) }
+                                ToolsRow(
+                                    icon = R.drawable.ic_cache,
+                                    title = when {
+                                        prog != null -> UiText.CachingProgress((prog * 100).toInt())
+                                        cached != null -> UiText.RemoveFromCache()
+                                        else -> UiText.CacheThisSong()
+                                    },
+                                    value = cached?.label,
+                                    showChevron = false,
+                                    onSurface = onSurface,
+                                    onSurfaceMuted = onSurfaceMuted,
+                                ) {
+                                    when {
+                                        prog != null -> Unit
+                                        cached != null -> player.removeFromCache(track)
+                                        else -> player.cacheNow(track)
+                                    }
+                                }
+                            }
+
+                            val dlSources = trackActions?.downloadSources(track).orEmpty()
+                            if (dlSources.isNotEmpty()) {
+                                SheetInsetDivider(hairline)
+                                ToolsRow(
+                                    icon = R.drawable.ic_download,
+                                    title = UiText.Download(),
+                                    value = dlSources.first().label,
+                                    onSurface = onSurface,
+                                    onSurfaceMuted = onSurfaceMuted,
+                                ) {
+                                    menu = ToolMenu(UiText.Download(),
+                                        dlSources.map { src ->
+                                            MorphMenuItem(src.label) {
+                                                trackActions?.downloadFrom(listOf(track), src)
+                                                onDismiss()
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+
+                            SheetInsetDivider(hairline)
+                            ToolsRow(
+                                icon = R.drawable.ic_share,
+                                title = UiText.ShareSong(),
+                                showChevron = false,
+                                onSurface = onSurface,
+                                onSurfaceMuted = onSurfaceMuted,
+                            ) {
+                                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, player.shareText(track))
+                                context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                                 onDismiss()
+                            }
+
+                            SheetInsetDivider(hairline)
+                            ToolsRow(
+                                icon = R.drawable.ic_lyrics,
+                                title = UiText.ShareLyrics(),
+                                showChevron = false,
+                                onSurface = onSurface,
+                                onSurfaceMuted = onSurfaceMuted,
+                            ) {
+                                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, player.shareLyricsText(track, lyrics))
+                                context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                onDismiss()
+                            }
+
+                            if (track.coverUrl != null) {
+                                SheetInsetDivider(hairline)
+                                ToolsRow(
+                                    icon = R.drawable.ic_download_cover,
+                                    title = UiText.DownloadAlbumCover(),
+                                    showChevron = false,
+                                    onSurface = onSurface,
+                                    onSurfaceMuted = onSurfaceMuted,
+                                ) {
+                                    player.saveCover(track)
+                                    onDismiss()
+                                }
                             }
                         }
                     }
@@ -597,11 +676,120 @@ internal fun PlayerToolsSheet(
     }
 }
 
+private val LocalToolTint = androidx.compose.runtime.staticCompositionLocalOf { Color.White }
+
+internal enum class ToolPage { Main, Lyrics, Audio, Manual, Duration, Timing }
+private data class ToolMenu(val title: String, val items: List<MorphMenuItem>)
+
 @Composable
-private fun AnchorValueGhost(text: String, color: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(text, fontSize = 13.sp, color = color, maxLines = 1)
+private fun OptionRows(
+    items: List<MorphMenuItem>, foreground: Color, divider: Color, close: () -> Unit,
+) {
+    items.forEachIndexed { index, item ->
+        if (index > 0) SheetInsetDivider(divider)
+        Row(
+            Modifier.fillMaxWidth().clickable {
+                if (!item.keepOpen) close()
+                item.onClick()
+            }.heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            item.icon?.let {
+                Icon(painterResource(it), null, Modifier.size(20.dp), tint = foreground)
+                Spacer(Modifier.width(12.dp))
+            }
+            Text(item.label, Modifier.weight(1f), color = foreground, fontSize = 15.sp)
+            item.trailing?.invoke()
+            if (item.checked) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(18.dp), tint = foreground)
+        }
     }
+}
+
+@Composable
+private fun StreamRows(track: Track, player: PlayerViewModel, foreground: Color, muted: Color, divider: Color) {
+    val current by app.qsmusic.core.data.player.PlaybackDetails.format.collectAsStateWithLifecycle()
+    val audio = current?.takeIf { it.key == track.key }
+    val rows = mutableListOf(stringResource(PlayerR.string.player_source) to track.source.label)
+    if (audio != null) {
+        if (audio.codec.isNotBlank()) rows += stringResource(PlayerR.string.player_codec) to
+            listOfNotNull(audio.codec, audio.codecs?.takeIf { it.isNotBlank() && !it.equals(audio.codec, true) }).joinToString(" · ")
+        if (audio.sampleRate > 0) rows += stringResource(PlayerR.string.player_sample_rate) to "${audio.sampleRate} Hz"
+        if (audio.bitrate > 0) rows += stringResource(PlayerR.string.player_bitrate) to "${(audio.bitrate + 500L) / 1000} kbps"
+        if (audio.peak > 0 && audio.peak != audio.bitrate) rows += stringResource(PlayerR.string.player_peak) to "${(audio.peak + 500L) / 1000} kbps"
+        if (audio.channels > 0) rows += stringResource(PlayerR.string.player_channels) to audio.channels.toString()
+        if (audio.bits > 0) rows += stringResource(PlayerR.string.player_depth) to "${audio.bits} bit"
+    }
+    val duration = player.state.value.takeIf { it.track?.key == track.key && it.durationMs > 0 }?.durationMs ?: track.durationMs
+    if (duration > 0) rows += stringResource(PlayerR.string.player_duration) to formatTime(duration)
+    rows.forEachIndexed { index, (name, value) ->
+        if (index > 0) HorizontalDivider(Modifier.padding(start = 16.dp), thickness = .5.dp, color = divider)
+        Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(name, Modifier.weight(1f), color = muted, fontSize = 14.sp)
+            Text(value, Modifier.weight(1.35f), color = foreground, fontSize = 15.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.End, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+@Composable
+internal fun qualityMenu(track: Track?, player: PlayerViewModel, settings: AppSettings, title: String, enabled: Boolean): Modifier {
+    val anchor = app.qsmusic.core.designsystem.component.rememberMorphAnchor()
+    val session by player.sessionQuality.collectAsStateWithLifecycle()
+    val info by app.qsmusic.core.data.player.PlaybackDetails.format.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val window = androidx.compose.ui.platform.LocalWindowInfo.current
+    val measure = androidx.compose.ui.text.rememberTextMeasurer()
+    var loading by remember(track?.key) { mutableStateOf(false) }
+    LaunchedEffect(loading, track?.key, enabled) {
+        if (!loading || track == null || !enabled) {
+            loading = false
+            return@LaunchedEffect
+        }
+        try {
+            val options = kotlinx.coroutines.withTimeoutOrNull(8000L) { player.availableQuality(track) }
+            if (options.isNullOrEmpty()) {
+                android.widget.Toast.makeText(context, if (options == null) PlayerR.string.player_failed
+                    else PlayerR.string.player_no_choices, android.widget.Toast.LENGTH_SHORT).show()
+                return@LaunchedEffect
+            }
+            val preferred = player.effectiveQuality(settings, session)
+            val chosen = options.selectedTier(preferred, info?.takeIf { it.key == track.key && track.source != Source.Qishui })
+            val items = options.map { option ->
+                val label = if (track.source == Source.Qishui) context.getString(when (option.quality) {
+                    AudioQuality.Standard -> PlayerR.string.player_low
+                    AudioQuality.Exhigh -> PlayerR.string.player_medium
+                    else -> PlayerR.string.player_highest
+                }) else option.quality.label
+                MorphMenuItem(listOf(label, option.rate).filter { it.isNotBlank() }.joinToString("  ·  "),
+                    checked = option == chosen) {
+                    player.switchQuality(track, option.quality)
+                }
+            }
+            val widest = items.maxOf {
+                measure.measure(androidx.compose.ui.text.AnnotatedString(it.label),
+                    style = androidx.compose.ui.text.TextStyle(fontSize = 16.sp), softWrap = false).size.width
+            }
+            val width = with(density) {
+                (widest.toDp() + 84.dp).coerceAtLeast(150.dp)
+                    .coerceAtMost((window.containerSize.width.toDp() - 24.dp).coerceAtLeast(1.dp))
+            }
+            anchor.open(items, width = width, bare = true) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(title, fontSize = 11.sp, color = Color.White, maxLines = 1)
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            android.widget.Toast.makeText(context, PlayerR.string.player_failed, android.widget.Toast.LENGTH_SHORT).show()
+        } finally {
+            loading = false
+        }
+    }
+    return anchor.modifier.graphicsLayer { alpha = if (loading) .5f else 1f }
+        .clickable(interactionSource = null, indication = null, enabled = enabled && track != null && !loading) { loading = true }
 }
 
 @Composable
@@ -609,16 +797,91 @@ private fun ToolsPinCheck(player: PlayerViewModel, source: Source?) {
     val s by player.settings.collectAsStateWithLifecycle()
     val checked = if (source == null) s.pinnedSources.isEmpty() else source in s.pinnedSources
     if (checked) {
-        Icon(painterResource(R.drawable.ic_check), null, Modifier.size(16.dp), tint = Qs.colors.label)
+        Icon(painterResource(R.drawable.ic_check), null, Modifier.size(16.dp), tint = LocalToolTint.current)
     }
 }
 
 @Composable
-private fun ToolsOffsetBadge(player: PlayerViewModel, trackKey: String) {
+private fun TimingPanel(
+    player: PlayerViewModel, trackKey: String, background: Color, tint: Color, muted: Color, line: Color,
+) {
+    val words = androidx.compose.ui.res.stringArrayResource(PlayerR.array.device_timing)
     val offsets by player.lyricOffsets.collectAsStateWithLifecycle()
-    val ms = offsets[trackKey] ?: 0L
-    Text(formatLyricOffset(ms), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Qs.colors.secondaryLabel)
+    val output by AudioOutputTiming.current.collectAsStateWithLifecycle()
+    val songMs = offsets[trackKey] ?: 0L
+    SheetGroup(background) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(words[1], Modifier.weight(1f), color = tint, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Text(formatLyricOffset(songMs), color = tint, fontSize = 15.sp)
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            for (delta in listOf(-500L, -100L, 100L, 500L)) {
+                Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp))
+                    .clickable { player.adjustLyricOffset(trackKey, delta) }, contentAlignment = Alignment.Center) {
+                    Text(formatLyricOffset(delta), color = tint, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+        HorizontalDivider(color = line, thickness = 0.5.dp)
+        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = songMs != 0L) {
+            player.resetLyricOffset(trackKey)
+        }, contentAlignment = Alignment.Center) {
+            Text(UiText.ResetTiming(), color = if (songMs == 0L) muted else tint, fontSize = 14.sp)
+        }
+    }
+    SheetGroup(background) {
+        val device = output
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(words[0], color = tint, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Text(if (device == null) words[4] else device.label.ifBlank { words[5 + device.kind.ordinal] },
+                    color = muted, fontSize = 13.sp, maxLines = 2)
+            }
+            if (device != null) Text(signedMillis(device.offsetMs), color = tint, fontSize = 15.sp)
+        }
+        if (device != null) androidx.compose.runtime.key(device.key) {
+            var editing by remember { mutableStateOf<Int?>(null) }
+            androidx.compose.runtime.DisposableEffect(device.key) {
+                onDispose { if (editing != null) AudioOutputTiming.discardPreview(device.key) }
+            }
+            HorizontalDivider(color = line, thickness = 0.5.dp)
+            ToolsRow(icon = R.drawable.ic_lyrics_timing, title = UiText.Automatic(),
+                showChevron = false, toggle = device.manualMs == null,
+                onSurface = tint, onSurfaceMuted = muted) {
+                editing = null
+                AudioOutputTiming.setOffset(device.key, if (device.manualMs == null) 0 else null)
+            }
+            androidx.compose.material3.Slider(
+                value = device.offsetMs.toFloat(), valueRange = -500f..500f, steps = 99,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).semantics {
+                    contentDescription = words[0]
+                    stateDescription = signedMillis(device.offsetMs)
+                },
+                colors = androidx.compose.material3.SliderDefaults.colors(
+                    thumbColor = tint, activeTrackColor = tint, inactiveTrackColor = tint.copy(alpha = .18f),
+                    activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent),
+                onValueChange = {
+                    val next = kotlin.math.round(it / 10f).toInt() * 10
+                    editing = next
+                    AudioOutputTiming.setOffset(device.key, next, persist = false)
+                },
+                onValueChangeFinished = {
+                    editing?.let { AudioOutputTiming.setOffset(device.key, it) }
+                    editing = null
+                },
+            )
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(words[2], color = muted, fontSize = 13.sp)
+                Text(words[3], color = muted, fontSize = 13.sp)
+            }
+        }
+    }
 }
+
+private fun signedMillis(ms: Long) = (if (ms > 0) "+" else "") + ms + " ms"
 
 @Composable
 private fun SheetGroup(
@@ -648,8 +911,8 @@ private fun ToolsRow(
     icon: Int,
     title: String,
     value: String? = null,
-    anchor: MorphAnchor? = null,
     showChevron: Boolean = true,
+    toggle: Boolean? = null,
     onSurface: Color,
     onSurfaceMuted: Color,
     onClick: () -> Unit,
@@ -658,7 +921,8 @@ private fun ToolsRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
-            .clickable(onClick = onClick)
+            .then(if (toggle == null) Modifier.clickable(onClick = onClick)
+                else Modifier.toggleable(toggle, role = androidx.compose.ui.semantics.Role.Switch) { onClick() })
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -679,7 +943,7 @@ private fun ToolsRow(
             modifier = Modifier.weight(1f),
         )
         Row(
-            modifier = anchor?.modifier ?: Modifier,
+            modifier = Modifier,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (!value.isNullOrBlank()) {
@@ -692,6 +956,7 @@ private fun ToolsRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            if (toggle != null) app.qsmusic.core.designsystem.component.QsSwitch(toggle)
             if (showChevron) {
                 Spacer(Modifier.width(6.dp))
                 Icon(

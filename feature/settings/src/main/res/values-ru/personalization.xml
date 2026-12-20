@@ -26,7 +26,7 @@
     <string name="player_style_circle">Круг</string>
     <string name="surface_material">Материал</string>
     <string name="surface_hsv">Оттенок|Насыщенность|Яркость</string>
-    <string name="audio_settings">Звук и качество</string>
+    <string name="audio_settings">Воспроизведение и звук</string>
     <string name="lyric_layout">Макет</string>
     <string name="lyric_display">Показ</string>
     <string name="player_letters">Анимация латиницы по буквам</string>

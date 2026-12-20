@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
 import kotlinx.serialization.json.Json
+import app.qsmusic.core.data.replaceTextAtomically
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -24,7 +25,7 @@ class PlaybackMemory @Inject constructor(
     @AppScope private val scope: CoroutineScope,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
-    private val sessionFile = File(context.filesDir, "last_session.json")
+    private val store = SessionStore(context.filesDir)
     private val historyFile = File(context.filesDir, "play_history.json")
 
     private val _history = MutableStateFlow<List<Track>>(emptyList())
@@ -40,13 +41,10 @@ class PlaybackMemory @Inject constructor(
 
     init {
         scope.launch(Dispatchers.IO) {
-            var written: SavedSession? = null
             for (session in sessions) {
-                if (session == written) continue
-                runCatching {
-                    write(sessionFile, json.encodeToString(SavedSession.serializer(), session))
-                    written = session
-                }.onFailure { written = null }
+                runCatching { store.save(session) }.onFailure {
+                    android.util.Log.w("PlaybackMemory", "Session write failed")
+                }
             }
         }
         scope.launch(Dispatchers.IO) {
@@ -57,8 +55,7 @@ class PlaybackMemory @Inject constructor(
         }
     }
 
-    fun loadSession(): SavedSession? =
-        runCatching { json.decodeFromString(SavedSession.serializer(), sessionFile.readText()) }.getOrNull()?.takeIf { it.tracks.isNotEmpty() }
+    suspend fun loadSession(): SavedSession? = kotlinx.coroutines.withContext(Dispatchers.IO) { store.load() }
 
     fun saveSession(session: SavedSession) {
         sessions.trySend(session)
@@ -83,9 +80,7 @@ class PlaybackMemory @Inject constructor(
 
     @Synchronized
     private fun write(file: File, text: String) {
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(text)
-        check(tmp.renameTo(file))
+        file.replaceTextAtomically(text)
     }
 
     private companion object {

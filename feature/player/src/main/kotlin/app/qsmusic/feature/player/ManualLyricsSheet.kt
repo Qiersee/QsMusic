@@ -45,21 +45,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.qsmusic.core.data.lyrics.LyricsRepository
 import app.qsmusic.core.designsystem.component.PlatformLogo
-import app.qsmusic.core.designsystem.component.QsGlasmioSheet
 import app.qsmusic.core.designsystem.theme.Qs
 import app.qsmusic.core.model.Track
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun ManualLyricsSheet(
+internal fun ManualLyricsContent(
+    foreground: Color,
     track: Track,
     player: PlayerViewModel,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val words = androidx.compose.ui.res.stringArrayResource(app.qsmusic.feature.player.R.array.player_lyrics_menu)
     val scope = rememberCoroutineScope()
-    val isDark = Qs.colors.isDark
-    val fieldBg = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+    val fieldBg = foreground.copy(alpha = .09f)
 
     var tab by remember { mutableIntStateOf(0) }
     val hasCustom = remember(track.key) { player.hasCustomLyrics(track.key) }
@@ -88,11 +88,11 @@ internal fun ManualLyricsSheet(
         runSearch()
     }
 
-    QsGlasmioSheet(title = "手动匹配歌词", onDismissRequest = onDismiss) {
+    androidx.compose.runtime.key(track.key) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = 4.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -103,13 +103,13 @@ internal fun ManualLyricsSheet(
                     .background(fieldBg)
                     .padding(3.dp),
             ) {
-                listOf("搜索歌词", "粘贴 LRC").forEachIndexed { idx, label ->
+                listOf(words[0], words[1]).forEachIndexed { idx, label ->
                     val selected = tab == idx
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (selected) (if (isDark) Color(0xFF3A3A3C) else Color.White) else Color.Transparent)
+                            .background(if (selected) foreground.copy(alpha = .16f) else Color.Transparent)
                             .clickable { tab = idx }
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center,
@@ -119,7 +119,7 @@ internal fun ManualLyricsSheet(
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                             ),
-                            color = if (selected) Qs.colors.label else Qs.colors.secondaryLabel,
+                            color = if (selected) foreground else foreground.copy(alpha = .72f),
                         )
                     }
                 }
@@ -140,12 +140,12 @@ internal fun ManualLyricsSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        "当前正在使用自定义歌词",
+                        words[2],
                         style = MaterialTheme.typography.bodySmall,
                         color = Qs.colors.accent,
                     )
                     Text(
-                        "恢复自动匹配",
+                        words[3],
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = Qs.colors.accent,
                     )
@@ -172,14 +172,14 @@ internal fun ManualLyricsSheet(
                             onValueChange = { query = it },
                             singleLine = true,
                             visualTransformation = app.qsmusic.core.designsystem.theme.inputFonts(),
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = Qs.colors.label),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = foreground),
                             cursorBrush = SolidColor(Qs.colors.accent),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { runSearch() }),
                             modifier = Modifier.fillMaxWidth(),
                             decorationBox = { inner ->
                                 if (query.isEmpty()) {
-                                    Text("输入歌名或歌手关键词", style = MaterialTheme.typography.bodyMedium, color = Qs.colors.tertiaryLabel)
+                                    Text(words[4], style = MaterialTheme.typography.bodyMedium, color = foreground.copy(alpha = .55f))
                                 }
                                 inner()
                             },
@@ -194,7 +194,7 @@ internal fun ManualLyricsSheet(
                             .padding(horizontal = 16.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("搜索", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
+                        Text(app.qsmusic.core.model.UiText.Search(), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
                     }
                 }
 
@@ -206,7 +206,7 @@ internal fun ManualLyricsSheet(
                 ) {
                     when {
                         searching -> CircularProgressIndicator(color = Qs.colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
-                        candidates.isEmpty() && searchedOnce -> Text("未找到匹配歌词候选", style = MaterialTheme.typography.bodyMedium, color = Qs.colors.secondaryLabel)
+                        candidates.isEmpty() && searchedOnce -> Text(words[5], style = MaterialTheme.typography.bodyMedium, color = foreground.copy(alpha = .72f))
                         else -> LazyColumn(modifier = Modifier.fillMaxWidth()) {
                             items(candidates, key = { "${it.source.name}:${it.id}" }) { item ->
                                 Row(
@@ -220,13 +220,13 @@ internal fun ManualLyricsSheet(
                                         .padding(horizontal = 6.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    PlatformLogo(item.source, size = 18.dp, color = Qs.colors.secondaryLabel)
+                                    PlatformLogo(item.source, size = 18.dp, color = foreground.copy(alpha = .72f))
                                     Spacer(Modifier.width(10.dp))
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
                                             item.title,
                                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                            color = Qs.colors.label,
+                                            color = foreground,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -235,7 +235,7 @@ internal fun ManualLyricsSheet(
                                             Text(
                                                 meta,
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = Qs.colors.secondaryLabel,
+                                                color = foreground.copy(alpha = .72f),
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
@@ -246,11 +246,11 @@ internal fun ManualLyricsSheet(
                                         Text(
                                             "%d:%02d".format(sec / 60, sec % 60),
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = Qs.colors.tertiaryLabel,
+                                            color = foreground.copy(alpha = .55f),
                                         )
                                     }
                                 }
-                                HorizontalDivider(color = Qs.colors.separator.copy(alpha = 0.5f))
+                                HorizontalDivider(color = foreground.copy(alpha = .11f))
                             }
                         }
                     }
@@ -268,15 +268,15 @@ internal fun ManualLyricsSheet(
                         value = rawLrc,
                         onValueChange = { rawLrc = it },
                         visualTransformation = app.qsmusic.core.designsystem.theme.inputFonts(),
-                        textStyle = MaterialTheme.typography.bodySmall.copy(color = Qs.colors.label),
+                        textStyle = MaterialTheme.typography.bodySmall.copy(color = foreground),
                         cursorBrush = SolidColor(Qs.colors.accent),
                         modifier = Modifier.fillMaxWidth(),
                         decorationBox = { inner ->
                             if (rawLrc.isEmpty()) {
                                 Text(
-                                    "[00:00.00] 在此粘贴 LRC 格式歌词文本…",
+                                    "[00:00.00] " + words[6],
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Qs.colors.tertiaryLabel,
+                                    color = foreground.copy(alpha = .55f),
                                 )
                             }
                             inner()
@@ -301,7 +301,7 @@ internal fun ManualLyricsSheet(
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("从剪贴板粘贴", style = MaterialTheme.typography.labelLarge, color = Qs.colors.label)
+                        Text(words[7], style = MaterialTheme.typography.labelLarge, color = foreground)
                     }
                     Box(
                         modifier = Modifier
@@ -315,7 +315,7 @@ internal fun ManualLyricsSheet(
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("保存歌词", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
+                        Text(words[8], style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
                     }
                 }
             }

@@ -1,0 +1,4 @@
+<resources>
+    <string name="simultaneous_playback">他のアプリと同時に再生</string>
+    <string name="app_volume">アプリの音量</string>
+</resources>

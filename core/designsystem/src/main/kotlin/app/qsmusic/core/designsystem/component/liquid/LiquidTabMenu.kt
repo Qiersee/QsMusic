@@ -49,6 +49,8 @@ import androidx.compose.ui.util.lerp
 import app.qsmusic.core.designsystem.component.GlassTab
 import app.qsmusic.core.designsystem.theme.Qs
 import app.qsmusic.core.designsystem.component.rememberFrostedBackdrop
+import app.qsmusic.core.designsystem.component.LocalGlassLevel
+import app.qsmusic.core.designsystem.component.glassTone
 import app.qsmusic.core.designsystem.component.drawFrostedTint
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -85,7 +87,8 @@ fun LiquidTabMenu(
     if (count == 0) return
     val colors = Qs.colors
     val legacy = android.os.Build.VERSION.SDK_INT < 31
-    val tabTint = colors.glassTint
+    val level = LocalGlassLevel.current
+    val tabTint = colors.glassTint.glassTone(level)
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val touchSlop = LocalViewConfiguration.current.touchSlop
@@ -292,7 +295,7 @@ fun LiquidTabMenu(
                         },
                         highlight = { Highlight.Default.copy(alpha = lerp(buttonRim, rimAlpha, open.value.fastCoerceIn(0f, 1f))) },
                         shadow = { Shadow(alpha = 0.35f) },
-                        onDrawSurface = { if (legacy) drawFrostedTint(colors.background) else drawRect(tabTint) },
+                        onDrawSurface = { if (legacy) drawFrostedTint(colors.background, level = level) else drawRect(tabTint) },
                     ),
             ) { ItemsLayer(mirror = false) }
 

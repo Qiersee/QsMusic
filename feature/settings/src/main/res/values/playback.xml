@@ -1,0 +1,14 @@
+<resources>
+    <string name="auto_switch_source">Switch sources if playback fails</string>
+    <string name="crossfade">Crossfade</string>
+    <string-array name="listening_options">
+        <item>Bluetooth lyric delay</item>
+        <item>Audio offload</item>
+        <item>Two columns on tablets</item>
+        <item>Export theme</item>
+        <item>Import theme</item>
+        <item>Share theme</item>
+    </string-array>
+    <string name="compact_cover">Compact artwork</string>
+    <string name="skip_unavailable">Skip unplayable tracks after timeout</string>
+</resources>

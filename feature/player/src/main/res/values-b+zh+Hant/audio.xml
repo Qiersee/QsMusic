@@ -1,0 +1,35 @@
+<resources>
+    <string name="player_audio_info">音訊資訊</string>
+    <string name="player_quality">選擇音質</string>
+    <string name="player_source">音源</string>
+    <string name="player_codec">編碼格式</string>
+    <string name="player_sample_rate">取樣率</string>
+    <string name="player_bitrate">位元率</string>
+    <string name="player_peak">峰值位元率</string>
+    <string name="player_channels">聲道數</string>
+    <string name="player_depth">位元深度</string>
+    <string name="player_duration">時長</string>
+    <string name="player_lyric_source">歌詞來源</string>
+    <string name="player_match_lyrics">手動比對歌詞</string>
+    <string name="player_highest">最高</string>
+    <string name="player_medium">中等</string>
+    <string name="player_low">低</string>
+    <string name="player_no_choices">沒有其他可選音質</string>
+    <string name="player_failed">無法讀取音質</string>
+    <string name="player_retry">重試</string>
+    <string-array name="player_lyrics_menu">
+        <item>搜尋歌詞</item>
+        <item>貼上 LRC</item>
+        <item>使用自訂歌詞</item>
+        <item>恢復自動配對</item>
+        <item>歌名或歌手</item>
+        <item>找不到相符的歌詞</item>
+        <item>在此貼上 LRC 歌詞…</item>
+        <item>從剪貼簿貼上</item>
+        <item>儲存歌詞</item>
+        <item>跳過剩餘片段</item>
+        <item>未固定</item>
+        <item>浮動歌詞</item>
+        <item>請先允許顯示在其他應用程式上層</item>
+    </string-array>
+</resources>

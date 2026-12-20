@@ -143,8 +143,8 @@ class SpotifyApi @Inject constructor(private val auth: SpotifyAuth) {
         return album to tracks
     }
 
-    private val artistSnapshots = java.util.concurrent.ConcurrentHashMap<String, SpotifyOpenWeb.ArtistSnapshot>()
-    private val artistPopularSearch = java.util.concurrent.ConcurrentHashMap<String, List<Track>>()
+    private val artistSnapshots = app.qsmusic.core.data.MemoryLru<SpotifyOpenWeb.ArtistSnapshot>(64)
+    private val artistPopularSearch = app.qsmusic.core.data.MemoryLru<List<Track>>(64)
 
     private suspend fun artistSnapshot(id: String): SpotifyOpenWeb.ArtistSnapshot {
         artistSnapshots[id]?.let { return it }
@@ -302,8 +302,15 @@ class SpotifyApi @Inject constructor(private val auth: SpotifyAuth) {
         }
     }
 
-    private val details = java.util.concurrent.ConcurrentHashMap<String, Track>()
+    private val details = app.qsmusic.core.data.MemoryLru<Track>(600)
     @Volatile private var retryAfter = 0L
+    internal suspend fun relink(track: Track): Track? {
+        if (!auth.loggedIn.value || !track.id.matches(Regex("[a-zA-Z0-9]{22}")) || System.currentTimeMillis() < retryAfter) return null
+        val item = get("/tracks/${track.id}?market=from_token") as? JsonObject ?: return null
+        if ((item["linked_from"] as? JsonObject)?.str("id") != track.id || item.str("is_playable") == "false") return null
+        return item.toTrack()
+    }
+
     suspend fun trackDetails(track: Track): Track {
         if (!track.id.matches(Regex("[a-zA-Z0-9]{22}"))) return track
         if (track.albumId != null && track.coverUrl != null && track.artists.any { it.id.isNotBlank() }) return track
@@ -315,7 +322,6 @@ class SpotifyApi @Inject constructor(private val auth: SpotifyAuth) {
         } ?: optional {
             withContext(Dispatchers.IO) { SpotifyOpenWeb.trackPage(publicPage("track/${track.id}"), track) }
         } ?: return track
-        if (details.size >= 600) details.clear()
         details[track.id] = full
         return full
     }

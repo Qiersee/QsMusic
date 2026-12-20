@@ -108,6 +108,7 @@ class AppleMusicEngine @Inject constructor(
 
     fun stalled() {
         startedTrackId = null
+        _playback.value = _playback.value.copy(failed = true, paused = true)
         _error.value = "Apple Music: " + UiText.PlaybackInterruptedCheckYourConnectionAndRetry()
     }
 
@@ -201,7 +202,7 @@ class AppleMusicEngine @Inject constructor(
             override fun onPageFinished(view: WebView, url: String) {
                 if (web !== view) return
                 trace.mark(Step.PAGE)
-                if (web === view && trustedPage(url, PLAYER_ORIGIN) && trustedPage(view.url, PLAYER_ORIGIN)) view.evaluateJavascript(CONTROL, null)
+                if (web === view && trustedPage(url, PLAYER_ORIGIN) && trustedPage(view.url, PLAYER_ORIGIN)) view.evaluateJavascript("window.qsGain = $appGain; " + CONTROL, null)
             }
 
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
@@ -245,6 +246,14 @@ class AppleMusicEngine @Inject constructor(
         view.resumeTimers()
         view.onResume()
         return true
+    }
+
+    private var appGain = 1f
+
+    fun setAppGain(value: Float) {
+        if (appGain == value) return
+        appGain = value.coerceIn(0f, 1f)
+        js("window.qsGain = $appGain; try { if (window.MusicKit) MusicKit.getInstance().volume = $appGain; } catch (_) {}")
     }
 
     private fun js(code: String) = main.post { web?.evaluateJavascript(code, null) }
@@ -314,7 +323,7 @@ class AppleMusicEngine @Inject constructor(
                 try { m = window.MusicKit && MusicKit.getInstance && MusicKit.getInstance(); } catch (e) {}
                 if (!m) { if (tries > 120) { clearInterval(timer); send("onReady", false, ''); } return; }
                 clearInterval(timer);
-                try { m.volume = 1; } catch (e) {}
+                try { m.volume = typeof window.qsGain === 'number' ? window.qsGain : 1; } catch (e) {}
                 ['playbackStateDidChange', 'nowPlayingItemDidChange', 'playbackDurationDidChange'].forEach(function (k) {
                   try { m.addEventListener(k, report); } catch (e) {}
                 });

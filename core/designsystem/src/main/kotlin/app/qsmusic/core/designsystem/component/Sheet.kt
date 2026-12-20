@@ -428,6 +428,7 @@ fun WheelPicker(
     label: (Int) -> String,
     onSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    textColor: androidx.compose.ui.graphics.Color = Qs.colors.label,
 ) {
     val itemHeight = 44.dp
     val visible = 5
@@ -468,7 +469,7 @@ fun WheelPicker(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label(i), style = MaterialTheme.typography.titleLarge, color = Qs.colors.label)
+                Text(label(i), style = MaterialTheme.typography.titleLarge, color = textColor)
             }
         }
     }

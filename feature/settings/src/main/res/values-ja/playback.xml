@@ -1,0 +1,14 @@
+<resources>
+    <string name="auto_switch_source">再生失敗時に音源を自動切替</string>
+    <string name="crossfade">クロスフェード</string>
+    <string-array name="listening_options">
+        <item>Bluetooth 歌詞遅延</item>
+        <item>省電力再生</item>
+        <item>タブレットで2列表示</item>
+        <item>テーマを書き出す</item>
+        <item>テーマを読み込む</item>
+        <item>テーマを共有</item>
+    </string-array>
+    <string name="compact_cover">コンパクトなカバー</string>
+    <string name="skip_unavailable">タイムアウト時に再生できない曲をスキップ</string>
+</resources>

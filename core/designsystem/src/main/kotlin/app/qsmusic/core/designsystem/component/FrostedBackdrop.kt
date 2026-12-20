@@ -81,9 +81,9 @@ private class FrostedBackdrop(
     }
 }
 
-internal fun DrawScope.drawFrostedTint(base: Color, liquid: Boolean = false) {
+internal fun DrawScope.drawFrostedTint(base: Color, liquid: Boolean = false, level: Int = 1) {
     val dark = base.red + base.green + base.blue < 1.5f
-    drawRect(base.copy(alpha = if (liquid) 0.57f else 0.73f))
+    drawRect(base.copy(alpha = if (liquid) 0.57f else 0.73f).glassTone(level))
     drawRect(Brush.verticalGradient(
         0f to Color.White.copy(alpha = if (dark) 0.14f else 0.42f),
         0.42f to Color.White.copy(alpha = if (dark) 0.035f else 0.06f),

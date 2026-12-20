@@ -1,0 +1,14 @@
+<resources>
+    <string-array name="device_timing">
+        <item>출력 기기 동기화</item>
+        <item>현재 곡</item>
+        <item>늦게</item>
+        <item>빠르게</item>
+        <item>활성 출력 기기 없음</item>
+        <item>내장 스피커</item>
+        <item>블루투스</item>
+        <item>유선 이어폰</item>
+        <item>USB 오디오</item>
+        <item>오디오 출력</item>
+    </string-array>
+</resources>

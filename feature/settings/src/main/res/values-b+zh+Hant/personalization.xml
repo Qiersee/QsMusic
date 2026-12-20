@@ -26,7 +26,7 @@
     <string name="player_style_circle">圓形</string>
     <string name="surface_material">材質</string>
     <string name="surface_hsv">色相|飽和度|亮度</string>
-    <string name="audio_settings">音效與音質</string>
+    <string name="audio_settings">播放與音效</string>
     <string name="lyric_layout">排版</string>
     <string name="lyric_display">顯示</string>
     <string name="player_letters">西文歌詞逐字滾動</string>

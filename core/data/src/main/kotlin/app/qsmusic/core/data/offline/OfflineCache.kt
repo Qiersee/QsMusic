@@ -140,12 +140,15 @@ class OfflineCache @Inject constructor(
                 active = plain
                 return plain.open(dataSpec)
             }
-            val want = wanted(s)
+            val manual = settings.sessionQuality.value
+            val want = manual ?: wanted(s)
             val have = cachedQuality(source, id)
-            val initial = if (have != null && (have.ordinal >= want.ordinal || !s.cacheEnabled)) have else want
+            val initial = if (manual == null && have != null && (have.ordinal >= want.ordinal || !s.cacheEnabled)) have else want
             val previous = selected?.takeIf { it.first == uri }?.second
             val first = if (dataSpec.position > 0L && previous != null) previous else initial
-            val options = playbackOptions(source, first, dataSpec.position)
+            val ladder = playbackOptions(source, first, dataSpec.position)
+            val fallback = have?.takeIf { dataSpec.position == 0L && it != first }
+            val options = if (fallback != null) listOf(first, fallback) else ladder
             for ((index, q) in options.withIndex()) {
                 val tagged = dataSpec.buildUpon()
                     .setUri(uri.buildUpon().clearQuery().appendQueryParameter("q", q.name).appendQueryParameter("playback", "1").build())
@@ -165,7 +168,8 @@ class OfflineCache @Inject constructor(
                     return length
                 } catch (error: java.io.IOException) {
                     val unavailable = generateSequence<Throwable>(error) { it.cause }.take(8).any { it is EmptyStream }
-                    if (!unavailable || index == options.lastIndex) throw error
+                    if (index == options.lastIndex || (!unavailable && fallback == null) ||
+                        Thread.currentThread().isInterrupted) throw error
                     candidate.close()
                     active = null
                 }

@@ -1,0 +1,4 @@
+<resources>
+    <string name="simultaneous_playback">允許與其他 App 同時播放</string>
+    <string name="app_volume">App 獨立音量</string>
+</resources>

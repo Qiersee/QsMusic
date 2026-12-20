@@ -1,0 +1,35 @@
+<resources>
+    <string name="player_audio_info">音频信息</string>
+    <string name="player_quality">音质选择</string>
+    <string name="player_source">音源</string>
+    <string name="player_codec">编码格式</string>
+    <string name="player_sample_rate">采样率</string>
+    <string name="player_bitrate">码率</string>
+    <string name="player_peak">峰值码率</string>
+    <string name="player_channels">声道数</string>
+    <string name="player_depth">位深</string>
+    <string name="player_duration">时长</string>
+    <string name="player_lyric_source">歌词源</string>
+    <string name="player_match_lyrics">手动匹配歌词</string>
+    <string name="player_highest">最高</string>
+    <string name="player_medium">中等</string>
+    <string name="player_low">低</string>
+    <string name="player_no_choices">暂无其他可选音质</string>
+    <string name="player_failed">音质读取失败</string>
+    <string name="player_retry">重试</string>
+    <string-array name="player_lyrics_menu">
+        <item>搜索歌词</item>
+        <item>粘贴 LRC</item>
+        <item>当前正在使用自定义歌词</item>
+        <item>恢复自动匹配</item>
+        <item>输入歌名或歌手关键词</item>
+        <item>未找到匹配歌词候选</item>
+        <item>在此粘贴 LRC 格式歌词文本…</item>
+        <item>从剪贴板粘贴</item>
+        <item>保存歌词</item>
+        <item>跳过本视频剩余分 P</item>
+        <item>未固定</item>
+        <item>悬浮歌词</item>
+        <item>请先授予「悬浮窗」权限</item>
+    </string-array>
+</resources>

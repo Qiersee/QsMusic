@@ -15,7 +15,7 @@ import kotlinx.serialization.json.doubleOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.util.concurrent.ConcurrentHashMap
+import app.qsmusic.core.data.MemoryLru
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -36,7 +36,7 @@ class BilibiliSponsorBlock @Inject constructor() {
         .readTimeout(3, TimeUnit.SECONDS)
         .build()
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
-    private val cache = ConcurrentHashMap<String, List<SkipSegment>>()
+    private val cache = MemoryLru<List<SkipSegment>>(256)
 
     suspend fun segments(trackId: String): List<SkipSegment> {
         val bvid = trackId.substringBefore('#').trim()

@@ -78,8 +78,13 @@ fun PersonalizationScreen(
             SettingsGroup {
                 SettingsMenuRow(UiText.DarkMode(), settings.themeMode, ThemeMode.entries, { it.label },
                     viewModel::setThemeMode, icon = R.drawable.pref_appearance)
+                SettingsDivider(false)
+                val glass = androidx.compose.ui.res.stringArrayResource(R.array.glass_levels)
+                SettingsMenuRow(stringResource(R.string.glass_transparency), settings.glassLevel,
+                    glass.indices.toList(), { glass[it] }, viewModel::setGlassLevel)
             }
         }
+        if (tab == 0) ThemeActions(prefs, viewModel)
         if (tab == 1) SettingsGroup {
             SettingsMenuRow(stringResource(R.string.surface_material), settings.miniMaterial, NavBarMaterial.entries,
                 { it.label }, viewModel::setMiniMaterial)
@@ -363,6 +368,12 @@ fun PlayerStyleScreen(
                 }
             }
             SettingsDivider(false)
+            SettingsSwitchRow(stringResource(R.string.compact_cover), style.compactCover,
+                { value -> update { it.copy(compactCover = value) } })
+            SettingsDivider(false)
+            SettingsSwitchRow(androidx.compose.ui.res.stringArrayResource(R.array.listening_options)[2],
+                settings.splitPlayer, viewModel::setSplitPlayer)
+            SettingsDivider(withIcon = false)
             SettingsRow(androidx.compose.ui.res.stringArrayResource(R.array.display_options)[11], onClick = { onEffects(false) })
             SettingsDivider(false)
             SettingsSwitchRow(stringResource(R.string.player_style_shrink), style.shrink,

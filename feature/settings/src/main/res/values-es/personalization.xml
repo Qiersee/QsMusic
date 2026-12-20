@@ -26,7 +26,7 @@
     <string name="player_style_circle">Círculo</string>
     <string name="surface_material">Material</string>
     <string name="surface_hsv">Tono|Saturación|Brillo</string>
-    <string name="audio_settings">Sonido y calidad</string>
+    <string name="audio_settings">Reproducción y sonido</string>
     <string name="lyric_layout">Diseño</string>
     <string name="lyric_display">Vista</string>
     <string name="player_letters">Animar texto latino letra a letra</string>

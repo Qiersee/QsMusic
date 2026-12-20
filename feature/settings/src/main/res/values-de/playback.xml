@@ -1,0 +1,14 @@
+<resources>
+    <string name="auto_switch_source">Bei Wiedergabefehlern Quelle wechseln</string>
+    <string name="crossfade">Überblenden</string>
+    <string-array name="listening_options">
+        <item>Bluetooth-Textverzögerung</item>
+        <item>Stromsparende Wiedergabe</item>
+        <item>Zwei Spalten auf Tablets</item>
+        <item>Design exportieren</item>
+        <item>Design importieren</item>
+        <item>Design teilen</item>
+    </string-array>
+    <string name="compact_cover">Kompaktes Cover</string>
+    <string name="skip_unavailable">Nicht abspielbare Titel nach Zeitüberschreitung überspringen</string>
+</resources>

@@ -1,0 +1,14 @@
+<resources>
+    <string-array name="device_timing">
+        <item>设备同步校正</item>
+        <item>当前歌曲</item>
+        <item>延后</item>
+        <item>提前</item>
+        <item>未识别到输出设备</item>
+        <item>内置扬声器</item>
+        <item>蓝牙设备</item>
+        <item>有线耳机</item>
+        <item>USB 音频</item>
+        <item>音频输出</item>
+    </string-array>
+</resources>

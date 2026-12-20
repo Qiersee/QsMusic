@@ -160,7 +160,7 @@ private fun GlassSurface(
     val haptic = LocalHapticFeedback.current
     val latestTap by rememberUpdatedState(onTap)
     val rimAlpha = if (colors.isDark) 0.14f else 0.45f
-    val tint = if (android.os.Build.VERSION.SDK_INT < 31) colors.background.copy(alpha = 0.90f) else colors.glassTint
+    val tint = (if (android.os.Build.VERSION.SDK_INT < 31) colors.background.copy(alpha = 0.90f) else colors.glassTint).glassTone(LocalGlassLevel.current)
     Box(
         modifier
             .heightIn(min = 44.dp)
@@ -266,7 +266,7 @@ fun ExpandableGlassSearch(
     val scope = rememberCoroutineScope()
     val highlight = remember(scope) { InteractiveHighlight(scope) }
     val rimAlpha = if (colors.isDark) 0.14f else 0.45f
-    val surfaceTint = if (android.os.Build.VERSION.SDK_INT < 31) colors.background.copy(alpha = 0.90f) else colors.glassTint
+    val surfaceTint = (if (android.os.Build.VERSION.SDK_INT < 31) colors.background.copy(alpha = 0.90f) else colors.glassTint).glassTone(LocalGlassLevel.current)
     Box(
         modifier
             .width(width)

@@ -1,13 +1,20 @@
 package app.qsmusic.core.data.qq
 
+import kotlinx.coroutines.ensureActive
+
 import app.qsmusic.core.data.log.NetworkTrace
 import app.qsmusic.core.data.log.Engine
 
 import app.qsmusic.core.model.UiText
 
 import android.content.Context
-import android.util.Base64
+import app.qsmusic.core.data.player.AudioOption
+import kotlinx.coroutines.currentCoroutineContext
 import app.qsmusic.core.data.artist.withCatalog
+import app.qsmusic.core.model.Playlist
+import app.qsmusic.core.data.artist.RelatedCatalog
+import app.qsmusic.core.model.ArtistProfile
+import app.qsmusic.core.model.TrackPage
 import app.qsmusic.core.model.Album
 import app.qsmusic.core.model.Artist
 import app.qsmusic.core.model.AudioQuality
@@ -42,7 +49,7 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
-data class QqProfile(val uin: String, val nickname: String)
+data class QqProfile(val uin: String, val nickname: String, val vip: Boolean = false, val expired: Boolean = false)
 
 @Singleton
 class QqMusicApi @Inject constructor(@ApplicationContext context: Context) {
@@ -54,10 +61,15 @@ class QqMusicApi @Inject constructor(@ApplicationContext context: Context) {
         .build()
     private val json = Json { ignoreUnknownKeys = true }
 
+    private val media = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, QqMedia>(512, .75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, QqMedia>?) = size > 3000
+        }
+    )
     private val _profile = MutableStateFlow(loadProfile())
     val profile: StateFlow<QqProfile?> = _profile.asStateFlow()
 
-    val isLoggedIn: Boolean get() = !prefs.getString(KEY_COOKIE, null).isNullOrBlank()
+    val isLoggedIn: Boolean get() = profile.value?.expired == false && !prefs.getString(KEY_COOKIE, null).isNullOrBlank()
 
     private fun loadProfile(): QqProfile? {
         val uin = prefs.getString(KEY_UIN, null) ?: return null
@@ -82,38 +94,84 @@ class QqMusicApi @Inject constructor(@ApplicationContext context: Context) {
 
     suspend fun searchSongs(query: String, limit: Int = 20): List<Track> = searchRows(query, limit, 0, "song").mapNotNull { it.toTrack() }
 
-    suspend fun searchAlbums(query: String) = searchRows(query, 20, 2, "album").mapNotNull { el ->
+    suspend fun searchArtists(query: String) = searchRows(query, 20, 1, "singer").mapNotNull { el ->
         val row = el as? JsonObject ?: return@mapNotNull null
-        val mid = row.str("albumMID") ?: row.str("albumMid") ?: row.str("mid") ?: return@mapNotNull null
-        val name = row.str("albumName") ?: row.str("name") ?: return@mapNotNull null
-        val singers = row["singer"]?.arr().orEmpty().filterIsInstance<JsonObject>().mapNotNull { s ->
-            val n = s.str("name") ?: return@mapNotNull null
-            Artist(app.qsmusic.core.data.artist.RelatedCatalog.key(Source.QQ, n, native = s.str("mid").orEmpty()), n)
+        val mid = row.field("singerMID", "mid") ?: return@mapNotNull null
+        val name = row.field("singerName", "name") ?: return@mapNotNull null
+        ArtistProfile(Source.QQ, RelatedCatalog.key(Source.QQ, name, native = mid), name,
+            portrait(mid), null, songCount = row.num("songNum")?.toIntOrNull() ?: 0,
+            albumCount = row.num("albumNum")?.toIntOrNull() ?: 0)
+    }
+
+    private fun portrait(mid: String) = "https://y.gtimg.cn/music/photo_new/T001R500x500M000$mid.jpg"
+
+    private fun albumRow(row: JsonObject, artistMid: String = ""): Album? {
+        val mid = row.field("albumMID", "albumMid", "mid") ?: return null
+        val name = row.field("albumName", "name") ?: return null
+        fun singer(name: String, mid: String) = Artist(RelatedCatalog.key(Source.QQ, name, native = mid), name)
+        val singers = (row["singer_list"] ?: row["singer"])?.arr().orEmpty().filterIsInstance<JsonObject>().mapNotNull {
+            singer(it.field("name") ?: return@mapNotNull null, it.field("mid").orEmpty())
+        }.ifEmpty { listOfNotNull(row.field("singerName")?.let { singer(it, row.field("singerMID") ?: artistMid) }) }
+        val time = runCatching {
+            java.time.LocalDate.parse(row.field("publishDate", "publicTime")).atStartOfDay(java.time.ZoneOffset.UTC)
+                .toInstant().toEpochMilli()
+        }.getOrDefault(0L)
+        return Album(Source.QQ, RelatedCatalog.key(Source.QQ, name, native = mid),
+            name, "https://y.gtimg.cn/music/photo_new/T002R500x500M000$mid.jpg", singers,
+            publishTime = time, trackCount = row.field("song_count", "totalNum")?.toIntOrNull() ?: 0)
+    }
+
+    suspend fun searchAlbums(query: String) = searchRows(query, 20, 2, "album")
+        .filterIsInstance<JsonObject>().mapNotNull { albumRow(it) }
+
+    suspend fun artistAlbums(mid: String) = withContext(Dispatchers.IO) {
+        collectQqPages<Album>(30, { it.id }) { offset ->
+            currentCoroutineContext().ensureActive()
+            val data = call("music.musichallAlbum.AlbumListServer", "GetAlbumList", buildJsonObject {
+                put("singerMid", mid)
+                put("begin", offset)
+                put("number", 30)
+                put("order", 1)
+            })
+            val rows = data["albumList"]?.arr().orEmpty().filterIsInstance<JsonObject>()
+            rows.mapNotNull { albumRow(it, mid) } to data.num("total")?.toIntOrNull()?.let { offset + rows.size < it }
         }
-        app.qsmusic.core.model.Album(Source.QQ, app.qsmusic.core.data.artist.RelatedCatalog.key(Source.QQ, name, native = mid),
-            name, "https://y.gtimg.cn/music/photo_new/T002R500x500M000$mid.jpg", singers)
+    }
+
+    private fun singerData(mid: String, offset: Int, count: Int, hot: Boolean) =
+        call("music.web_singer_info_svr", "get_singer_detail_info", buildJsonObject {
+            put("singermid", mid)
+            put("sin", offset)
+            put("num", count)
+            put("sort", if (hot) 5 else 2)
+        })
+
+    suspend fun artist(id: String, mid: String, name: String) = withContext(Dispatchers.IO) {
+        val data = singerData(mid, 0, 1, true)
+        ArtistProfile(Source.QQ, id, name, portrait(mid), null, data.field("singer_brief"),
+            data.num("total_song")?.toIntOrNull() ?: 0, data.num("total_album")?.toIntOrNull() ?: 0)
+    }
+
+    suspend fun singerPage(mid: String, offset: Int, hot: Boolean) = withContext(Dispatchers.IO) {
+        val data = singerData(mid, offset, 60, hot)
+        val rows = data["songlist"]?.arr().orEmpty().mapNotNull { it.toTrack() }
+        val total = data.num("total_song")?.toIntOrNull() ?: (offset + rows.size)
+        TrackPage(rows, total, rows.isNotEmpty() && offset + rows.size < total)
     }
 
     suspend fun catalogSongs(mid: String, album: Boolean) = withContext(Dispatchers.IO) {
-        val payload = buildJsonObject {
-            putJsonObject("comm") { put("ct", 24); put("cv", 10000) }
-            putJsonObject("req") {
-                put("method", if (album) "GetAlbumSongList" else "get_singer_detail_info")
-                put("module", if (album) "music.musichallAlbum.AlbumSongList" else "music.web_singer_info_svr")
-                putJsonObject("param") {
-                    put("num", 100)
-                    if (album) {
-                        put("albumMid", mid); put("albumID", 0); put("begin", 0); put("order", 2)
-                    } else {
-                        put("singermid", mid); put("sin", 0); put("sort", 5)
-                    }
-                }
-            }
-        }
-        val data = postMusicu(payload).obj("req")?.obj("data")
-        (data?.get("songList") ?: data?.get("songlist") ?: data?.get("list"))?.arr().orEmpty().mapNotNull {
-            val row = it as? JsonObject ?: return@mapNotNull null
-            (row.obj("songInfo") ?: row.obj("musicData") ?: row).toTrack()
+        if (!album) return@withContext singerPage(mid, 0, true).tracks
+        collectQqPages<Track>(100, { it.id }) { offset ->
+            currentCoroutineContext().ensureActive()
+            val data = call("music.musichallAlbum.AlbumSongList", "GetAlbumSongList", buildJsonObject {
+                put("albumMid", mid)
+                put("albumID", 0)
+                put("num", 100)
+                put("begin", offset)
+                put("order", 2)
+            })
+            val rows = data["songList"]?.arr().orEmpty()
+            rows.mapNotNull { it.toTrack() } to data.num("totalNum")?.toIntOrNull()?.let { offset + rows.size < it }
         }
     }
 
@@ -137,97 +195,186 @@ class QqMusicApi @Inject constructor(@ApplicationContext context: Context) {
         list
     }
 
-    suspend fun songUrl(songMid: String, quality: AudioQuality = AudioQuality.Lossless): String? = withContext(Dispatchers.IO) {
-        val uin = prefs.getString(KEY_UIN, "0") ?: "0"
-        val candidates = when (quality) {
-            AudioQuality.HiRes, AudioQuality.Lossless -> listOf("F000$songMid.flac", "M800$songMid.mp3", "M500$songMid.mp3", "C400$songMid.m4a")
-            AudioQuality.Exhigh -> listOf("M800$songMid.mp3", "M500$songMid.mp3", "C400$songMid.m4a")
-            AudioQuality.Higher, AudioQuality.Standard -> listOf("M500$songMid.mp3", "C400$songMid.m4a")
-        }
-        for (filename in candidates) {
-            val url = runCatching { requestVkey(songMid, filename, uin) }.getOrNull()
-            if (!url.isNullOrBlank()) return@withContext url
-        }
-        null
+    private fun call(module: String, method: String, params: JsonObject, owner: String? = null): JsonObject {
+        val cookie = prefs.getString(KEY_COOKIE, null)
+        if (owner != null && (owner != profile.value?.uin || cookie.isNullOrBlank())) throw IOException(UiText.SignedOut())
+        val root = postMusicu(buildJsonObject {
+            putJsonObject("comm") {
+                put("ct", 24)
+                put("cv", 10000)
+                put("uin", owner ?: profile.value?.uin ?: "0")
+                put("format", "json")
+            }
+            putJsonObject("req") {
+                put("module", module)
+                put("method", method)
+                put("param", params)
+            }
+        }, cookie)
+        val req = root.obj("req")
+        val data = req?.obj("data")
+        val error = listOfNotNull(root.num("code"), req?.num("code"), data?.num("code"),
+            data?.field("retcode", "retCode")).firstOrNull { it != "0" }
+        if (owner != null && cookie != prefs.getString(KEY_COOKIE, null)) throw IOException(UiText.SignedOut())
+        if (error != null || data == null) throw IOException("QQ Music: " + UiText.RequestFailed() + " (" + (error ?: "-") + ")")
+        return data
     }
 
-    private fun requestVkey(songMid: String, filename: String, uin: String): String? {
-        val payload = buildJsonObject {
-            putJsonObject("comm") { put("uin", uin); put("format", "json"); put("ct", 24); put("cv", 0) }
-            putJsonObject("req") {
-                put("module", "vkey.GetVkeyServer")
-                put("method", "CgiGetVkey")
-                putJsonObject("param") {
-                    put("guid", "10000")
-                    putJsonArray("songmid") { add(JsonPrimitive(songMid)) }
-                    putJsonArray("filename") { add(JsonPrimitive(filename)) }
-                    putJsonArray("songtype") { add(JsonPrimitive(0)) }
-                    put("uin", uin)
-                    put("loginflag", if (uin != "0") 1 else 0)
-                    put("platform", "20")
-                }
+    private fun metadata(mid: String): QqMedia {
+        media[mid]?.let { return it }
+        val row = runCatching {
+            call("music.pf_song_detail_svr", "get_song_detail_yqq", buildJsonObject { put("song_mid", mid) })
+                .obj("track_info")?.let(QqMedia::parse)
+        }.getOrNull()
+        if (row == null || row.mid != mid) return QqMedia(mid, mid, null, 0)
+        media[mid] = row
+        return row
+    }
+
+    private suspend fun streams(mid: String, quality: AudioQuality): Map<String, String> {
+        val song = metadata(mid)
+        currentCoroutineContext().ensureActive()
+        val files = song.variants(quality)
+        val uin = profile.value?.uin ?: "0"
+        val data = call("vkey.GetVkeyServer", "CgiGetVkey", buildJsonObject {
+            put("guid", "10000")
+            putJsonArray("songmid") { files.forEach { add(JsonPrimitive(mid)) } }
+            putJsonArray("filename") { files.forEach { add(JsonPrimitive(it)) } }
+            putJsonArray("songtype") { files.forEach { add(JsonPrimitive(song.type)) } }
+            put("uin", uin)
+            put("loginflag", if (uin == "0") 0 else 1)
+            put("platform", "20")
+        })
+        return qqUrls(data, files)
+    }
+
+    suspend fun songUrl(songMid: String, quality: AudioQuality = AudioQuality.Lossless): String? =
+        withContext(Dispatchers.IO) { streams(songMid, quality).values.firstOrNull() }
+
+    internal suspend fun audioOptions(id: String) = withContext(Dispatchers.IO) {
+        streams(id, AudioQuality.Lossless).keys.map { file ->
+            when {
+                file.startsWith("F000") -> AudioOption(AudioQuality.Lossless)
+                file.startsWith("M800") -> AudioOption(AudioQuality.Exhigh, 320000)
+                file.startsWith("M500") -> AudioOption(AudioQuality.Standard, 128000)
+                else -> AudioOption(AudioQuality.Standard)
             }
-        }
-        val data = postMusicu(payload).obj("req")?.obj("data") ?: return null
-        val sip = data["sip"]?.arr()?.firstOrNull()?.let { (it as? JsonPrimitive)?.contentOrNull } ?: "https://ws.stream.qqmusic.qq.com/"
-        val purl = (data["midurlinfo"]?.arr()?.firstOrNull() as? JsonObject)?.str("purl")?.takeIf { it.isNotBlank() } ?: return null
-        return if (purl.startsWith("http")) purl else sip.replace("http://", "https://") + purl
+        }.distinctBy { it.quality }.reversed()
     }
 
     suspend fun lyrics(songMid: String): Pair<String?, String?> = withContext(Dispatchers.IO) {
-        runCatching {
-            val url = "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg".toHttpUrl().newBuilder()
-                .addQueryParameter("songmid", songMid)
-                .addQueryParameter("format", "json")
-                .addQueryParameter("nobase64", "0")
-                .build()
-            val req = Request.Builder()
-                .url(url)
-                .header("Referer", "https://y.qq.com/")
-                .header("User-Agent", UA)
-                .get()
-                .build()
-            http.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) return@use null to null
-                val o = json.parseToJsonElement(res.body.string()).jsonObject
-                val lrc = o.str("lyric")?.takeIf { it.isNotBlank() }?.let { String(Base64.decode(it, Base64.DEFAULT), Charsets.UTF_8) }
-                val trans = o.str("trans")?.takeIf { it.isNotBlank() }?.let { String(Base64.decode(it, Base64.DEFAULT), Charsets.UTF_8) }
-                lrc to trans
-            }
-        }.getOrDefault(null to null)
+        val data = runCatching {
+            call("music.musichallSong.PlayLyricInfo", "GetPlayLyricInfo", buildJsonObject {
+                put("songMid", songMid)
+                put("type", media[songMid]?.type ?: 0)
+                put("crypt", 0)
+                put("qrc", 0)
+                put("trans", 1)
+            })
+        }.getOrNull()
+        val original = decodeQqLrc(data?.str("lyric"))
+        val translation = decodeQqLrc(data?.str("trans"))
+        if (original != null) return@withContext original to translation
+        currentCoroutineContext().ensureActive()
+        val url = "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg".toHttpUrl().newBuilder()
+            .addQueryParameter("songmid", songMid).addQueryParameter("format", "json")
+            .addQueryParameter("nobase64", "0").build()
+        val backup = runCatching { getJson(url.toString()) }.getOrNull()
+        decodeQqLrc(backup?.str("lyric")) to (decodeQqLrc(backup?.str("trans")) ?: translation)
+    }
+
+    suspend fun refreshProfile() = withContext(Dispatchers.IO) {
+        val user = profile.value ?: return@withContext
+        val vip = runCatching {
+            call("VipLogin.VipLoginInter", "vip_login_base", buildJsonObject {}, user.uin)
+                .obj("identity")?.num("vip")?.toIntOrNull()
+        }.getOrNull()
+        currentCoroutineContext().ensureActive()
+        val result = runCatching {
+            getJson("https://c.y.qq.com/rsc/fcgi-bin/fcg_get_profile_homepage.fcg?cid=205360838&userid=" +
+                user.uin + "&loginUin=" + user.uin + "&format=json&g_tk=5381")
+        }.getOrNull()
+        if (_profile.value !== user) return@withContext
+        val name = result?.obj("data")?.obj("creator")?.field("nick", "nickname")
+        _profile.value = user.copy(nickname = name ?: user.nickname,
+            vip = vip?.let { it > 0 } ?: user.vip,
+            expired = when (result?.num("code")) {
+                "-100", "1000" -> true
+                "0" -> false
+                else -> user.expired
+            })
+    }
+
+    private suspend fun createdRows(uin: String): List<JsonObject> {
+        val response = runCatching {
+            call("music.musicasset.PlaylistBaseRead", "GetPlaylistByUin", buildJsonObject { put("uin", uin) }, uin)
+        }.getOrNull()
+        val modern = response?.get("v_playlist")?.arr()?.filterIsInstance<JsonObject>()
+        if (!modern.isNullOrEmpty() && modern.any { it.field("dirId", "dirid") == "201" }) return modern
+        return try {
+            collectQqPages(100, { it.field("tid", "dirid").orEmpty() }) { start ->
+                currentCoroutineContext().ensureActive()
+                val o = getJson("https://c.y.qq.com/rsc/fcgi-bin/fcg_user_created_diss?hostuin=$uin&sin=$start&size=100&g_tk=5381&loginUin=$uin&format=json")
+                val rows = o.obj("data")?.get("disslist")?.arr() ?: throw IOException(UiText.CouldnTLoadPlaylist())
+                rows.filterIsInstance<JsonObject>() to null
+            }.ifEmpty { modern.orEmpty() }
+        } catch (e: IOException) { modern ?: throw e }
+    }
+
+    suspend fun createPlaylist(name: String): Playlist = withContext(Dispatchers.IO) {
+        val owner = profile.value?.uin ?: throw IOException(UiText.SignedOut())
+        val response = call("music.musicasset.PlaylistBaseWrite", "AddPlaylist",
+            buildJsonObject { put("dirName", name.trim()) }, owner)
+        val id = response.obj("result")?.num("tid")?.toLongOrNull()?.takeIf { it > 0 }
+            ?: throw IOException(UiText.RequestFailed())
+        Playlist(Source.QQ, PLAYLIST_PREFIX + id, name.trim(), null, 0, null)
+    }
+
+    suspend fun editSong(track: Track, add: Boolean, playlist: String? = null) = withContext(Dispatchers.IO) {
+        require(track.source == Source.QQ)
+        val owner = profile.value?.uin?.takeIf { isLoggedIn } ?: throw IOException(UiText.SignInTo(UiText.QqMusic()))
+        val tid = playlist?.removePrefix(PLAYLIST_PREFIX)?.toLongOrNull() ?: 0L
+        val dir = if (playlist == null) 201 else {
+            require(tid > 0)
+            createdRows(owner).firstOrNull { it.field("tid", "id", "dissid") == tid.toString() }
+                ?.field("dirId", "dirid")?.toIntOrNull()?.takeIf { it > 0 && it != 201 }
+                ?: throw IOException(UiText.CouldnTLoadPlaylist())
+        }
+        val song = metadata(track.id)
+        if (song.id == null) throw IOException(UiText.RequestFailed())
+        currentCoroutineContext().ensureActive()
+        val response = call("music.musicasset.PlaylistDetailWrite", if (add) "AddSonglist" else "DelSonglist",
+            song.editParams(dir, tid), owner)
+        if (response.num("retCode") != "0") throw IOException(UiText.RequestFailed())
     }
 
     suspend fun userPlaylists(): List<app.qsmusic.core.model.Playlist> = withContext(Dispatchers.IO) {
         val uin = prefs.getString(KEY_UIN, null) ?: return@withContext emptyList()
         val created = runCatching {
-            val o = getJson("https://c.y.qq.com/rsc/fcgi-bin/fcg_user_created_diss?hostuin=$uin&sin=0&size=200&g_tk=5381&loginUin=$uin&format=json")
-            o.obj("data")?.get("disslist")?.arr().orEmpty().mapNotNull { el ->
-                val d = el as? JsonObject ?: return@mapNotNull null
-                val tid = d.num("tid")?.takeIf { it != "0" } ?: return@mapNotNull null
-                val name = d.str("diss_name") ?: return@mapNotNull null
-                val isLiked = d.num("dirid") == "201" || name == "我喜欢" || name == "我最爱听"
-                app.qsmusic.core.model.Playlist(
-                    source = Source.QQ, id = PLAYLIST_PREFIX + tid,
-                    name = name,
-                    coverUrl = d.str("diss_cover")?.replace("http://", "https://")?.takeIf { it.isNotBlank() },
-                    trackCount = d.num("song_cnt")?.toIntOrNull() ?: 0, creator = null,
-                    isLiked = isLiked,
-                )
+            createdRows(uin).mapNotNull { d ->
+                val tid = d.field("tid", "id", "dissid")?.takeUnless { it == "0" } ?: return@mapNotNull null
+                val name = d.field("diss_name", "dirName", "title", "name") ?: return@mapNotNull null
+                Playlist(Source.QQ, PLAYLIST_PREFIX + tid, name,
+                    d.field("diss_cover", "picUrl", "cover", "bigpicUrl")?.replace("http://", "https://"),
+                    d.field("song_cnt", "songNum", "songnum")?.toIntOrNull() ?: 0, null,
+                    isLiked = d.field("dirid", "dirId") == "201")
             }
         }
+        currentCoroutineContext().ensureActive()
         val collected = runCatching {
-            val o = getJson("https://c.y.qq.com/fav/fcgi-bin/fcg_get_profile_order_asset.fcg?ct=20&cid=205360956&userid=$uin&reqtype=3&sin=0&ein=100&format=json")
-            o.obj("data")?.get("cdlist")?.arr().orEmpty().mapNotNull { el ->
-                val d = el as? JsonObject ?: return@mapNotNull null
-                val id = d.num("dissid") ?: return@mapNotNull null
-                app.qsmusic.core.model.Playlist(
-                    source = Source.QQ, id = PLAYLIST_PREFIX + id,
-                    name = d.str("dissname") ?: return@mapNotNull null,
-                    coverUrl = d.str("logo")?.replace("http://", "https://")?.takeIf { it.isNotBlank() },
-                    trackCount = d.num("songnum")?.toIntOrNull() ?: 0, creator = d.str("nickname"), subscribed = true,
-                )
+            collectQqPages(100, { it.id }) { start ->
+                currentCoroutineContext().ensureActive()
+                val o = getJson("https://c.y.qq.com/fav/fcgi-bin/fcg_get_profile_order_asset.fcg?ct=20&cid=205360956&userid=$uin&reqtype=3&sin=$start&ein=" + (start + 99) + "&format=json")
+                val rows = o.obj("data")?.get("cdlist")?.arr() ?: throw IOException(UiText.CouldnTLoadPlaylist())
+                rows.filterIsInstance<JsonObject>().mapNotNull { d ->
+                    val id = d.field("dissid") ?: return@mapNotNull null
+                    Playlist(Source.QQ, PLAYLIST_PREFIX + id, d.field("dissname") ?: return@mapNotNull null,
+                        d.field("logo")?.replace("http://", "https://"),
+                        d.num("songnum")?.toIntOrNull() ?: 0, d.str("nickname"), subscribed = true)
+                } to null
             }
         }
+        currentCoroutineContext().ensureActive()
         if (created.isFailure && collected.isFailure) throw IOException("QQ Music: " + UiText.CouldnTLoadPlaylist())
         (created.getOrDefault(emptyList()) + collected.getOrDefault(emptyList())).distinctBy { it.id }
     }
@@ -236,6 +383,34 @@ class QqMusicApi @Inject constructor(@ApplicationContext context: Context) {
         val id = playlistId.removePrefix(PLAYLIST_PREFIX)
         if (id.startsWith(TOPLIST_PREFIX)) return@withContext toplistTracks(id.removePrefix(TOPLIST_PREFIX))
         val uin = prefs.getString(KEY_UIN, "0") ?: "0"
+        val tid = id.toLongOrNull() ?: throw IOException(UiText.NoSongs())
+        var received = false
+        try {
+            return@withContext collectQqPages<Track>(100, { it.id }) { start ->
+                currentCoroutineContext().ensureActive()
+                val data = call("music.srfDissInfo.DissInfo", "CgiGetDiss", buildJsonObject {
+                    put("disstid", tid)
+                    put("song_begin", start)
+                    put("song_num", 100)
+                    put("orderlist", true)
+                    put("onlysonglist", false)
+                })
+                val rows = data["songlist"]?.arr() ?: throw IOException(UiText.NoSongs())
+                val total = data.num("total_song_num")?.toIntOrNull()
+                val more = when (data.num("hasmore")) {
+                    "1", "true" -> true
+                    "0", "false" -> false
+                    else -> total?.let { start + rows.size < it }
+                }
+                val page = rows.mapNotNull { it.toTrack() }
+                if (page.size != rows.size && more == true) throw IOException(UiText.NoSongs())
+                received = true
+                page to more
+            }
+        } catch (e: IOException) {
+            if (received) throw e
+        }
+        currentCoroutineContext().ensureActive()
         val o = getJson("https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg?type=1&json=1&utf8=1&onlysong=0&new_format=1&disstid=$id&format=json&g_tk=5381&loginUin=$uin")
         val songs = (o["cdlist"]?.arr()?.firstOrNull() as? JsonObject)?.get("songlist")?.arr()
             ?: throw IOException("QQ Music: " + UiText.NoSongs())
@@ -252,7 +427,24 @@ class QqMusicApi @Inject constructor(@ApplicationContext context: Context) {
         }
     }
 
-    suspend fun recommendPlaylists(): List<app.qsmusic.core.model.Playlist> = withContext(Dispatchers.IO) {
+    suspend fun recommendPlaylists(): List<Playlist> = withContext(Dispatchers.IO) {
+        val feed = runCatching {
+            val data = call("music.recommend.RecommendFeed", "get_recommend_feed", buildJsonObject {
+                put("page", 1)
+                put("s_num", 0)
+                put("direction", 0)
+                putJsonArray("v_cache") {}
+            })
+            fun JsonObject.rows(key: String) = this[key]?.arr().orEmpty().filterIsInstance<JsonObject>()
+            data.rows("v_shelf").flatMap { it.rows("v_niche") }.flatMap { it.rows("v_card") }.mapNotNull { card ->
+                if (card.num("type") != "500") return@mapNotNull null
+                val id = card.num("id")?.toLongOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
+                Playlist(Source.QQ, PLAYLIST_PREFIX + id, card.field("title") ?: return@mapNotNull null,
+                    card.field("cover")?.replace("http://", "https://"), 0, null)
+            }
+        }.getOrDefault(emptyList())
+        if (feed.isNotEmpty()) return@withContext feed.distinctBy { it.id }
+        currentCoroutineContext().ensureActive()
         runCatching {
             val uin = prefs.getString(KEY_UIN, "0") ?: "0"
             val payload = buildJsonObject {
@@ -353,14 +545,14 @@ class QqMusicApi @Inject constructor(@ApplicationContext context: Context) {
         }.getOrDefault(emptyList())
     }
 
-    private fun postMusicu(payload: JsonObject): JsonObject {
+    private fun postMusicu(payload: JsonObject, cookie: String? = prefs.getString(KEY_COOKIE, null)): JsonObject {
         val reqBuilder = Request.Builder()
             .url("https://u.y.qq.com/cgi-bin/musicu.fcg")
             .header("Referer", "https://y.qq.com/")
             .header("Origin", "https://y.qq.com")
             .header("User-Agent", UA)
             .post(payload.toString().toRequestBody(JSON))
-        prefs.getString(KEY_COOKIE, null)?.takeIf { it.isNotBlank() }?.let { reqBuilder.header("Cookie", it) }
+        cookie?.takeIf { it.isNotBlank() }?.let { reqBuilder.header("Cookie", it) }
         http.newCall(reqBuilder.build()).execute().use { res ->
             if (!res.isSuccessful) throw IOException("QQ Music: " + UiText.RequestFailed() + " (" + res.code + ")")
             return json.parseToJsonElement(res.body.string()).jsonObject
@@ -368,11 +560,13 @@ class QqMusicApi @Inject constructor(@ApplicationContext context: Context) {
     }
 
     private fun JsonElement.toTrack(): Track? {
-        val o = this as? JsonObject ?: return null
-        val mid = o.str("mid")?.takeIf { it.isNotBlank() } ?: return null
-        val title = o.str("title") ?: o.str("name") ?: return null
+        val o = (this as? JsonObject)?.songRow() ?: return null
+        val item = QqMedia.parse(o) ?: return null
+        val mid = item.mid
+        val title = o.field("title", "name", "songname") ?: return null
+        if (o.obj("file") != null || item.file != mid) media[mid] = item
         val album = o.obj("album")
-        val albumMid = album?.str("mid")?.takeIf { it.isNotBlank() }
+        val albumMid = album?.field("mid") ?: o.field("albummid")
         val cover = albumMid?.let { "https://y.gtimg.cn/music/photo_new/T002R500x500M000$it.jpg" }
         val singers = o["singer"]?.arr().orEmpty().mapNotNull { el ->
             val s = el as? JsonObject ?: return@mapNotNull null
@@ -384,7 +578,7 @@ class QqMusicApi @Inject constructor(@ApplicationContext context: Context) {
             id = mid,
             title = title,
             artists = singers.ifEmpty { listOf(Artist("", UiText.UnknownArtist())) },
-            album = album?.str("name").orEmpty(),
+            album = album?.field("name", "title") ?: o.field("albumname").orEmpty(),
             coverUrl = cover,
             durationMs = dur,
         ).withCatalog(albumMid.orEmpty())

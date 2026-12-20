@@ -74,8 +74,8 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -258,16 +258,18 @@ internal fun AppleScrubber(
     value: Float,
     onCommit: (Float) -> Unit,
     enabled: Boolean = true,
+    preview: androidx.compose.runtime.MutableState<Float?>? = null,
     below: @Composable (Float, Boolean) -> Unit = { _, _ -> },
 ) {
-    var dragValue by remember { mutableStateOf<Float?>(null) }
-    var active by remember { mutableStateOf(false) }
+    var dragValue by remember(preview) { mutableStateOf<Float?>(null) }
+    var active by remember(preview) { mutableStateOf(false) }
     val latestValue by rememberUpdatedState(value)
-    var pending by remember { mutableStateOf<Float?>(null) }
+    var pending by remember(preview) { mutableStateOf<Float?>(null) }
     pending?.let { pv -> if (dragValue == null && abs(value - pv) < 0.015f) SideEffect { pending = null } }
     LaunchedEffect(pending) { if (pending != null) { kotlinx.coroutines.delay(1500); pending = null } }
     val thick by animateFloatAsState(if (active) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "thick")
     val shown = (dragValue ?: pending ?: value).coerceIn(0f, 1f)
+    if (preview != null) SideEffect { preview.value = dragValue ?: pending }
     val haptic = LocalHapticFeedback.current
     Column(Modifier.fillMaxWidth()) {
         Box(
@@ -275,10 +277,11 @@ internal fun AppleScrubber(
                 .fillMaxWidth()
                 .height(28.dp)
                 .graphicsLayer { scaleX = 1f + 0.03f * thick }
-                .pointerInput(enabled) {
+                .pointerInput(enabled, preview) {
                     if (!enabled) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown()
+                        down.consume()
                         active = true
                         var v = (dragValue ?: pending ?: latestValue).coerceIn(0f, 1f)
                         var moved = false
@@ -373,6 +376,7 @@ private fun lyricItems(l: Lyrics): List<LyricItem> {
 @Composable
 internal fun AppleLyrics(
     lineGap: Int = 11,
+    scrubbing: Boolean = false,
     letterLyrics: Boolean = false,
     lyrics: Lyrics?,
     positionProvider: () -> Long,
@@ -431,21 +435,37 @@ internal fun AppleLyrics(
         }
         aligns to showFlags
     }
-    val current by remember(items, positionProvider) {
-        derivedStateOf { items.indexOfLast { it.atMs <= positionProvider() } }
+    val starts = remember(items) { LongArray(items.size) { items[it].atMs } }
+    val current by remember(starts, positionProvider) {
+        derivedStateOf { starts.lyricIndexAt(positionProvider()) }
     }
     val list = rememberLazyListState()
     var browsing by remember(lyrics) { mutableStateOf(false) }
-    val motion = rememberMotionEnabled()
+    val motion = rememberMotionEnabled() && !scrubbing
     val travel = remember(lyrics) { Animatable(0f) }
     val dragging by list.interactionSource.collectIsDraggedAsState()
-    LaunchedEffect(dragging) {
-        if (dragging) browsing = true
+    LaunchedEffect(dragging, scrubbing) {
+        if (scrubbing) browsing = false
+        else if (dragging) browsing = true
         else if (browsing) { delay(3_000); browsing = false }
     }
-    val free = dragging || browsing
-    LaunchedEffect(lyrics, current, free, motion) {
-        if (current >= 0 && !free) {
+    val free = !scrubbing && (dragging || browsing)
+    val softFocus = android.os.Build.VERSION.SDK_INT >= 31
+    var settling by remember(lyrics) { mutableStateOf(false) }
+    if (softFocus) LaunchedEffect(lyrics, scrubbing) {
+        if (scrubbing) settling = true
+        else if (settling) {
+            delay(300)
+            settling = false
+        }
+    }
+    val clearFocus = scrubbing || settling
+    val pixelsPerDp = LocalDensity.current.density
+    LaunchedEffect(lyrics, current, free, motion, scrubbing) {
+        if (scrubbing && current < 0 && items.isNotEmpty()) {
+            travel.snapTo(0f)
+            list.scrollToItem(0)
+        } else if (current >= 0 && !free) {
             if (!motion) {
                 travel.snapTo(0f); list.scrollToItem(current)
             } else coroutineScope {
@@ -471,7 +491,6 @@ internal fun AppleLyrics(
             itemsIndexed(items) { i, item ->
                 val d = if (current < 0) 0 else abs(i - current)
                 val on = i == current
-                val softFocus = android.os.Build.VERSION.SDK_INT >= 31
                 val alpha by animateFloatAsState(
                     when {
                         on -> 1f
@@ -483,7 +502,16 @@ internal fun AppleLyrics(
                     tween(380),
                     label = "lyAlpha",
                 )
-                val blur by animateFloatAsState(if (!softFocus || free || on) 0f else min(d, 5) * 1.2f, tween(420), label = "lyBlur")
+                val blur = animateFloatAsState(
+                    if (!softFocus || clearFocus || free || on) 0f else min(d, 5) * 1.2f,
+                    tween(if (clearFocus) 120 else 420), label = "lyBlur",
+                )
+                val focusEffect by remember(blur, pixelsPerDp) {
+                    derivedStateOf {
+                        val radius = blur.value * pixelsPerDp
+                        if (radius > .1f) BlurEffect(radius, radius, TileMode.Decal) else null
+                    }
+                }
                 val scale by animateFloatAsState(if (on || !motion) 1f else 0.97f, spring(dampingRatio = 0.7f, stiffness = 240f), label = "lyScale")
                 val lineLift by animateFloatAsState(
                     if (on && motion) -3f else 0f,
@@ -542,8 +570,8 @@ internal fun AppleLyrics(
                             translationX = -2.dp.toPx() * energy * dir
                             translationY = (lag + lineLift).dp.toPx()
                             transformOrigin = TransformOrigin(if (display.tilt == 0) pivotX else display.lyricPivot, .5f)
-                        }
-                        .then(if (blur > 0.1f) Modifier.blur(blur.dp, BlurredEdgeTreatment.Unbounded) else Modifier),
+                            renderEffect = focusEffect
+                        },
                     contentAlignment = boxAlign,
                 ) {
                     val line = item.line
@@ -729,6 +757,9 @@ private fun BreathingDots(fraction: Float, on: Boolean, pivotX: Float = 0f) {
 /** Up next: shuffle / repeat toggles, then the queue; long-press the handle to reorder. */
 @Composable
 internal fun AppleQueue(p: PlaybackState, player: PlayerViewModel) {
+    val upNext = remember(p.queue, p.index) {
+        if (p.index in p.queue.indices) p.queue.subList(p.index + 1, p.queue.size) else emptyList()
+    }
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val rowHeight = 64.dp
@@ -768,9 +799,9 @@ internal fun AppleQueue(p: PlaybackState, player: PlayerViewModel) {
         ) {
             Column(Modifier.weight(1f)) {
                 Text(UiText.UpNext(), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Text(UiText.SongCount(p.upNext.size), color = Color.White.copy(alpha = 0.55f), fontSize = 13.sp)
+                Text(UiText.SongCount(upNext.size), color = Color.White.copy(alpha = 0.55f), fontSize = 13.sp)
             }
-            if (p.upNext.isNotEmpty()) {
+            if (upNext.isNotEmpty()) {
                 Text(
                     UiText.Clear(),
                     color = Color.White.copy(alpha = 0.8f),
@@ -783,11 +814,11 @@ internal fun AppleQueue(p: PlaybackState, player: PlayerViewModel) {
                 )
             }
         }
-        if (p.upNext.isEmpty()) {
+        if (upNext.isEmpty()) {
             Text(UiText.QueueIsEmpty(), color = Color.White.copy(alpha = 0.5f), fontSize = 15.sp, modifier = Modifier.padding(horizontal = 28.dp, vertical = 24.dp))
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-            itemsIndexed(p.upNext, key = { i, s -> "${p.index + 1 + i}-${s.key}" }) { i, s ->
+            itemsIndexed(upNext, key = { i, s -> "${p.index + 1 + i}-${s.key}" }) { i, s ->
                 val queueIndex = p.index + 1 + i
                 val lifted = draggingIndex == i
                 Row(
@@ -818,7 +849,7 @@ internal fun AppleQueue(p: PlaybackState, player: PlayerViewModel) {
                                 detectDragGesturesAfterLongPress(
                                     onDragStart = { draggingIndex = i; dragDy = 0f; haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
                                     onDragEnd = {
-                                        val to = (i + (dragDy / step).roundToInt()).coerceIn(0, p.upNext.lastIndex)
+                                        val to = (i + (dragDy / step).roundToInt()).coerceIn(0, upNext.lastIndex)
                                         if (to != i) player.move(p.index + 1 + i, p.index + 1 + to)
                                         draggingIndex = -1; dragDy = 0f
                                     },

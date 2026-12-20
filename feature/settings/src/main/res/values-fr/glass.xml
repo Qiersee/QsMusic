@@ -1,0 +1,8 @@
+<resources>
+    <string name="glass_transparency">Transparence du verre</string>
+    <string-array name="glass_levels">
+        <item>Clair</item>
+        <item>Standard</item>
+        <item>Teinté</item>
+    </string-array>
+</resources>

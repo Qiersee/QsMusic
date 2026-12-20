@@ -1,0 +1,4 @@
+<resources>
+    <string name="simultaneous_playback">Allow playback with other apps</string>
+    <string name="app_volume">App volume</string>
+</resources>

@@ -26,7 +26,7 @@
     <string name="player_style_circle">Rund</string>
     <string name="surface_material">Material</string>
     <string name="surface_hsv">Farbton|Sättigung|Helligkeit</string>
-    <string name="audio_settings">Klang und Qualität</string>
+    <string name="audio_settings">Wiedergabe und Klang</string>
     <string name="lyric_layout">Layout</string>
     <string name="lyric_display">Anzeige</string>
     <string name="player_letters">Lateinische Schrift buchstabenweise animieren</string>

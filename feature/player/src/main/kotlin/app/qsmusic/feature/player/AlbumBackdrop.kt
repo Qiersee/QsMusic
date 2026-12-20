@@ -18,7 +18,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.runtime.withFrameNanos
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -90,7 +90,7 @@ private class ArtworkScene {
     fun blend(time: Long): Float =
         ((time - changedAt) / BLEND_MS).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
 
-    fun publish(key: String, image: ImageBitmap) {
+    suspend fun publish(key: String, image: ImageBitmap) {
         val last = layers.lastOrNull()
         if (last?.key == key && last.image === image) return
         val now = SystemClock.elapsedRealtime()
@@ -102,8 +102,13 @@ private class ArtworkScene {
                 .mapIndexed { i, art -> art.copy(weight = if (i == layers.lastIndex) p else art.weight * (1f - p)) }
                 .filter { it.weight > .001f }
         }
-        layers = old + ArtLayer(key, image, averageColor(image), 1f)
+        val newest = ArtLayer(key, image, averageColor(image), 1f)
+        layers = old + newest
         changedAt = if (old.isEmpty()) now - BLEND_MS.toLong() else now
+        if (old.isNotEmpty()) {
+            delay(BLEND_MS.toLong())
+            if (layers.lastOrNull() === newest) layers = listOf(newest)
+        }
     }
 
     private fun averageColor(image: ImageBitmap): Color {
@@ -193,13 +198,19 @@ private fun RenderAlbumScene(scene: ArtworkScene, modifier: Modifier, isPlaying:
     var frame by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var reactLevel by remember { mutableFloatStateOf(0f) }
     var reactPulse by remember { mutableFloatStateOf(0f) }
-    val active = preview || LocalMusicMotionActive.current
+    val lifecycle by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val active = (preview || LocalMusicMotionActive.current) && lifecycle.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
     val sceneChangedAt = scene.changedAt
     LaunchedEffect(motion, active, isPlaying, sceneChangedAt, options) {
         if (!motion || !active) return@LaunchedEffect
         while (isActive) {
             val now = SystemClock.elapsedRealtime()
             frame = now
+            if (options.intensity == 0 && (options.speed == 0 || (!isPlaying && !preview)) && scene.blend(now) >= .999f) {
+                reactLevel = 0f
+                reactPulse = 0f
+                break
+            }
             val demo = if (preview && !isPlaying) kotlin.math.exp(-(now % 540L) / 105.0).toFloat() else 0f
             val targetL = (if (isPlaying) AudioLevelMeter.level else demo * .7f) * options.gain
             val targetP = (if (isPlaying) AudioLevelMeter.pulse else demo) * options.gain
@@ -260,19 +271,23 @@ private fun RenderAlbumScene(scene: ArtworkScene, modifier: Modifier, isPlaying:
                 }
             }
         }
-        val liftStep = if (!motion || options.intensity == 0) 0 else ((options.light / 100f) * (reactPulse * 0.065f + reactLevel * 0.025f).coerceIn(0f, 0.08f) * 200f).roundToInt()
-        val scrimBrush = remember(liftStep) {
-            val lift = liftStep / 200f
-            Brush.verticalGradient(
-                listOf(
-                    Color.Black.copy(alpha = (.14f - lift * 0.7f).coerceAtLeast(0.06f)),
-                    Color.Black.copy(alpha = (.30f - lift).coerceAtLeast(0.20f)),
-                    Color.Black.copy(alpha = (.50f - lift * 0.8f).coerceAtLeast(0.40f)),
-                ),
-            )
-        }
+        // Up to 0.08 lift at 200% light, quantized in steps of 1/200.
+        val scrims = remember { arrayOfNulls<Brush>(33) }
         Canvas(Modifier.fillMaxSize()) {
-            drawRect(scrimBrush)
+            val step = if (!motion || options.intensity == 0) 0 else
+                ((options.light / 100f) * (reactPulse * .065f + reactLevel * .025f)
+                    .coerceIn(0f, .08f) * 200f).roundToInt().coerceIn(scrims.indices)
+            val brush = scrims[step] ?: run {
+                val lift = step / 200f
+                Brush.verticalGradient(
+                    listOf(
+                        Color.Black.copy(alpha = (.14f - lift * .7f).coerceAtLeast(.06f)),
+                        Color.Black.copy(alpha = (.30f - lift).coerceAtLeast(.20f)),
+                        Color.Black.copy(alpha = (.50f - lift * .8f).coerceAtLeast(.40f)),
+                    ),
+                ).also { scrims[step] = it }
+            }
+            drawRect(brush)
         }
     }
 }

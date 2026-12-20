@@ -1,0 +1,4 @@
+<resources>
+    <string name="simultaneous_playback">Mit anderen Apps abspielen</string>
+    <string name="app_volume">App-Lautstärke</string>
+</resources>

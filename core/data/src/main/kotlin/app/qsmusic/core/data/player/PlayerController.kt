@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import app.qsmusic.core.data.di.AppScope
@@ -87,19 +88,22 @@ class PlayerController @Inject constructor(
     private val _sleepTimer = MutableStateFlow<Int?>(null)
     val sleepTimer: StateFlow<Int?> = _sleepTimer.asStateFlow()
     private var sleepJob: Job? = null
-    private var sleepAfterTrack = false
+    private var sleepAfterTrack: Boolean
+        get() = PlaybackDetails.stopAfterTrack
+        set(value) { PlaybackDetails.stopAfterTrack = value }
 
     init {
         scope.launch {
             settings.settings.collect {
                 val pinnedChanged = it.pinnedSources != currentSettings.pinnedSources
                 currentSettings = it
+                controller?.let(::monitorBuffer)
                 if (pinnedChanged && it.pinnedSources.isNotEmpty()) applyPinnedNow()
             }
         }
-        scope.launch { spotifyEngine.error.collect { e -> if (e != null) { _state.update { it.copy(error = e) }; spotifyEngine.clearError() } } }
-        scope.launch { appleEngine.error.collect { e -> if (e != null) { _state.update { it.copy(error = e) }; appleEngine.clearError() } } }
-        scope.launch { youtubeEngine.error.collect { e -> if (e != null) { PlaybackTrace(Engine.YouTube).mark(Step.STREAM, ResultCode.PLAYBACK_FAILED); _state.update { it.copy(error = e) }; youtubeEngine.clearError() } } }
+        scope.launch { spotifyEngine.error.collect { e -> if (e != null) { webError(Source.Spotify, spotifyEngine.wantedTrackId, spotifyEngine.playback.value.failed, e); spotifyEngine.clearError() } } }
+        scope.launch { appleEngine.error.collect { e -> if (e != null) { webError(Source.AppleMusic, appleEngine.wantedTrackId, appleEngine.playback.value.failed, e); appleEngine.clearError() } } }
+        scope.launch { youtubeEngine.error.collect { e -> if (e != null) { PlaybackTrace(Engine.YouTube).mark(Step.STREAM, ResultCode.PLAYBACK_FAILED); webError(Source.YouTube, youtubeEngine.wantedTrackId, youtubeEngine.playback.value.failed, e); youtubeEngine.clearError() } } }
     }
 
     private var controller: MediaController? = null
@@ -127,6 +131,136 @@ class PlayerController @Inject constructor(
     private var fadeJob: Job? = null
 
     private var mediaTrace = PlaybackTrace(Engine.Media3)
+    private var recoveryJob: Job? = null
+    private var replacementKey: String? = null
+    private var queueJob: Job? = null
+
+    private var recoveryOrigin: Track? = null
+    private val tried = mutableSetOf<String>()
+    private val skippedIndices = mutableSetOf<Int>()
+    private var waitingForWeb = false
+    private var bufferJob: Job? = null
+    private var bufferKey: String? = null
+    private var failureStarted = 0L
+
+    private fun resetRecovery(clearSkips: Boolean = false) {
+        recoveryJob?.cancel()
+        recoveryJob = null
+        bufferJob?.cancel()
+        bufferKey = null
+        waitingForWeb = false
+        recoveryOrigin = null
+        replacementKey = null
+        failureStarted = 0L
+        tried.clear()
+        if (clearSkips) skippedIndices.clear()
+    }
+
+    private fun webError(source: Source, wanted: String?, failed: Boolean, message: String) {
+        val c = controller
+        if (c == null || wanted == null || c.currentMediaItem?.mediaId != source.name.lowercase() + ":" + wanted) {
+            if (wanted == null && state.value.track?.source == source) _state.update { it.copy(error = message) }
+            return
+        }
+        if (!c.playWhenReady && !failed && !waitingForWeb) {
+            _state.update { it.copy(error = message) }
+            return
+        }
+        if (!recoverPlayback(message, web = true)) _state.update { it.copy(error = message) }
+    }
+
+    private fun monitorBuffer(c: MediaController) {
+        val key = c.currentMediaItem?.mediaId?.takeIf {
+            currentSettings.autoSkipUnavailable && c.playWhenReady && c.playbackState == Player.STATE_BUFFERING
+        }
+        if (key == bufferKey) return
+        bufferJob?.cancel()
+        bufferKey = key
+        if (key == null) return
+        val index = c.currentMediaItemIndex
+        bufferJob = scope.launch {
+            delay(30_000)
+            if (c !== controller || !c.isConnected || c.currentMediaItemIndex != index ||
+                c.currentMediaItem?.mediaId != key || c.playbackState != Player.STATE_BUFFERING ||
+                !c.playWhenReady || !currentSettings.autoSkipUnavailable) return@launch
+            recoverPlayback(UiText.PlaybackFailed(), stalled = true)
+        }
+    }
+
+    private fun recoverPlayback(message: String, web: Boolean = false, stalled: Boolean = false): Boolean {
+        val c = controller ?: return false
+        val key = c.currentMediaItem?.mediaId ?: return false
+        val track = tracksByKey[key] ?: c.currentMediaItem?.toFallbackTrack() ?: return false
+        if ((!c.playWhenReady && !web) || queueJob?.isActive == true) return false
+        if (key in tried && recoveryJob?.isActive == true && (waitingForWeb || stalled)) return true
+        val origin = recoveryOrigin ?: track
+        val index = c.currentMediaItemIndex
+        val position = if (web) {
+            when (track.source) {
+                Source.Spotify -> spotifyEngine.playback.value.takeIf { it.trackId == track.id }?.positionMs
+                Source.AppleMusic -> appleEngine.playback.value.takeIf { it.trackId == track.id }?.positionMs
+                Source.YouTube -> youtubeEngine.playback.value.takeIf { it.trackId == track.id }?.positionMs
+                else -> null
+            }?.coerceAtLeast(0L) ?: 0L
+        } else c.currentPosition.coerceAtLeast(0L)
+        recoveryOrigin = origin
+        tried += key
+        if (failureStarted == 0L) failureStarted = monotonicMs() - if (stalled) 30_000L else 0L
+        fun targets() = currentSettings.recoveryOrder(origin.source, listOverride, allowedPlaybackSources(), tried)
+        fun current() = controller === c && c.isConnected && c.currentMediaItemIndex == index &&
+            c.currentMediaItem?.mediaId == key && (c.playWhenReady || waitingForWeb) &&
+            !c.isPlaying && (!stalled || c.playbackState == Player.STATE_BUFFERING)
+        recoveryJob?.cancel()
+        waitingForWeb = web
+        if (web && c.playWhenReady) c.pause()
+        recoveryJob = scope.launch {
+            kotlinx.coroutines.yield()
+            if (!current()) return@launch
+            mediaTrace.mark(Step.RETRY, ResultCode.BEGIN)
+            _state.update { it.copy(isBuffering = true, error = null) }
+            val match = try {
+                matcher.alternative(origin, targets(), tried.toSet(),
+                    currentSettings.isFeatureEnabled(origin.source, PlatformFeature.Search))
+            } finally {
+                if (controller === c && c.currentMediaItem?.mediaId == key)
+                    _state.update { it.copy(isBuffering = c.playbackState == Player.STATE_BUFFERING) }
+            }
+            if (!isActive || !current()) return@launch
+            if (match != null && match.source in targets() && match.key !in tried && position < match.durationMs) {
+                tracksByKey[match.key] = match
+                replacementKey = match.key
+                waitingForWeb = false
+                _state.update { it.copy(error = null) }
+                c.replaceMediaItem(index, match.toMediaItem())
+                c.seekTo(index, position)
+                c.prepare()
+                c.play()
+                return@launch
+            }
+            mediaTrace.mark(Step.RETRY, ResultCode.UNAVAILABLE)
+            _state.update { it.copy(error = message) }
+            if (!currentSettings.autoSkipUnavailable) return@launch
+            delay((15_000L - (monotonicMs() - failureStarted)).coerceAtLeast(0L))
+            if (!isActive || !current() || !currentSettings.autoSkipUnavailable || c.isPlaying) return@launch
+            val next = nextPlayableIndex(index, c.nextMediaItemIndex, c.mediaItemCount, skippedIndices, sleepAfterTrack)
+            if (next == null) {
+                c.pause()
+                return@launch
+            }
+            skippedIndices += index
+            waitingForWeb = false
+            recoveryOrigin = null
+            replacementKey = null
+            failureStarted = 0L
+            tried.clear()
+            _state.update { it.copy(error = null) }
+            c.seekTo(next, 0L)
+            c.prepare()
+            c.play()
+        }
+        return true
+    }
+
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
@@ -142,6 +276,7 @@ class PlayerController @Inject constructor(
                 })
             }
             if (events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED)) {
+                if (!player.playWhenReady && !waitingForWeb) resetRecovery(clearSkips = true)
                 mediaTrace.mark(if (player.playWhenReady) Step.RESUME else Step.PAUSE)
             }
             if (events.contains(Player.EVENT_IS_PLAYING_CHANGED)) {
@@ -153,6 +288,8 @@ class PlayerController @Inject constructor(
                 Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
             )
             publish(rebuildQueue = timelineChanged)
+            if (events.contains(Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED)) controller?.let(::ensurePinnedAhead)
+            controller?.let(::monitorBuffer)
             if (player.isPlaying) ensureTicker() else stopTicker()
         }
 
@@ -165,6 +302,7 @@ class PlayerController @Inject constructor(
                 in 6000..6999 -> ResultCode.DRM
                 else -> failureKind(error)
             }, error.errorCode)
+            if (recoverPlayback(formatPlaybackError(error))) return
             _state.update { it.copy(error = formatPlaybackError(error)) }
         }
     }
@@ -192,25 +330,28 @@ class PlayerController @Inject constructor(
         }
     }
 
-    private suspend fun controller(): MediaController {
-        controller?.let { return it }
+    private val connection = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun controller(): MediaController = connection.withLock {
+        controller?.let { return@withLock it }
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val c = MediaController.Builder(context, token).buildAsync().await()
         c.addListener(listener)
         controller = c
         if (c.isPlaying) ensureTicker()
-        return c
+        c
     }
 
     fun connect() {
         scope.launch { runCatching { controller() }.onSuccess { restore(it); publish() } }
     }
 
-    private fun restore(c: MediaController) {
+    private suspend fun restore(c: MediaController) {
         if (restored) return
         restored = true
         if (c.mediaItemCount > 0) return
         val saved = memory.loadSession() ?: return
+        if (controller !== c || !c.isConnected || c.mediaItemCount > 0 || queueJob?.isActive == true) return
         val tracks = saved.tracks.filter { it.source == Source.Netease || it.durationMs > 0 }.ifEmpty { return }
         tracks.forEach { tracksByKey[it.key] = it }
         playContext = saved.context
@@ -235,6 +376,9 @@ class PlayerController @Inject constructor(
         matchUnplayable: Boolean = false,
     ) {
         userTriggeredSkip = false
+        queueJob?.cancel()
+        resetRecovery(clearSkips = true)
+        pinJob?.cancel()
         listOverride = sourceOverride
         matchAll = matchUnplayable
         val playable = if (matchUnplayable) tracks else tracks.filter { playable(it) }
@@ -254,11 +398,9 @@ class PlayerController @Inject constructor(
                 if (enriched != start) updateTrackMetadata(enriched)
             }
         }
-        scope.launch {
+        queueJob = scope.launch {
             val c = controller()
-            playable.forEach { tracksByKey[it.key] = it }
             val index = playable.indexOfFirst { it.key == start?.key }.coerceAtLeast(0)
-            playContext = context
             if (context?.kind == PlayContextKind.PlatformQueue || context?.kind == PlayContextKind.HeartMode) {
                 c.shuffleModeEnabled = false
                 c.repeatMode = Player.REPEAT_MODE_OFF
@@ -266,12 +408,16 @@ class PlayerController @Inject constructor(
             val queue = playable.toMutableList()
             val targets = pinnedTargets()
             if (targets.isNotEmpty() && start?.source !in targets) {
-                queue.getOrNull(index)?.let { first -> matcher.find(first, targets, 5_000)?.let { m -> tracksByKey[m.key] = m; queue[index] = m } }
+                queue.getOrNull(index)?.let { first -> matcher.find(first, targets, 5_000)?.let { m -> queue[index] = m } }
+                if (!isActive) return@launch
                 if (matchUnplayable && queue.getOrNull(index)?.let { playable(it) } != true) {
                     _state.update { it.copy(error = UiText.CouldnTLoad()) }
                     return@launch
                 }
             }
+            playContext = context
+            tracksByKey.clear()
+            queue.forEach { tracksByKey[it.key] = it }
             c.setMediaItems(queue.map { it.toMediaItem() }, index, 0L)
             c.prepare()
             c.play()
@@ -305,24 +451,30 @@ class PlayerController @Inject constructor(
         scope.launch {
             if (cur.source !in targets) {
                 val m = matcher.find(cur, targets) ?: return@launch
-                if (_state.value.track?.key == cur.key) replaceCurrentTrack(m)
+                if (targets != pinnedTargets() || _state.value.track?.key != cur.key) return@launch
+                replaceCurrentTrack(m)
             }
             ensurePinnedAhead(c)
         }
     }
 
     private fun ensurePinnedAhead(c: MediaController) {
+        pinJob?.cancel()
         val targets = pinnedTargets()
         if (targets.isEmpty()) return
-        pinJob?.cancel()
         pinJob = scope.launch {
-            val start = c.currentMediaItemIndex + 1
-            for (i in start until minOf(start + 2, c.mediaItemCount)) {
+            val current = c.currentMediaItemIndex
+            val start = c.nextMediaItemIndex
+            if (start !in 0 until c.mediaItemCount || start == current) return@launch
+            val count = if (c.shuffleModeEnabled) 1 else 2
+            for (i in start until minOf(start + count, c.mediaItemCount)) {
+                if (i !in 0 until c.mediaItemCount || i == current) break
                 val item = c.getMediaItemAt(i)
                 val t = tracksByKey[item.mediaId] ?: item.toFallbackTrack() ?: continue
                 if (t.source in targets) continue
                 val m = matcher.find(t, targets) ?: continue
-                if (i < c.mediaItemCount && c.getMediaItemAt(i).mediaId == item.mediaId && i != c.currentMediaItemIndex) {
+                if (isActive && c.currentMediaItemIndex == current && c.nextMediaItemIndex == start &&
+                    targets == pinnedTargets() && i < c.mediaItemCount && c.getMediaItemAt(i).mediaId == item.mediaId) {
                     tracksByKey[m.key] = m
                     c.replaceMediaItem(i, m.toMediaItem())
                 }
@@ -350,7 +502,18 @@ class PlayerController @Inject constructor(
     }
 
     fun togglePlayPause() = withController { c ->
-        val fade = currentSettings.fadeDurationSec > 0
+        if (recoveryJob?.isActive == true) {
+            resetRecovery(clearSkips = true)
+            c.pause()
+            return@withController
+        }
+        if (waitingForWeb) resetRecovery(clearSkips = true)
+        if (c.playbackState == Player.STATE_IDLE && c.mediaItemCount > 0) {
+            resetRecovery(clearSkips = true)
+            _state.update { it.copy(error = null) }
+            c.prepare()
+        }
+        val fade = currentSettings.fadeDurationSec > 0 && !PlaybackDetails.mixing
         fadeJob?.cancel()
         if (c.isPlaying) {
             if (!fade) {
@@ -411,8 +574,8 @@ class PlayerController @Inject constructor(
             c.pause()
         }
     }
-    fun next() = withController { userTriggeredSkip = true; it.seekToNextMediaItem() }
-    fun previous() = withController { it.seekToPrevious() }
+    fun next() = withController { resetRecovery(clearSkips = true); queueJob?.cancel(); userTriggeredSkip = true; it.seekToNextMediaItem() }
+    fun previous() = withController { resetRecovery(clearSkips = true); queueJob?.cancel(); it.seekToPrevious() }
     fun seekTo(positionMs: Long) = withController { it.seekTo(positionMs) }
 
     fun toggleHeartMode(onMessage: (String) -> Unit = {}) {
@@ -500,7 +663,7 @@ class PlayerController @Inject constructor(
         }
     }
     fun clearError() = _state.update { it.copy(error = null) }
-    fun playAt(index: Int) = withController { userTriggeredSkip = false; it.seekTo(index, 0L); it.play() }
+    fun playAt(index: Int) = withController { resetRecovery(clearSkips = true); userTriggeredSkip = false; it.seekTo(index, 0L); it.play() }
     fun removeAt(index: Int) = withController { it.removeMediaItem(index) }
     fun move(from: Int, to: Int) = withController { it.moveMediaItem(from, to) }
     fun normalMode(shuffle: Boolean, repeat: RepeatMode) = withController { c ->
@@ -531,12 +694,48 @@ class PlayerController @Inject constructor(
         scope.launch { block(controller()) }
     }
 
+    private var youtubeWatchKey: String? = null
+    private var youtubePosition = -1L
+    private var youtubeProgressAt = 0L
+
+    private fun checkYoutubeProgress(track: Track?) {
+        if (track == null || track.source != Source.YouTube || youtubeEngine.wantedTrackId != track.id ||
+            !currentSettings.autoSkipUnavailable) {
+            youtubeWatchKey = null
+            return
+        }
+        val sample = youtubeEngine.playback.value
+        val position = sample.takeIf { it.trackId == track.id && !it.paused }?.positionMs ?: -1L
+        val now = monotonicMs()
+        if (youtubeWatchKey != track.key || position != youtubePosition) {
+            youtubeWatchKey = track.key
+            youtubePosition = position
+            youtubeProgressAt = now
+        } else if (now - youtubeProgressAt >= 30_000L) {
+            youtubeWatchKey = null
+            recoverPlayback(UiText.PlaybackFailed(), web = true)
+        }
+    }
+
     private fun ensureTicker() {
         if (ticker?.isActive == true) return
         ticker = scope.launch {
             while (isActive) {
                 delay(500)
-                if (controller?.isPlaying == true) {
+                val current = controller
+                if (current?.isPlaying == true) {
+                    checkYoutubeProgress(state.value.track)
+                    if (skippedIndices.isNotEmpty() || recoveryOrigin != null) {
+                        val track = state.value.track
+                        val audible = when (track?.source) {
+                            Source.Spotify -> spotifyEngine.playback.value.let { !it.paused && it.trackId == track.id && !it.failed }
+                            Source.AppleMusic -> appleEngine.playback.value.let { !it.paused && it.trackId == track.id && !it.failed }
+                            Source.YouTube -> youtubeEngine.wantedTrackId != track.id ||
+                                youtubeEngine.playback.value.let { !it.paused && it.trackId == track.id && !it.failed }
+                            else -> true
+                        }
+                        if (audible && current.isPlaying && current.currentPosition > 2000L) resetRecovery(clearSkips = true)
+                    }
                     publish(rebuildQueue = false)
                 } else {
                     break
@@ -546,6 +745,7 @@ class PlayerController @Inject constructor(
     }
 
     private fun stopTicker() {
+        youtubeWatchKey = null
         ticker?.cancel()
         ticker = null
     }
@@ -608,6 +808,10 @@ class PlayerController @Inject constructor(
         }
 
         if (key != lastKey) {
+            val recovering = key != null && key == replacementKey
+            if (!recovering) {
+                resetRecovery()
+            }
             val prev = lastTrack
             val heard = lastPositionMs
             val totalListenMs = sessionListenMs
@@ -621,7 +825,7 @@ class PlayerController @Inject constructor(
             flushedListenMs = 0L
             lastTickPlayingAt = if (s.isPlaying) nowWall else 0L
 
-            if (sleepAfterTrack && prev != null && key != null) {
+            if (!recovering && sleepAfterTrack && prev != null && key != null) {
                 sleepAfterTrack = false
                 _sleepTimer.value = null
                 c.pause()
@@ -647,7 +851,7 @@ class PlayerController @Inject constructor(
             activeSkipSegments = emptyList()
             skippedSegmentStarts.clear()
             biliHistoryReported = false
-            if (fadeJob?.isActive != true) c.volume = 1f
+            if (!PlaybackDetails.mixing && fadeJob?.isActive != true) c.volume = 1f
 
             if (track != null && track.source == Source.Bilibili) {
                 if (currentSettings.biliSponsorBlock) {
@@ -691,7 +895,7 @@ class PlayerController @Inject constructor(
                     val sec = (s.positionMs / 1000L).toInt().coerceAtLeast(15)
                     scope.launch { bilibili.reportHistory(track.id, sec) }
                 }
-                val fadeSec = currentSettings.fadeDurationSec
+                val fadeSec = if (currentSettings.crossfadeSec == 0) currentSettings.fadeDurationSec else 0
                 if (fadeSec > 0 && fadeJob?.isActive != true && s.durationMs > 12_000L) {
                     val fadeMs = fadeSec * 1000L
                     val remaining = (s.durationMs - s.positionMs).coerceAtLeast(0L)

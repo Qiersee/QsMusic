@@ -54,7 +54,7 @@ class StreamResolver(
                 } ?: throw EmptyStream("KuGou: " + UiText.NoStreamAvailableCheckYourSignIn())
                 Source.QQ.name.lowercase() -> runBlocking {
                     qq.songUrl(id, quality)
-                } ?: throw IOException("QQ Music: " + UiText.NoStreamAvailableCheckYourSignIn())
+                } ?: throw EmptyStream("QQ Music: " + UiText.NoStreamAvailableCheckYourSignIn())
                 Source.Bilibili.name.lowercase() -> runBlocking {
                     bilibili.songUrl(id, quality)
                 } ?: throw IOException("Bilibili: " + UiText.NoStreamAvailableCheckYourSignIn())

@@ -1,0 +1,4 @@
+<resources>
+    <string name="simultaneous_playback">Играть вместе с другими приложениями</string>
+    <string name="app_volume">Громкость приложения</string>
+</resources>

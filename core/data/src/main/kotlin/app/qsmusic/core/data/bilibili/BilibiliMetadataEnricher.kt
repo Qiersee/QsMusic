@@ -14,7 +14,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.text.Normalizer
-import java.util.concurrent.ConcurrentHashMap
+import app.qsmusic.core.data.MemoryLru
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
@@ -38,8 +38,8 @@ class BilibiliMetadataEnricher @Inject constructor(
         val coverUrl: String?,
     )
 
-    private val cache = ConcurrentHashMap<String, EnrichedMeta>()
-    private val misses = ConcurrentHashMap.newKeySet<String>()
+    private val cache = MemoryLru<EnrichedMeta>(512)
+    private val misses = MemoryLru<Boolean>(512)
     private val slots = Semaphore(6)
 
     /** Fast, zero-network enrichment using peer tracks already returned by other platforms during search. */
@@ -76,25 +76,25 @@ class BilibiliMetadataEnricher @Inject constructor(
     suspend fun enrich(track: Track): Track {
         if (track.source != Source.Bilibili) return track
         cache[track.id]?.let { return apply(track, it) }
-        if (track.id in misses) return track
+        if (misses[track.id] == true) return track
 
         val raw = track.rawTitle ?: track.title
         val normRaw = norm(raw)
         if (normRaw.length < 2) {
-            misses += track.id
+            misses[track.id] = true
             return track
         }
 
         val candidates = extractQueries(raw)
         if (candidates.isEmpty()) {
-            misses += track.id
+            misses[track.id] = true
             return track
         }
 
         var anySucceeded = false
         val resolved = slots.withPermit {
             cache[track.id]?.let { return@withPermit it }
-            if (track.id in misses) return@withPermit null
+            if (misses[track.id] == true) return@withPermit null
             withContext(Dispatchers.IO) {
                 val cfg = settings.currentSettings()
                 val order = cfg.searchPriority.filter {
@@ -134,7 +134,7 @@ class BilibiliMetadataEnricher @Inject constructor(
             cache[track.id] = resolved
             return apply(track, resolved)
         }
-        if (anySucceeded) misses += track.id
+        if (anySucceeded) misses[track.id] = true
         return track
     }
 

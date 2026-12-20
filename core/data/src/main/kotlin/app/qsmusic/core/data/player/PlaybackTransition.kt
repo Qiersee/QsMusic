@@ -1,0 +1,278 @@
+package app.qsmusic.core.data.player
+
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.ForwardingSimpleBasePlayer
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ShuffleOrder
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+
+object PlaybackDetails {
+    internal val current = MutableStateFlow<StreamInfo?>(null)
+    val format = current.asStateFlow()
+    internal var stopAfterTrack = false
+    internal var mixing = false
+
+}
+
+@UnstableApi
+internal class PlaybackTransition(
+    initial: ExoPlayer,
+    private val attributes: AudioAttributes,
+    private val create: () -> ExoPlayer,
+) : ForwardingSimpleBasePlayer(initial) {
+    private var active = initial
+    private var mix = PlaybackMix()
+    private var envelope = 1f
+    private var share = 1f
+
+    // MediaSession volume represents transport fades. Apply the app gain only at the outputs.
+    override fun getState() = super.getState().buildUpon().setVolume(envelope).build()
+
+    override fun handleSetVolume(volume: Float, flags: Int): com.google.common.util.concurrent.ListenableFuture<*> {
+        envelope = volume.coerceIn(0f, 1f)
+        applyLevels()
+        return com.google.common.util.concurrent.Futures.immediateVoidFuture()
+    }
+
+    private fun applyLevels() {
+        active.volume = mix.nativeGain(envelope, share)
+        outgoing?.volume = mix.nativeGain(envelope, 1f - share)
+    }
+
+    private fun changeMix(next: PlaybackMix) {
+        if (closed || mix == next) return
+        val focusChanged = mix.requestFocus != next.requestFocus
+        mix = next
+        applyLevels()
+        if (focusChanged) active.setAudioAttributes(attributes, mix.requestFocus)
+    }
+
+    fun configureMix(simultaneous: Boolean, percent: Int) =
+        changeMix(mix.copy(simultaneous = simultaneous, percent = percent))
+
+    // ExternalSync mutes the placeholder player and hands focus to the web engine.
+    // Keep that route separate from the user's gain and the transport envelope.
+    val externalTransport = object : androidx.media3.common.ForwardingPlayer(this) {
+        override fun setAudioAttributes(audioAttributes: AudioAttributes, handleAudioFocus: Boolean) {
+            changeMix(mix.copy(external = !handleAudioFocus))
+        }
+        override fun setVolume(volume: Float) = Unit
+    }
+
+    private var pending: ExoPlayer? = null
+    private var outgoing: ExoPlayer? = null
+    private var duration = 0L
+    private var attempted = false
+    private var preloadUs = 0L
+    private var transitionLength = 0L
+    private var ticker: Job? = null
+    private var closed = false
+    var bandwidth: () -> Long = { 0L }
+    private var offload = false
+    fun powerSaving(enabled: Boolean) {
+        if (enabled == offload) return
+        offload = enabled
+        val prefs = androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.Builder()
+            .setAudioOffloadMode(if (enabled)
+                androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+                else androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED)
+            .setIsGaplessSupportRequired(true)
+            .build()
+        active.trackSelectionParameters = active.trackSelectionParameters.buildUpon()
+            .setAudioOffloadPreferences(prefs).build()
+    }
+
+    fun configure(seconds: Int) {
+        if (closed || duration == seconds * 1000L) return
+        duration = seconds * 1000L
+        reset()
+        update()
+    }
+
+    fun start(scope: CoroutineScope) {
+        val playing = MutableStateFlow(active.isPlaying)
+        addListener(object : Player.Listener {
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int,
+            ) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT)
+                    finishMix()
+            }
+
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (closed) return
+                if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED,
+                        Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED)) {
+                    discardPending()
+                    attempted = false
+                }
+                playing.value = active.isPlaying
+                if (!active.playWhenReady || active.playerError != null) finishMix()
+                update()
+            }
+        })
+        ticker = scope.launch(Dispatchers.Main.immediate) {
+            var lastRoute = 0L
+            while (isActive && !closed) {
+                if (!playing.value && outgoing == null && pending == null) {
+                    playing.first { it }
+                    lastRoute = 0L
+                }
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now - lastRoute >= 750L) {
+                    lastRoute = now
+                    AudioOutputTiming.updateRoute()
+                    if (active.isPlaying) update()
+                }
+                delay(when {
+                    outgoing != null || pending != null -> 30L
+                    duration > 0 && active.isPlaying -> 250L
+                    else -> 1000L
+                })
+                if (duration > 0 && !closed) tick()
+            }
+        }
+    }
+
+    private fun nextIndex(): Int = active.nextMediaItemIndex.takeIf {
+        it in 0 until active.mediaItemCount && it != active.currentMediaItemIndex &&
+            active.repeatMode != Player.REPEAT_MODE_ONE
+    } ?: C.INDEX_UNSET
+
+    private fun update() {
+        val id = active.currentMediaItem?.mediaId
+        val audio = active.currentTracks.groups.firstNotNullOfOrNull { group ->
+            if (group.type != C.TRACK_TYPE_AUDIO) null else
+                (0 until group.length).firstOrNull { group.isTrackSelected(it) }?.let { group.getTrackFormat(it) }
+        }
+        PlaybackDetails.current.value = if (id != null && audio != null && exposesAudioFormat(id, audio.sampleMimeType)) {
+            StreamInfo(id, audio.sampleMimeType, audio.codecs, audio.sampleRate, audio.averageBitrate,
+                audio.channelCount, when (audio.pcmEncoding) {
+                    C.ENCODING_PCM_8BIT -> 8
+                    C.ENCODING_PCM_16BIT -> 16
+                    C.ENCODING_PCM_24BIT -> 24
+                    C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> 32
+                    else -> -1
+                }, audio.peakBitrate)
+        } else null
+        val index = nextIndex()
+        val next = if (index == C.INDEX_UNSET) null else active.getMediaItemAt(index).mediaId
+        // The second decoder prepares its own stream for overlaps.
+        val overlap = duration > 0 && mixable(id) && mixable(next) && active.duration > 12_000L
+        val target = if (canPreload(next) && !overlap)
+            preloadSeconds(bandwidth(), active.playbackState == Player.STATE_BUFFERING) * 1_000_000L else 0L
+        if (preloadUs != target) {
+            preloadUs = target
+            active.setPreloadConfiguration(if (target == 0L) ExoPlayer.PreloadConfiguration.DEFAULT
+                else ExoPlayer.PreloadConfiguration(target))
+        }
+    }
+
+    private fun tick() {
+        val old = outgoing
+        if (old != null) {
+            if (!active.isPlaying || !old.isPlaying || active.currentPosition >= transitionLength) {
+                finishMix()
+                return
+            }
+            share = fadeFraction(active.currentPosition, transitionLength)
+            applyLevels()
+            return
+        }
+        val index = nextIndex()
+        val left = active.duration - active.currentPosition
+        if (PlaybackDetails.stopAfterTrack || !active.isPlaying || active.duration <= 12_000L ||
+            left !in 250L..(duration + 6000L) || index == C.INDEX_UNSET ||
+            !mixable(active.currentMediaItem?.mediaId) || !mixable(active.getMediaItemAt(index).mediaId) ||
+            active.playbackParameters.speed != 1f) {
+            if (pending != null) { discardPending(); attempted = false }
+            return
+        }
+        if (!attempted) {
+            attempted = true
+            val standby = runCatching { create() }.getOrNull() ?: return
+            pending = standby
+            standby.volume = 0f
+            standby.setMediaItems(List(active.mediaItemCount) { active.getMediaItemAt(it) }, index, 0L)
+            standby.repeatMode = active.repeatMode
+            if (active.shuffleModeEnabled) {
+                val timeline = active.currentTimeline
+                var i = timeline.getFirstWindowIndex(true)
+                val order = IntArray(active.mediaItemCount) {
+                    i.also { i = timeline.getNextWindowIndex(it, Player.REPEAT_MODE_OFF, true) }
+                }
+                standby.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(order, 0L))
+                standby.shuffleModeEnabled = true
+            }
+            standby.prepare()
+        }
+        val standby = pending ?: return
+        if (standby.playerError != null) { discardPending(); return }
+        if (left > duration || standby.playbackState != Player.STATE_READY ||
+            standby.duration <= duration + 1000 || standby.totalBufferedDuration < minOf(left, 1000L)) return
+        val previous = active
+        pending = null
+        previous.pauseAtEndOfMediaItems = true
+        previous.setAudioAttributes(attributes, false)
+        standby.setAudioAttributes(attributes, mix.requestFocus)
+        standby.play()
+        if (!standby.isPlaying) {
+            standby.release()
+            previous.pauseAtEndOfMediaItems = false
+            previous.setAudioAttributes(attributes, mix.requestFocus)
+            return
+        }
+        PlaybackDetails.mixing = true
+        transitionLength = left
+        share = 0f
+        active = standby
+        preloadUs = 0L
+        setPlayer(standby)
+        outgoing = previous
+        update()
+    }
+
+    private fun finishMix() {
+        val tail = outgoing ?: return
+        outgoing = null
+        PlaybackDetails.mixing = false
+        tail.release()
+        share = 1f
+        applyLevels()
+    }
+
+    private fun discardPending() {
+        pending?.release()
+        pending = null
+    }
+
+    private fun reset() {
+        discardPending()
+        finishMix()
+        attempted = false
+    }
+
+    fun close() {
+        closed = true
+        ticker?.cancel()
+        reset()
+        AudioOutputTiming.stop()
+        PlaybackDetails.current.value = null
+    }
+}
+
+@UnstableApi
+internal class AdaptiveBuffer(
+    private val meter: androidx.media3.exoplayer.upstream.BandwidthMeter,
+) : androidx.media3.exoplayer.DefaultLoadControl() {
+    override fun shouldContinueLoading(parameters: androidx.media3.exoplayer.LoadControl.Parameters): Boolean {
+        val target = bufferTargetUs(meter.bitrateEstimate, parameters.playbackSpeed)
+        return parameters.bufferedDurationUs < target && super.shouldContinueLoading(parameters)
+    }
+}

@@ -1,0 +1,14 @@
+<resources>
+    <string name="auto_switch_source">播放失敗時自動切換音源</string>
+    <string name="crossfade">交叉淡化</string>
+    <string-array name="listening_options">
+        <item>藍牙歌詞延遲</item>
+        <item>低耗電音訊播放</item>
+        <item>平板雙欄佈局</item>
+        <item>匯出主題</item>
+        <item>匯入主題</item>
+        <item>分享主題</item>
+    </string-array>
+    <string name="compact_cover">精簡封面</string>
+    <string name="skip_unavailable">逾時後自動跳過無法播放的歌曲</string>
+</resources>

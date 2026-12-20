@@ -350,7 +350,10 @@ fun QsMusicApp() {
     }
 
     run {
-    CompositionLocalProvider(app.qsmusic.core.designsystem.component.LocalTrackActions provides appVm) {
+    CompositionLocalProvider(
+        app.qsmusic.core.designsystem.component.LocalGlassLevel provides appSettings.glassLevel,
+        app.qsmusic.core.designsystem.component.LocalTrackActions provides appVm,
+    ) {
     MorphMenuHost { SheetHost { ContextMenuHost {
         NowPlayingHost(
             nowPlaying,

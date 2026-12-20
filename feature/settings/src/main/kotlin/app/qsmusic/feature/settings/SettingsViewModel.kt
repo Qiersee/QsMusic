@@ -91,6 +91,7 @@ class SettingsViewModel @Inject constructor(
     fun logoutKugou() = kugou.logout()
 
     val qqProfile: StateFlow<QqProfile?> = qq.profile
+    fun refreshQq() = viewModelScope.launch { qq.refreshProfile() }
     fun logoutQq() = qq.logout()
 
     val appleLoggedIn: StateFlow<Boolean> = apple.loggedIn
@@ -142,6 +143,7 @@ class SettingsViewModel @Inject constructor(
     fun setLibraryLayout(layout: LibraryLayout) = viewModelScope.launch { settingsRepository.setLibraryLayout(layout) }
     fun setTabReselect(value: TabReselect) = viewModelScope.launch { settingsRepository.setTabReselect(value) }
     fun setNavStyle(value: NavStyle) = viewModelScope.launch { settingsRepository.setNavStyle(value) }
+    fun setGlassLevel(level: Int) = viewModelScope.launch { settingsRepository.setGlassLevel(level) }
     fun setMiniMaterial(value: app.qsmusic.core.model.NavBarMaterial) = viewModelScope.launch { settingsRepository.setMiniMaterial(value) }
     fun setLetterLyrics(value: Boolean) = viewModelScope.launch { settingsRepository.setLetterLyrics(value) }
     fun setNavBarMaterial(value: app.qsmusic.core.model.NavBarMaterial) = viewModelScope.launch { settingsRepository.setNavBarMaterial(value) }
@@ -190,7 +192,15 @@ class SettingsViewModel @Inject constructor(
     fun setCellularQuality(value: AudioQuality) = viewModelScope.launch { settingsRepository.setCellularQuality(value) }
     fun setBiliSponsorBlock(value: Boolean) = viewModelScope.launch { settingsRepository.setBiliSponsorBlock(value) }
     fun setBiliReportHistory(value: Boolean) = viewModelScope.launch { settingsRepository.setBiliReportHistory(value) }
+    fun setAutoSkipUnavailable(value: Boolean) = viewModelScope.launch { settingsRepository.setAutoSkipUnavailable(value) }
+    fun setAutoSwitchSource(value: Boolean) = viewModelScope.launch { settingsRepository.setAutoSwitchSource(value) }
     fun setLoudnessNormalization(value: Boolean) = viewModelScope.launch { settingsRepository.setLoudnessNormalization(value) }
+    fun setSimultaneousPlayback(enabled: Boolean) = viewModelScope.launch { settingsRepository.setSimultaneousPlayback(enabled) }
+    fun previewAppVolume(percent: Int?) = settingsRepository.previewAppVolume(percent)
+    fun setAppVolume(percent: Int) = viewModelScope.launch { settingsRepository.setAppVolume(percent) }
+    fun setPowerSaving(value: Boolean) = viewModelScope.launch { settingsRepository.setPowerSaving(value) }
+    fun setSplitPlayer(value: Boolean) = viewModelScope.launch { settingsRepository.setSplitPlayer(value) }
+    fun setCrossfade(value: Int) = viewModelScope.launch { settingsRepository.setCrossfade(value) }
     fun setFadeDurationSec(value: Int) = viewModelScope.launch { settingsRepository.setFadeDurationSec(value) }
     fun setEqEnabled(value: Boolean) = viewModelScope.launch { settingsRepository.setEqEnabled(value) }
     fun setEqPreset(preset: String, bands: List<Float>) = viewModelScope.launch { settingsRepository.setEqPresetAndBands(preset, bands) }

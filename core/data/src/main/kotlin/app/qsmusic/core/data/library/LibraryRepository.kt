@@ -350,7 +350,7 @@ class LibraryRepository @Inject constructor(
     val localHistory get() = memory.history
 
     private val playlists = ConcurrentHashMap<String, Playlist>()
-    private val tracks = ConcurrentHashMap<String, List<Track>>()
+    private val tracks = app.qsmusic.core.data.MemoryLru<List<Track>>(32, 12_000) { it.size }
     @Volatile private var daily: Pair<LocalDate, List<Track>>? = null
     @Volatile private var recent: List<Track>? = null
 
@@ -465,7 +465,8 @@ class LibraryRepository @Inject constructor(
             Source.Netease -> netease.createPlaylist(name, neteaseCreator, neteaseUserId)
             Source.Spotify -> spotify.createPlaylist(name)
             Source.Bilibili -> bilibili.createFavFolder(name)
-            Source.Kugou, Source.QQ, Source.AppleMusic, Source.YouTube, Source.Qishui -> throw java.io.IOException(UiText.CanTCreatePlaylistsOn(source.label))
+            Source.QQ -> qq.createPlaylist(name)
+            Source.Kugou, Source.AppleMusic, Source.YouTube, Source.Qishui -> throw java.io.IOException(UiText.CanTCreatePlaylistsOn(source.label))
         }
         playlists[created.id] = created
         when (source) {
@@ -487,7 +488,8 @@ class LibraryRepository @Inject constructor(
                 val cur = bilibiliOrdered.orEmpty()
                 bilibiliOrdered = listOf(created) + cur.filterNot { it.id == created.id }
             }
-            Source.Kugou, Source.QQ, Source.AppleMusic, Source.YouTube, Source.Qishui -> Unit
+            Source.QQ -> qqOrdered = listOf(created) + qqOrdered.orEmpty().filterNot { it.id == created.id }
+            Source.Kugou, Source.AppleMusic, Source.YouTube, Source.Qishui -> Unit
         }
         persist(source)
         _libraryVersion.value++
@@ -505,7 +507,9 @@ class LibraryRepository @Inject constructor(
             _libraryVersion.value++
             return
         }
-        if (SpotifyApi.isSpotifyId(playlistId)) {
+        if (playlistId.startsWith(app.qsmusic.core.data.qq.QqMusicApi.PLAYLIST_PREFIX)) {
+            qq.editSong(track, true, playlistId)
+        } else if (SpotifyApi.isSpotifyId(playlistId)) {
             spotify.addToPlaylist(playlistId, track.id)
         } else {
             netease.editPlaylistTracks(playlistId, add = true, ids = listOf(track.id))
@@ -528,7 +532,9 @@ class LibraryRepository @Inject constructor(
             _libraryVersion.value++
             return
         }
-        if (SpotifyApi.isSpotifyId(playlistId)) {
+        if (playlistId.startsWith(app.qsmusic.core.data.qq.QqMusicApi.PLAYLIST_PREFIX)) {
+            qq.editSong(track, false, playlistId)
+        } else if (SpotifyApi.isSpotifyId(playlistId)) {
             spotify.removeFromPlaylist(playlistId, track.id)
         } else {
             netease.editPlaylistTracks(playlistId, add = false, ids = listOf(track.id))
@@ -659,7 +665,11 @@ class LibraryRepository @Inject constructor(
 
     suspend fun storedPlaylistTracks(id: String): List<Track>? {
         val key = bucket(id)
-        return tracks[key] ?: cache.tracks(key)?.takeIf { key == bucket(id) }?.also { tracks.putIfAbsent(key, it) }
+        tracks[key]?.let { return it }
+        val stored = if (app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(id)) {
+            withContext(Dispatchers.IO) { localPlaylists.tracks(id) }
+        } else cache.tracks(key)
+        return stored?.takeIf { key == bucket(id) }?.let { tracks.putIfAbsent(key, it) }
     }
 
     private val detailSlots = kotlinx.coroutines.sync.Semaphore(3)
@@ -668,14 +678,20 @@ class LibraryRepository @Inject constructor(
 
     private fun fillSpotifyDetails(id: String, list: List<Track>) {
         val missing = list.filter { it.coverUrl == null || it.artists.none { a -> a.id.isNotBlank() } }
-        if (missing.isEmpty() || detailJobs[id]?.isActive == true) return
-        detailJobs[id] = appScope.launch {
+        if (missing.isEmpty()) return
+        val ownerKey = bucket(id)
+        val job = appScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             var changed = 0
             for (t in missing) {
+                if (bucket(id) != ownerKey) break
                 if (resolveSpotifyTrack(id, t) != t && ++changed % 12 == 0) _libraryVersion.value++
             }
             if (changed % 12 != 0) _libraryVersion.value++
         }
+        if (detailJobs.putIfAbsent(ownerKey, job) == null) {
+            job.invokeOnCompletion { detailJobs.remove(ownerKey, job) }
+            job.start()
+        } else job.cancel()
     }
 
     suspend fun resolveSpotifyTrack(id: String, track: Track): Track {
@@ -683,7 +699,12 @@ class LibraryRepository @Inject constructor(
         detailSlots.acquire()
         val full = try { spotify.trackDetails(track) } finally { detailSlots.release() }
         if (full == track || key != bucket(id)) return track
-        tracks.computeIfPresent(key) { _, list -> list.map { if (it.id == track.id) full else it } }
+        tracks.updateIfPresent(key) { list ->
+            val first = list.indexOfFirst { it.id == track.id }
+            if (first < 0) list else list.toMutableList().apply {
+                for (i in first until size) if (this[i].id == track.id) this[i] = full
+            }
+        }
         cache.updateTrack(key, full)
         return full
     }
@@ -719,7 +740,9 @@ class LibraryRepository @Inject constructor(
             else -> netease.playlistTracks(id)
         }
         val fresh = if (SpotifyApi.isSpotifyId(id)) {
-            val previous = tracks[key].orEmpty().filter { it.albumId != null }.associateBy { it.id }
+            val previous = if (fromSource.any { it.albumId == null })
+                storedPlaylistTracks(id).orEmpty().asSequence().filter { it.albumId != null }.associateBy { it.id }
+            else emptyMap()
             fromSource.map { if (it.albumId == null) previous[it.id] ?: it else it }
         } else fromSource
         if (bucket(id) != key) return emptyList()

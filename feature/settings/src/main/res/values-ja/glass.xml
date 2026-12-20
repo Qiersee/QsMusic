@@ -1,0 +1,8 @@
+<resources>
+    <string name="glass_transparency">ガラスの透明度</string>
+    <string-array name="glass_levels">
+        <item>クリア</item>
+        <item>標準</item>
+        <item>色付き</item>
+    </string-array>
+</resources>
