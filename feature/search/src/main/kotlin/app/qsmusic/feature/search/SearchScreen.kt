@@ -83,6 +83,8 @@ import app.qsmusic.core.model.ArtistProfile
 import app.qsmusic.core.model.PlatformFeature
 import app.qsmusic.core.model.SearchHit
 import app.qsmusic.core.model.Source
+import app.qsmusic.core.data.lx.LxSources
+import app.qsmusic.core.data.lx.LxEntry
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -125,6 +127,7 @@ data class SearchUiState(
     val albums: List<app.qsmusic.core.model.Album> = emptyList(),
     val query: String = "",
     val filter: SearchFilter = SearchFilter.All,
+    val lx: LxEntry? = null,
     val loading: Boolean = false,
     val hits: List<SearchHit> = emptyList(),
     val errors: Map<Source, String> = emptyMap(),
@@ -135,13 +138,15 @@ data class SearchUiState(
     val hasMoreBili: Boolean = false,
 ) {
     val visibleAlbums get() = when (kind) {
-        ResultKind.All, ResultKind.Albums -> albums.filter { filter.source == null || it.source == filter.source }
+        ResultKind.All, ResultKind.Albums -> albums.filter { (lx?.supports(it.source) ?: (filter.source == null || it.source == filter.source)) }
             .let { if (kind == ResultKind.All) it.take(4) else it }
         else -> emptyList()
     }
     val visibleHits: List<SearchHit>
         get() = if (kind == ResultKind.Artists || kind == ResultKind.Albums) emptyList() else when (val s = filter.source) {
-            null -> hits
+            null -> if (lx == null) hits else hits.mapNotNull { hit ->
+                hit.all.firstOrNull { lx.supports(it.source) }?.let { SearchHit(it.copy(lxId = lx.id)) }
+            }
             else -> hits.mapNotNull { hit ->
                 val match = hit.all.firstOrNull { it.source == s } ?: return@mapNotNull null
                 SearchHit(match)
@@ -150,7 +155,7 @@ data class SearchUiState(
 
     val visibleArtists: List<ArtistProfile>
         get() = if (kind == ResultKind.Songs || kind == ResultKind.Albums) emptyList() else
-            artists.filter { filter.source == null || it.source == filter.source }
+            artists.filter { (lx?.supports(it.source) ?: (filter.source == null || it.source == filter.source)) }
                 .let { if (kind == ResultKind.All) it.take(4) else it }
 }
 
@@ -183,7 +188,7 @@ class SearchViewModel @Inject constructor(
         if (lockedSource == source) return
         lockedSource = source
         val f = SearchFilter.entries.firstOrNull { it.source == source } ?: SearchFilter.All
-        _state.update { it.copy(filter = f) }
+        _state.update { it.copy(filter = f, lx = null) }
     }
 
     fun onQueryChange(q: String) {
@@ -196,7 +201,16 @@ class SearchViewModel @Inject constructor(
 
     fun onKind(kind: ResultKind) = _state.update { it.copy(kind = kind) }
 
-    fun onFilterChange(f: SearchFilter) = _state.update { it.copy(filter = f) }
+    fun onLx(entry: LxEntry?) {
+        val previous = state.value
+        _state.update { it.copy(filter = SearchFilter.All, lx = entry) }
+        if (previous.lx?.source != entry?.source && (previous.searched || previous.loading)) search()
+    }
+    fun onFilterChange(f: SearchFilter) {
+        val previous = state.value
+        _state.update { it.copy(filter = f, lx = null) }
+        if (previous.lx != null && (previous.searched || previous.loading)) search()
+    }
 
     fun searchQuery(q: String) {
         _state.update { it.copy(query = q) }
@@ -213,7 +227,7 @@ class SearchViewModel @Inject constructor(
         _state.update { it.copy(loading = true, history = updatedHistory, loadingMoreBili = false, hasMoreBili = false) }
         job = viewModelScope.launch {
             val cfg = settings.currentSettings()
-            val scoped = lockedSource
+            val scoped = lockedSource ?: _state.value.lx?.source
             val sources = if (scoped != null) listOf(scoped) else cfg.searchPriority.filter { cfg.isFeatureEnabled(it, PlatformFeature.Search) }
             val catalog = async { artistRepository.catalog(q, sources) }
             val result = search.search(q, onlySource = scoped)
@@ -311,7 +325,8 @@ class SearchViewModel @Inject constructor(
         val track = preferred?.let { s -> hit.all.firstOrNull { it.source == s } }
             ?: hit.all.firstOrNull { it.source == Source.Netease }
             ?: hit.primary
-        player.playTracks(listOf(track), 0, app.qsmusic.core.model.PlayContext(UiText.Search(), app.qsmusic.core.model.PlayContextKind.Search))
+        player.playTracks(listOf(track), 0, app.qsmusic.core.model.PlayContext(UiText.Search(), app.qsmusic.core.model.PlayContextKind.Search),
+            sourceOverride = track.source.takeIf { track.lxId != null })
     }
 
     private fun loadHistory(): List<String> =
@@ -349,18 +364,36 @@ fun SearchScreen(
     onOpenAlbum: (String) -> Unit = {},
     onOpenRecognize: () -> Unit = {},
     lockedSource: Source? = null,
+    lockedLxId: String? = null,
+    onLxAlbum: (String, String) -> Unit = { id, _ -> onOpenAlbum(id) },
+    onLxArtist: ((String, String) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     vm: SearchViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(lockedSource) { vm.setLockedSource(lockedSource) }
     val state by vm.state.collectAsStateWithLifecycle()
+    val lxContext = androidx.compose.ui.platform.LocalContext.current
+    val entries by LxSources.entries.collectAsStateWithLifecycle()
+    val sources = entries.filter { it.active && it.enabled.isNotEmpty() }
+    LaunchedEffect(lxContext, entries, state.lx, lockedSource, lockedLxId) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LxSources.init(lxContext) }
+        if (lockedLxId != null) {
+            val selected = LxSources.entries.value.find { it.id == lockedLxId && it.active && it.enabled.isNotEmpty() }
+            if (selected == null) onBack?.invoke() else if (state.lx != selected) vm.onLx(selected)
+            return@LaunchedEffect
+        }
+        state.lx?.let { old ->
+            val current = LxSources.entries.value.find { it.id == old.id && it.active && it.enabled.isNotEmpty() && lockedSource == null }
+            if (old != current) vm.onLx(current)
+        }
+    }
     val enabledSources by vm.enabledSearchSources.collectAsStateWithLifecycle()
     val currentKey by vm.currentKey.collectAsStateWithLifecycle()
     val focus = LocalFocusManager.current
     val listState = rememberLazyListState()
     OnScrollToTop { listState.animateScrollToItem(0) }
     LaunchedEffect(enabledSources, lockedSource) {
-        if (lockedSource == null) {
+        if (lockedSource == null && lockedLxId == null) {
             val activeSource = state.filter.source
             if (activeSource != null && activeSource !in enabledSources) vm.onFilterChange(SearchFilter.All)
         }
@@ -394,8 +427,8 @@ fun SearchScreen(
                 item { Spacer(Modifier.height(52.dp)) }
             }
             item {
-                val titleText = lockedSource?.let { UiText.SearchInPlatform(it.label) } ?: UiText.Search()
-                LargeTitle(titleText, Modifier.padding(end = if (lockedSource == null) 52.dp else 16.dp), thin = true)
+                val titleText = (lockedSource?.label ?: state.lx?.name)?.let { UiText.SearchInPlatform(it) } ?: UiText.Search()
+                LargeTitle(titleText, Modifier.padding(end = if (lockedSource == null && lockedLxId == null) 52.dp else 16.dp), thin = true)
             }
             item {
                 Row(
@@ -413,7 +446,7 @@ fun SearchScreen(
                     Box(Modifier.weight(1f)) {
                         if (state.query.isEmpty()) {
                             Text(
-                                lockedSource?.let { UiText.SearchInPlatform(it.label) } ?: UiText.SongsArtistsAlbums(),
+                                (lockedSource?.label ?: state.lx?.name)?.let { UiText.SearchInPlatform(it) } ?: UiText.SongsArtistsAlbums(),
                                 color = Qs.colors.secondaryLabel,
                                 style = MaterialTheme.typography.bodyLarge,
                             )
@@ -526,7 +559,7 @@ fun SearchScreen(
             }
             if (!state.loading) {
                 items(state.visibleAlbums, key = { "album:" + it.id }) { album ->
-                    Row(Modifier.animateItem().fillMaxWidth().clickable { onOpenAlbum(album.id) }.padding(horizontal = 20.dp, vertical = 8.dp),
+                    Row(Modifier.animateItem().fillMaxWidth().clickable { state.lx?.let { onLxAlbum(album.id, it.id) } ?: onOpenAlbum(album.id) }.padding(horizontal = 20.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Artwork(album.coverUrl, 56.dp, corner = 8.dp)
                         Spacer(Modifier.width(12.dp))
@@ -539,7 +572,7 @@ fun SearchScreen(
                     }
                 }
                 items(state.visibleArtists, key = { "artist:" + it.id }) { artist ->
-                    Box(Modifier.animateItem()) { ArtistRow(artist) { onOpenArtist(artist) } }
+                    Box(Modifier.animateItem()) { ArtistRow(artist) { state.lx?.let { onLxArtist?.invoke(artist.id, it.id) } ?: onOpenArtist(artist) } }
                 }
             }
             items(state.visibleHits, key = { it.primary.key }) { hit ->
@@ -606,7 +639,7 @@ fun SearchScreen(
         app.qsmusic.core.designsystem.component.GlassActionCapsule(
             backdrop = pageBackdrop,
             actions = buildList {
-                if (lockedSource == null) {
+                if (lockedSource == null && lockedLxId == null) {
                     add(app.qsmusic.core.designsystem.component.GlassAction(R.drawable.ic_recognize, UiText.IdentifyMusic(), onClick = onOpenRecognize))
                 }
                 add(
@@ -620,11 +653,14 @@ fun SearchScreen(
                                         MorphMenuItem(k.label, checked = k == state.kind) { vm.onKind(k) }
                                     }) {},
                                 )
-                                if (lockedSource == null) {
+                                if (lockedSource == null && lockedLxId == null) {
                                     add(
-                                        MorphMenuItem(UiText.Source() + " · " + state.filter.label, children = SearchFilter.entries
+                                        MorphMenuItem(UiText.Source() + " · " + (state.lx?.name ?: state.filter.label), children = SearchFilter.entries
                                             .filter { it.source == null || it.source in enabledSources }
-                                            .map { f -> MorphMenuItem(f.label, checked = f == state.filter) { vm.onFilterChange(f) } }) {},
+                                            .map { f -> MorphMenuItem(f.label, checked = state.lx == null && f == state.filter) { vm.onFilterChange(f) } } +
+                                            sources.map { entry ->
+                                                MorphMenuItem(entry.name, checked = state.lx?.id == entry.id) { vm.onLx(entry) }
+                                            }) {},
                                     )
                                 }
                             }

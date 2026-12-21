@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -143,7 +144,13 @@ fun GlassMiniPlayer(
     val deformY = remember { Animatable(0f) }
     val deformScale = remember { Animatable(1f) }
     val swipeX = remember { Animatable(0f) }
-    var slideDir by remember { mutableIntStateOf(1) }
+    var titleWidth by remember { mutableIntStateOf(1) }
+    var committing by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val latestKey by rememberUpdatedState(track.key)
+    androidx.compose.runtime.LaunchedEffect(state.index, track.key) {
+        swipeX.snapTo(0f)
+        committing = false
+    }
 
     Box(
         modifier
@@ -193,6 +200,7 @@ fun GlassMiniPlayer(
                     }
 
                     var mode = 0
+                    val originKey = latestKey
                     var totalDx = 0f
                     var totalDy = 0f
                     val holdJob = scope.launch {
@@ -228,7 +236,12 @@ fun GlassMiniPlayer(
                         when (mode) {
                             1 -> {
                                 change.consume()
-                                scope.launch { swipeX.snapTo(totalDx.coerceIn(-size.width * 0.45f, size.width * 0.45f)) }
+                                if (!committing && originKey == latestKey) {
+                                    val limit = titleWidth.toFloat()
+                                    val distance = if (totalDx > 0 && latestHasPrev || totalDx < 0 && latestHasNext)
+                                        totalDx.coerceIn(-limit, limit) else tanh(totalDx / 120f) * limit * .16f
+                                    scope.launch { swipeX.snapTo(distance) }
+                                }
                             }
                             2 -> {
                                 change.consume()
@@ -243,20 +256,28 @@ fun GlassMiniPlayer(
                     when (mode) {
                         0 -> latestOpen()
                         1 -> {
-                            val threshold = 54.dp.toPx()
-                            when {
-                                totalDx < -threshold && latestHasNext -> {
-                                    slideDir = 1
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    latestNext()
-                                }
-                                totalDx > threshold && latestHasPrev -> {
-                                    slideDir = -1
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    latestPrev()
+                            val threshold = minOf(54.dp.toPx(), titleWidth * .36f)
+                            val direction = when {
+                                totalDx < -threshold && latestHasNext -> -1
+                                totalDx > threshold && latestHasPrev -> 1
+                                else -> 0
+                            }
+                            if (!committing && originKey == latestKey) scope.launch {
+                                if (direction == 0) {
+                                    swipeX.animateTo(0f, spring(dampingRatio = .85f, stiffness = 500f))
+                                } else {
+                                    committing = true
+                                    try {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        swipeX.animateTo(direction * titleWidth.toFloat(), tween(150))
+                                        if (originKey == latestKey) {
+                                            if (direction < 0) latestNext() else latestPrev()
+                                            delay(450)
+                                            swipeX.animateTo(0f, tween(130))
+                                        }
+                                    } finally { committing = false }
                                 }
                             }
-                            scope.launch { swipeX.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 420f)) }
                         }
                         2 -> {
                             scope.launch { deformX.animateTo(0f, spring(dampingRatio = 0.58f, stiffness = 320f)) }
@@ -274,26 +295,17 @@ fun GlassMiniPlayer(
                 .align(Alignment.Center),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier
-                    .weight(1f)
-                    .graphicsLayer { translationX = swipeX.value },
-            ) {
-                AnimatedContent(
-                    targetState = track,
-                    transitionSpec = {
-                        (slideInHorizontally(tween(260)) { it * slideDir / 2 } + fadeIn(tween(220))) togetherWith
-                            (slideOutHorizontally(tween(220)) { -it * slideDir / 2 } + fadeOut(tween(160)))
-                    },
-                    contentKey = { it.key },
-                    label = "miniTrackSlide",
-                ) { t ->
+            Box(Modifier.weight(1f).clipToBounds().onGloballyPositioned {
+                titleWidth = it.size.width.coerceAtLeast(1)
+            }) {
+                @Composable
+                fun Title(t: app.qsmusic.core.model.Track, active: Boolean) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Artwork(
                             t.coverUrl,
                             34.dp,
                             corner = 7.dp,
-                            modifier = Modifier.onGloballyPositioned { onArtBounds(it.boundsInRoot()) },
+                            modifier = if (!active) Modifier else Modifier.onGloballyPositioned { onArtBounds(it.boundsInRoot()) },
                         )
                         Spacer(Modifier.width(11.dp))
                         Column(Modifier.weight(1f)) {
@@ -313,6 +325,20 @@ fun GlassMiniPlayer(
                             )
                         }
                     }
+                }
+                val offset = swipeX.value
+                val neighbor = when {
+                    offset > 0f && state.hasPrevious -> state.queue.getOrNull(state.previousIndex)
+                    offset < 0f && state.hasNext -> state.queue.getOrNull(state.nextIndex)
+                    else -> null
+                }
+                if (neighbor != null) {
+                    Box(Modifier.fillMaxWidth().graphicsLayer {
+                        translationX = offset + (if (offset > 0f) -size.width else size.width)
+                    }) { Title(neighbor, false) }
+                }
+                Box(Modifier.fillMaxWidth().graphicsLayer { translationX = offset }) {
+                    Title(track, true)
                 }
             }
             controls.order.forEach { action ->

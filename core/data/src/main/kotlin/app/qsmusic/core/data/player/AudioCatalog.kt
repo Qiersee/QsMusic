@@ -60,7 +60,20 @@ class AudioCatalog @Inject constructor(
     private val bilibili: app.qsmusic.core.data.bilibili.BilibiliApi,
     private val qishui: app.qsmusic.core.data.qishui.QishuiApi,
 ) {
-    suspend fun options(track: Track): List<AudioOption> = when (track.source) {
+    suspend fun options(track: Track): List<AudioOption> =
+        app.qsmusic.core.data.lx.LxSources.entries.value
+            .firstOrNull { it.id == track.lxId && it.supports(track.source) }
+            ?.tiers?.mapNotNull { tier ->
+                when (tier) {
+                    "128k" -> AudioOption(AudioQuality.Standard, 128000)
+                    "320k" -> AudioOption(AudioQuality.Exhigh, 320000)
+                    "flac" -> AudioOption(AudioQuality.Lossless)
+                    "flac24bit" -> AudioOption(AudioQuality.HiRes)
+                    else -> null
+                }
+            } ?: builtInOptions(track)
+
+    private suspend fun builtInOptions(track: Track): List<AudioOption> = when (track.source) {
         Source.Netease -> netease.audioOptions(track.id)
         Source.QQ -> qq.audioOptions(track.id)
         Source.Kugou -> kugou.audioOptions(track.id)

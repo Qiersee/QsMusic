@@ -19,6 +19,7 @@ import app.qsmusic.core.model.PlayContextKind
 import app.qsmusic.core.model.Playlist
 import app.qsmusic.core.model.Source
 import app.qsmusic.core.model.Track
+import app.qsmusic.core.data.lx.withLx
 import app.qsmusic.core.recommend.DailyArchiveSummary
 import app.qsmusic.core.recommend.RecommendationEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -330,6 +331,7 @@ class PlaylistViewModel @Inject constructor(
     private val likes: app.qsmusic.core.data.likes.LikeRepository,
     private val player: PlayerController,
 ) : ViewModel() {
+    private val lxId: String? = savedStateHandle["lxId"]
     private val playlistId: String = checkNotNull(savedStateHandle[PLAYLIST_ID_ARG])
     private val content = MutableStateFlow(
         PlaylistUiState(
@@ -381,21 +383,21 @@ class PlaylistViewModel @Inject constructor(
 
     fun play(tracks: List<Track>, index: Int) {
         if (tracks.isEmpty()) return
-        player.playTracks(tracks, index, ctx(), matchUnplayable = needsMatch(tracks))
+        player.playTracks(tracks.withLx(lxId), index, ctx(), sourceOverride = tracks.getOrNull(index)?.source.takeIf { lxId != null }, matchUnplayable = lxId == null && needsMatch(tracks))
     }
 
     fun play(index: Int) {
         val tracks = content.value.tracks ?: return
-        player.playTracks(tracks, index, ctx(), matchUnplayable = needsMatch(tracks))
+        player.playTracks(tracks.withLx(lxId), index, ctx(), sourceOverride = tracks.getOrNull(index)?.source.takeIf { lxId != null }, matchUnplayable = lxId == null && needsMatch(tracks))
     }
 
     fun shuffle() {
         val tracks = content.value.tracks?.takeIf { it.isNotEmpty() } ?: return
-        player.playTracks(tracks.shuffled(), 0, ctx(), matchUnplayable = needsMatch(tracks))
+        player.playTracks(tracks.shuffled().withLx(lxId), 0, ctx(), sourceOverride = tracks.firstOrNull()?.source.takeIf { lxId != null }, matchUnplayable = lxId == null && needsMatch(tracks))
     }
 
-    fun playNext(track: Track) { player.playNext(track); content.update { it.copy(message = UiText.PlayingNext()) } }
-    fun enqueue(track: Track) { player.enqueue(listOf(track)); content.update { it.copy(message = UiText.AddedToQueue()) } }
+    fun playNext(track: Track) { player.playNext(if (lxId == null) track else track.copy(lxId = lxId)); content.update { it.copy(message = UiText.PlayingNext()) } }
+    fun enqueue(track: Track) { player.enqueue(listOf(track).withLx(lxId)); content.update { it.copy(message = UiText.AddedToQueue()) } }
     fun messageShown() = content.update { it.copy(message = null) }
 
     fun canAddToLibrary(): Boolean = content.value.playlist?.let(library::canAddToLibrary) == true

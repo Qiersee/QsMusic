@@ -15,6 +15,7 @@ import app.qsmusic.core.model.Source
 import app.qsmusic.core.model.Track
 import app.qsmusic.core.model.supportedFeatures
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -209,7 +210,7 @@ class LyricsRepository @Inject constructor(
         fun allowed(src: Source) = src != track.source && cfg.isFeatureEnabled(src, PlatformFeature.Lyrics)
         val steps: List<Pair<Source?, suspend () -> Lyrics>> = listOf(
             track.source to { own(track) },
-            Source.Netease to { if (allowed(Source.Netease)) borrowFrom(track, Source.Netease) else Lyrics.Empty },
+            Source.Netease to { if (allowed(Source.Netease)) borrowFrom(track, Source.Netease, track.source in setOf(Source.Spotify, Source.AppleMusic, Source.YouTube)) else Lyrics.Empty },
             Source.QQ to { if (allowed(Source.QQ)) borrowFrom(track, Source.QQ) else Lyrics.Empty },
             Source.Kugou to { if (allowed(Source.Kugou)) borrowFrom(track, Source.Kugou) else Lyrics.Empty },
             null to { fetchLrclib(track) },
@@ -233,10 +234,10 @@ class LyricsRepository @Inject constructor(
         LyricProvider.Kugou -> if (track.source == Source.Kugou) own(track) else borrowFrom(track, Source.Kugou)
     }
 
-    private suspend fun borrowFrom(track: Track, target: Source): Lyrics = when (target) {
-        Source.Netease -> borrow(track, { netease.searchSongs(it) }) { t -> netease.lyrics(t.id).let { r -> LyricsParser.fromNetease(r.lrc, r.yrc, r.translation) } }
-        Source.QQ -> borrow(track, { qq.searchSongs(it, 10) }) { t -> qq.lyrics(t.id).let { (lrc, trans) -> if (lrc != null) LyricsParser.fromNetease(lrc, null, trans) else Lyrics.Empty } }
-        Source.Kugou -> borrow(track, { kugou.searchSongs(it, 10) }) { t -> kugou.lyrics(t.id, t.title, t.durationMs)?.let { LyricsParser.fromNetease(it, null, null) } ?: Lyrics.Empty }
+    private suspend fun borrowFrom(track: Track, target: Source, preferWords: Boolean = false): Lyrics = when (target) {
+        Source.Netease -> borrow(track, preferWords, { netease.searchSongs(it) }) { t -> netease.lyrics(t.id).let { r -> LyricsParser.fromNetease(r.lrc, r.yrc, r.translation) } }
+        Source.QQ -> borrow(track, preferWords, { qq.searchSongs(it, 10) }) { t -> qq.lyrics(t.id).let { (lrc, trans) -> if (lrc != null) LyricsParser.fromNetease(lrc, null, trans) else Lyrics.Empty } }
+        Source.Kugou -> borrow(track, preferWords, { kugou.searchSongs(it, 10) }) { t -> kugou.lyrics(t.id, t.title, t.durationMs)?.let { LyricsParser.fromNetease(it, null, null) } ?: Lyrics.Empty }
         else -> Lyrics.Empty
     }
 
@@ -248,7 +249,7 @@ class LyricsRepository @Inject constructor(
         Source.Spotify, Source.AppleMusic, Source.YouTube, Source.Bilibili, Source.Local -> Lyrics.Empty
     }
 
-    private suspend fun borrow(track: Track, search: suspend (String) -> List<Track>, lyricsOf: suspend (Track) -> Lyrics): Lyrics {
+    private suspend fun borrow(track: Track, preferWords: Boolean, search: suspend (String) -> List<Track>, lyricsOf: suspend (Track) -> Lyrics): Lyrics {
         val artist = track.artists.firstOrNull()?.name.orEmpty()
         val queries = listOfNotNull(
             "${track.title} $artist".trim().takeIf { it.isNotBlank() },
@@ -256,8 +257,23 @@ class LyricsRepository @Inject constructor(
         ).distinct()
         for (q in queries) {
             val hits = runCatching { search(q) }.getOrDefault(emptyList())
-            val twin = hits.firstOrNull { it.isTwinOf(track, 5_000) } ?: hits.firstOrNull { it.isTwinOf(track, 20_000) } ?: continue
+            val close = hits.filter { it.isTwinOf(track, 5000) }
+            val twin = close.firstOrNull() ?: hits.firstOrNull { it.isTwinOf(track, 20000) } ?: continue
             val parsed = runCatching { lyricsOf(twin) }.getOrDefault(Lyrics.Empty)
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (preferWords && !parsed.isWordSynced && track.durationMs > 0) {
+                val alternatives = close.drop(1).filter {
+                    it.durationMs > 0 && kotlin.math.abs(track.durationMs - it.durationMs) <= 3000
+                }.distinctBy { it.id }.sortedBy { kotlin.math.abs(track.durationMs - it.durationMs) }
+                val match = kotlinx.coroutines.withTimeoutOrNull(2500L) {
+                    alternatives.take(2).firstNotNullOfOrNull { alt ->
+                        val candidate = runCatching { lyricsOf(alt) }.getOrNull()
+                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                        candidate?.takeIf { it.isWordSynced && it.lines.any { line -> line.words.isNotEmpty() } }
+                    }
+                }
+                if (match != null) return match
+            }
             if (parsed.lines.isNotEmpty()) return parsed
         }
         return Lyrics.Empty

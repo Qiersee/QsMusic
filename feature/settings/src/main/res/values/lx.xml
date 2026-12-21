@@ -1,0 +1,25 @@
+<resources>
+    <string-array name="lx_labels">
+        <item>LX-compatible sources</item>
+        <item>Import file</item>
+        <item>Import URL</item>
+        <item>Scripts can access the network and receive song details. Only import trusted sources you have permission to use.</item>
+        <item>Import and enable</item>
+        <item>Move to top</item>
+        <item>Remove source</item>
+        <item>Could not complete the operation. Check the source and network.</item>
+        <item>JavaScript sandbox unavailable. Update Android System WebView.</item>
+        <item>Enabled sources are tried in order before built-in playback.</item>
+        <item>Import</item>
+        <item>Source name</item>
+        <item>Edit source</item>
+        <item>Confirm removal</item>
+        <item>No sources yet</item>
+        <item>Cannot read script file</item>
+        <item>Cannot download script over HTTPS</item>
+        <item>Script initialization failed or timed out</item>
+        <item>No supported music platforms</item>
+        <item>Cannot save source. Limit 24</item>
+        <item>Note</item>
+    </string-array>
+</resources>

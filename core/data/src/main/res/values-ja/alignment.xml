@@ -1,0 +1,30 @@
+<resources>
+    <string-array name="alignment_labels">
+        <item>オンデバイスモデル</item>
+        <item>標準中国語・文字単位</item>
+        <item>英語・単語単位</item>
+        <item>ダウンロード</item>
+        <item>アンインストール</item>
+        <item>ファイルからインストール</item>
+        <item>検証・展開中</item>
+        <item>ダウンロードまたは検証に失敗しました。通信、空き容量、ファイルを確認してください</item>
+        <item>歌詞を自動同期</item>
+        <item>端末内またはキャッシュ済みの曲が対象です。行単位の歌詞に適しています。歌唱とずれる場合があります。</item>
+        <item>歌詞を同期</item>
+        <item>歌詞を読み込んで同期</item>
+        <item>元の歌詞に戻す</item>
+        <item>同期できませんでした。曲と歌詞を確認してください</item>
+        <item>設定のオンデバイスモデルで中国語モデルをインストールしてください</item>
+        <item>設定のオンデバイスモデルで英語モデルをインストールしてください</item>
+        <item>歌詞を同期しました</item>
+        <item>曲全体をキャッシュするか端末内の曲を選択してください</item>
+        <item>試用版</item>
+        <item>インストール済み</item>
+        <item>削除後も同期した歌詞は残ります</item>
+        <item>中国語の歌詞を漢字ごとに同期</item>
+        <item>英語の歌詞を単語ごとに同期</item>
+        <item>キャンセル</item>
+        <item>モデルファイル</item>
+        <item>出典とライセンス</item>
+    </string-array>
+</resources>

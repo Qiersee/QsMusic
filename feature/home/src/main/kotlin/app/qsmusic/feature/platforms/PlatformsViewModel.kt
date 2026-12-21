@@ -1,6 +1,8 @@
 package app.qsmusic.feature.platforms
 
 import android.content.Context
+import app.qsmusic.core.data.lx.LxSources
+import app.qsmusic.core.data.lx.withLx
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.qsmusic.core.data.platform.PlatformHomeSnapshot
@@ -27,6 +29,7 @@ import javax.inject.Inject
 
 data class PlatformsUiState(
     val activeSource: Source = Source.Netease,
+    val lxId: String? = null,
     val availableSources: List<Source> = emptyList(),
     val authMap: Map<Source, Boolean> = emptyMap(),
     val snapshots: Map<Source, PlatformHomeSnapshot> = emptyMap(),
@@ -52,7 +55,7 @@ class PlatformsViewModel @Inject constructor(
     private val loadJobs = mutableMapOf<Source, Job>()
     private val moreJobs = mutableMapOf<Source, Job>()
     private val pages = mutableMapOf<Source, Int>()
-    private val scrollPositions = mutableMapOf<Source, Pair<Int, Int>>()
+    private val scrollPositions = mutableMapOf<String, Pair<Int, Int>>()
     private val lruOrder = ArrayDeque<Source>()
 
     private val initialSource: Source = run {
@@ -64,6 +67,7 @@ class PlatformsViewModel @Inject constructor(
     private val _state = MutableStateFlow(
         PlatformsUiState(
             activeSource = initialSource,
+            lxId = prefs.getString("lx_platform", null),
             availableSources = registry.orderedSources,
             authMap = registry.orderedSources.associateWith { registry.isLoggedIn(it) },
         ),
@@ -77,6 +81,14 @@ class PlatformsViewModel @Inject constructor(
 
     init {
         ensureLoaded(initialSource, refresh = false)
+        viewModelScope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LxSources.init(context) }
+            LxSources.entries.collect { entries ->
+                val selected = _state.value
+                if (selected.lxId != null && entries.none { it.id == selected.lxId && it.supports(selected.activeSource) })
+                    selectPlatform(selected.activeSource)
+            }
+        }
         viewModelScope.launch {
             registry.authStates.collect { latestAuth ->
                 val prevAuth = _state.value.authMap
@@ -92,11 +104,11 @@ class PlatformsViewModel @Inject constructor(
         }
     }
 
-    fun selectPlatform(source: Source) {
-        if (source == _state.value.activeSource) return
+    fun selectPlatform(source: Source, lxId: String? = null) {
+        if (source == _state.value.activeSource && lxId == _state.value.lxId) return
         if (source !in _state.value.availableSources) return
-        prefs.edit().putString(KEY_LAST_PLATFORM, source.name).apply()
-        _state.update { it.copy(activeSource = source) }
+        prefs.edit().putString(KEY_LAST_PLATFORM, source.name).putString("lx_platform", lxId).apply()
+        _state.update { it.copy(activeSource = source, lxId = lxId) }
         ensureLoaded(source, refresh = false)
     }
 
@@ -104,11 +116,11 @@ class PlatformsViewModel @Inject constructor(
         ensureLoaded(_state.value.activeSource, refresh = true)
     }
 
-    fun saveScrollPosition(source: Source, index: Int, offset: Int) {
+    fun saveScrollPosition(source: String, index: Int, offset: Int) {
         scrollPositions[source] = index to offset
     }
 
-    fun restoreScrollPosition(source: Source): Pair<Int, Int> =
+    fun restoreScrollPosition(source: String): Pair<Int, Int> =
         scrollPositions[source] ?: (0 to 0)
 
     fun loadMoreRecommendations(source: Source) {
@@ -149,7 +161,9 @@ class PlatformsViewModel @Inject constructor(
 
     fun playTracks(tracks: List<Track>, startIndex: Int = 0, context: PlayContext) {
         if (tracks.isEmpty()) return
-        player.playTracks(tracks, startIndex.coerceIn(0, tracks.lastIndex), context)
+        val selected = state.value
+        player.playTracks(tracks.withLx(selected.lxId), startIndex.coerceIn(0, tracks.lastIndex), context,
+            sourceOverride = selected.activeSource.takeIf { selected.lxId != null })
     }
 
     private fun ensureLoaded(source: Source, refresh: Boolean) {

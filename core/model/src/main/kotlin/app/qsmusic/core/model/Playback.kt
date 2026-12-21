@@ -14,6 +14,8 @@ data class PlaybackState(
     val durationMs: Long = 0,
     val hasNext: Boolean = false,
     val hasPrevious: Boolean = false,
+    val previousIndex: Int = -1,
+    val nextIndex: Int = -1,
     val queue: List<Track> = emptyList(),
     val index: Int = -1,
     val shuffle: Boolean = false,

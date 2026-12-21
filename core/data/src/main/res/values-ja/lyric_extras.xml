@@ -1,0 +1,11 @@
+<resources>
+    <string-array name="lyric_extras">
+        <item>日本語の読み方</item>
+        <item>配信曲を含む日本語歌詞にひらがなを表示</item>
+        <item>同じ音源で同期</item>
+        <item>歌詞を読み込み音源を選択</item>
+        <item>長さが3秒以上異なります。同じ音源を選んでください</item>
+        <item>ウェブ再生では端末にある同じ音源を選んでください。</item>
+        <item>同期済み</item>
+    </string-array>
+</resources>

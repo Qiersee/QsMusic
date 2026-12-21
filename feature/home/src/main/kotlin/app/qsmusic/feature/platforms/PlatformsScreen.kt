@@ -109,9 +109,12 @@ import kotlin.math.roundToInt
 fun PlatformsScreen(
     contentPadding: PaddingValues,
     onOpenPlatformSearch: (Source) -> Unit,
-    onOpenPlaylist: (String) -> Unit,
-    onOpenAlbum: (String) -> Unit,
-    onOpenArtist: (String) -> Unit,
+    lxTitle: String,
+    onLxManage: () -> Unit,
+    onLxSearch: (String) -> Unit,
+    onOpenPlaylist: (String, String?) -> Unit,
+    onOpenAlbum: (String, String?) -> Unit,
+    onOpenArtist: (String, String?) -> Unit,
     onOpenBiliUp: (Long, String) -> Unit,
     onOpenSignIn: (Source) -> Unit,
     onOpenManagePlatforms: () -> Unit,
@@ -128,16 +131,20 @@ fun PlatformsScreen(
         mutableStateOf(!prefs.getBoolean("seen_wip_notice", false))
     }
     val active = state.activeSource
+    val entries by app.qsmusic.core.data.lx.LxSources.entries.collectAsStateWithLifecycle()
+    val selected = entries.firstOrNull { it.id == state.lxId && it.supports(active) }
+    val pageKey = state.lxId ?: active.name
+    val title = selected?.name ?: active.label
 
     // Restore independent scroll position for each platform
-    val savedScroll = remember(active) { vm.restoreScrollPosition(active) }
-    val listState = rememberLazyListState(
+    val savedScroll = remember(pageKey) { vm.restoreScrollPosition(pageKey) }
+    val listState = androidx.compose.runtime.key(pageKey) { rememberLazyListState(
         initialFirstVisibleItemIndex = savedScroll.first,
         initialFirstVisibleItemScrollOffset = savedScroll.second,
-    )
-    DisposableEffect(active, listState) {
+    ) }
+    DisposableEffect(pageKey, listState) {
         onDispose {
-            vm.saveScrollPosition(active, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+            vm.saveScrollPosition(pageKey, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
         }
     }
     OnScrollToTop { listState.animateScrollToItem(0) }
@@ -206,7 +213,7 @@ fun PlatformsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = source.label,
+                                    text = if (source == active) title else source.label,
                                     pageTitle = true,
                                     style = MaterialTheme.typography.displaySmall.copy(
                                         fontSize = 35.sp,
@@ -324,7 +331,7 @@ fun PlatformsScreen(
                                             playlists = section.playlists,
                                             canLoadMore = section.canLoadMore && hasMore,
                                             loadingMore = isLoadingMore,
-                                            onOpenPlaylist = onOpenPlaylist,
+                                            onOpenPlaylist = { onOpenPlaylist(it, selected?.id) },
                                             onLoadMore = { vm.loadMoreRecommendations(source) },
                                         )
                                     }
@@ -337,7 +344,7 @@ fun PlatformsScreen(
                                     item(key = "${section.id}_row") {
                                         AlbumShelfRow(
                                             albums = section.albums,
-                                            onOpenAlbum = onOpenAlbum,
+                                            onOpenAlbum = { onOpenAlbum(it, selected?.id) },
                                         )
                                     }
                                 }
@@ -349,7 +356,7 @@ fun PlatformsScreen(
                                     item(key = "${section.id}_row") {
                                         ArtistShelfRow(
                                             artists = section.artists,
-                                            onOpenArtist = onOpenArtist,
+                                            onOpenArtist = { onOpenArtist(it, selected?.id) },
                                         )
                                     }
                                 }
@@ -361,7 +368,7 @@ fun PlatformsScreen(
                                     item(key = "${section.id}_row") {
                                         ChartShelfRow(
                                             charts = section.charts,
-                                            onOpenPlaylist = onOpenPlaylist,
+                                            onOpenPlaylist = { onOpenPlaylist(it, selected?.id) },
                                             onPlayChartTrack = { pl, tracks, idx ->
                                                 vm.playTracks(tracks, idx, PlayContext(pl.name, PlayContextKind.Playlist, pl.id))
                                             },
@@ -378,7 +385,7 @@ fun PlatformsScreen(
                                             playlists = section.playlists,
                                             canLoadMore = false,
                                             loadingMore = false,
-                                            onOpenPlaylist = onOpenPlaylist,
+                                            onOpenPlaylist = { onOpenPlaylist(it, selected?.id) },
                                             onLoadMore = {},
                                         )
                                     }
@@ -522,7 +529,7 @@ fun PlatformsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = active.label,
+                            text = title,
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = Qs.colors.label,
                             maxLines = 1,
@@ -547,8 +554,8 @@ fun PlatformsScreen(
         GlassIconButton(
             backdrop = pageBackdrop,
             icon = R.drawable.ic_search,
-            contentDescription = UiText.SearchInPlatform(active.label),
-            onClick = { onOpenPlatformSearch(active) },
+            contentDescription = UiText.SearchInPlatform(title),
+            onClick = { if (selected != null) onLxSearch(selected.id) else onOpenPlatformSearch(active) },
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = topInset + 10.dp, end = 16.dp),
@@ -560,12 +567,16 @@ fun PlatformsScreen(
             backdrop = pageBackdrop,
             topAnchorOffset = topInset + if (collapsedProgress > 0.5f) 54.dp else 62.dp,
             sources = state.availableSources,
+            lxTitle = lxTitle,
+            onLxManage = { menuOpen = false; onLxManage() },
+            onLxSelect = { entry -> menuOpen = false; entry.source?.let { vm.selectPlatform(it, entry.id) } },
+            selectedId = selected?.id,
             activeSource = active,
             authMap = state.authMap,
             onDismiss = { menuOpen = false },
             onSelect = { src ->
                 menuOpen = false
-                if (src != active) {
+                if (src != active || state.lxId != null) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     vm.selectPlatform(src)
                 }
@@ -960,11 +971,30 @@ private fun ChartShelfRow(
 }
 
 @Composable
+private fun LxPlatformRow(name: String, source: Source? = null, selected: Boolean = false, click: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(onClick = click)
+        .padding(horizontal = 16.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (source == null) Icon(painterResource(R.drawable.ic_music_note), null, Modifier.size(22.dp), tint = Qs.colors.label)
+        else PlatformLogo(source, size = 22.dp, color = Qs.colors.label)
+        Column(Modifier.weight(1f)) {
+            Text(name, color = Qs.colors.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (source != null) Text("LX · ${source.label}", color = Qs.colors.secondaryLabel, fontSize = 12.sp)
+        }
+        if (selected) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(16.dp), tint = Qs.colors.accent)
+    }
+}
+
+@Composable
 private fun PlatformSwitcherMenu(
     visible: Boolean,
     backdrop: Backdrop,
     topAnchorOffset: Dp,
     sources: List<Source>,
+    lxTitle: String,
+    onLxManage: () -> Unit,
+    onLxSelect: (app.qsmusic.core.data.lx.LxEntry) -> Unit,
+    selectedId: String?,
     activeSource: Source,
     authMap: Map<Source, Boolean>,
     onDismiss: () -> Unit,
@@ -1031,8 +1061,12 @@ private fun PlatformSwitcherMenu(
                 .verticalScroll(rememberScrollState())
                 .padding(vertical = 6.dp),
         ) {
+            val lx = app.qsmusic.core.data.lx.LxSources
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val entries by lx.entries.collectAsStateWithLifecycle()
+            LaunchedEffect(context) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { lx.init(context) } }
             sources.forEach { src ->
-                val selected = src == activeSource
+                val selected = selectedId == null && src == activeSource
                 val loggedIn = authMap[src] == true
                 Row(
                     modifier = Modifier
@@ -1076,6 +1110,10 @@ private fun PlatformSwitcherMenu(
                     }
                 }
             }
+            entries.filter { it.active && it.enabled.isNotEmpty() }.forEach { entry ->
+                LxPlatformRow(entry.name, entry.source, entry.id == selectedId) { onLxSelect(entry) }
+            }
+            LxPlatformRow(lxTitle, click = onLxManage)
             HorizontalDivider(
                 color = Qs.colors.separator.copy(alpha = 0.65f),
                 thickness = 0.5.dp,

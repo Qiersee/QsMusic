@@ -1,0 +1,30 @@
+<resources>
+    <string-array name="alignment_labels">
+        <item>裝置端模型</item>
+        <item>普通話逐字歌詞</item>
+        <item>英文逐詞歌詞</item>
+        <item>下載</item>
+        <item>解除安裝</item>
+        <item>從檔案安裝</item>
+        <item>正在驗證與解壓縮</item>
+        <item>下載或驗證失敗，請檢查網路、剩餘空間與模型檔案</item>
+        <item>自動產生逐字歌詞</item>
+        <item>僅處理本機或完整快取且有逐行時間的歌曲。演唱時間可能有誤。</item>
+        <item>產生逐字歌詞</item>
+        <item>匯入歌詞並對齊</item>
+        <item>還原原歌詞</item>
+        <item>對齊失敗，請檢查歌曲與歌詞是否相符</item>
+        <item>請先到設定的裝置端模型安裝普通話模型</item>
+        <item>請先到設定的裝置端模型安裝英文模型</item>
+        <item>已產生逐字歌詞</item>
+        <item>請先完整快取歌曲，或選擇本機音訊</item>
+        <item>試用</item>
+        <item>已安裝</item>
+        <item>解除安裝模型會保留已產生的歌詞</item>
+        <item>將普通話歌詞對應到每個漢字的演唱時間</item>
+        <item>將英文歌詞對應到每個單詞的演唱時間</item>
+        <item>取消</item>
+        <item>模型檔案</item>
+        <item>來源與授權</item>
+    </string-array>
+</resources>

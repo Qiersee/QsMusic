@@ -1,4 +1,5 @@
 "module","variants","license","url","parent"
+"androidx.javascriptengine:javascriptengine:1.1.0","debug,preview,release","Apache-2.0","https://www.apache.org/licenses/LICENSE-2.0",""
 "androidx.activity:activity-compose:1.13.0","debug,preview,release","Apache-2.0","http://www.apache.org/licenses/LICENSE-2.0.txt",""
 "androidx.activity:activity-ktx:1.13.0","debug,preview,release","Apache-2.0","http://www.apache.org/licenses/LICENSE-2.0.txt",""
 "androidx.activity:activity:1.13.0","debug,preview,release","Apache-2.0","http://www.apache.org/licenses/LICENSE-2.0.txt",""
@@ -225,3 +226,6 @@
 "sh.calvin.reorderable:reorderable-android:3.1.0","debug,preview,release","Apache-2.0","https://github.com/Calvin-LL/Reorderable/blob/main/LICENSE",""
 "sh.calvin.reorderable:reorderable:3.1.0","debug,preview,release","Apache-2.0","https://github.com/Calvin-LL/Reorderable/blob/main/LICENSE",""
 "de.sciss:jump3r:1.0.5","debug,preview,release","LGPL-2.1-or-later","https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html",""
+"com.k2fsa:sherpa-onnx-static-link-onnxruntime:2.0.4","debug,preview,release","Apache-2.0","https://github.com/k2-fsa/sherpa-onnx/blob/v2.0.4/LICENSE",""
+"org.apache.commons:commons-compress:1.27.1","debug,preview,release","Apache-2.0","https://www.apache.org/licenses/LICENSE-2.0",""
+"com.atilika.kuromoji:kuromoji-core:0.9.0","debug,preview,release","Apache-2.0","https://github.com/atilika/kuromoji/blob/master/LICENSE.md",""

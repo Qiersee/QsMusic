@@ -42,14 +42,16 @@ android {
         version = release(libs.versions.compileSdk.get().toInt()) { minorApiLevel = libs.versions.compileSdkMinor.get().toInt() }
     }
 
+    packaging.jniLibs.useLegacyPackaging = true
     defaultConfig {
+        providers.gradleProperty("qsAbi").orNull?.let { ndk.abiFilters.add(it) }
         applicationId = "app.qsmusic"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
 
-        val beta = 15
+        val beta = 16
         versionCode = 54 + beta
-        versionName = "0.1.5.b$beta"
+        versionName = "0.1.6.b$beta"
     }
 
     androidResources {

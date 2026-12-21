@@ -1,0 +1,25 @@
+<resources>
+    <string-array name="lx_labels">
+        <item>Fontes compatíveis com LX</item>
+        <item>Importar arquivo</item>
+        <item>Importar URL</item>
+        <item>Os scripts acessam a rede e os dados das músicas. Importe apenas fontes confiáveis e autorizadas.</item>
+        <item>Importar e ativar</item>
+        <item>Mover para o topo</item>
+        <item>Excluir fonte</item>
+        <item>Verifique a fonte e a rede</item>
+        <item>Ambiente isolado indisponível. Atualize o WebView.</item>
+        <item>As fontes ativas são testadas em ordem antes da fonte padrão.</item>
+        <item>Importar</item>
+        <item>Nome</item>
+        <item>Editar fonte</item>
+        <item>Confirmar exclusão</item>
+        <item>Sem fontes</item>
+        <item>Erro de leitura</item>
+        <item>Erro no download HTTPS</item>
+        <item>Erro ou tempo de início esgotado</item>
+        <item>Sem plataformas compatíveis</item>
+        <item>Erro ao salvar. Máximo de 24</item>
+        <item>Nota</item>
+    </string-array>
+</resources>

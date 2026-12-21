@@ -256,6 +256,10 @@ internal fun WeeklyListenCard(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
         ) {
+            Column(Modifier.fillMaxWidth()) {
+                Text(scaleLabel, fontSize = 10.sp, color = Qs.colors.secondaryLabel,
+                    modifier = Modifier.align(Alignment.End).padding(bottom = 3.dp))
+                Box(Modifier.fillMaxWidth()) {
             val guideColor = Qs.colors.separator.copy(alpha = if (isDark) 0.28f else 0.22f)
             Canvas(
                 modifier = Modifier
@@ -278,15 +282,6 @@ internal fun WeeklyListenCard(
                     pathEffect = dash,
                 )
             }
-
-            Text(
-                text = scaleLabel,
-                fontSize = 10.sp,
-                color = Qs.colors.tertiaryLabel,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 4.dp, end = 2.dp),
-            )
 
             Row(
                 modifier = Modifier
@@ -401,6 +396,8 @@ internal fun WeeklyListenCard(
                                 ),
                         )
                     }
+                }
+            }
                 }
             }
         }

@@ -1159,12 +1159,14 @@ private fun StableMenuPopup(
     properties: PopupProperties,
     content: @Composable () -> Unit,
 ) {
+    val hostDensity = LocalDensity.current
     Popup(
         popupPositionProvider = popupPositionProvider,
         onDismissRequest = onDismissRequest,
         properties = properties,
-        content = content,
-    )
+    ) {
+        CompositionLocalProvider(LocalDensity provides hostDensity, content = content)
+    }
 }
 
 @Composable
@@ -1224,7 +1226,7 @@ fun <T> GlasmioPopUpButton(
         },
     ) { childBackdrop, close ->
         val scroll = rememberScrollState()
-        Column(Modifier.verticalScroll(scroll, enabled = scroll.maxValue > 0)) {
+        Column(Modifier.verticalScroll(scroll, enabled = scroll.maxValue > 1)) {
             items.forEach { item ->
                 GlasmioMenuItem(
                     title = label(item),

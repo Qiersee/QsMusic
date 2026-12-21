@@ -28,6 +28,9 @@ val LocalTrackActions = staticCompositionLocalOf<TrackActions?> { null }
 fun TrackActions.downloadPickerAction() = PickerAction(
     UiText.Download(), R.drawable.ic_download,
     primary = false,
+    children = downloadSources().map { source ->
+        PickerAction(source.label, R.drawable.ic_download, run = { downloadFrom(it, source) })
+    },
     accepts = { downloadSources(it).isNotEmpty() },
     run = { downloadFrom(it, null) },
 )
@@ -79,7 +82,10 @@ fun batchMenuItems(actions: TrackActions, sheet: SheetState, title: String, trac
     }
     return buildList {
         if (pickerActions.isNotEmpty()) add(MorphMenuItem(UiText.SelectSongs(), R.drawable.ic_select) { sheet.pickTracks(title, tracks, pickerActions) })
-        if (canAnyDownload) add(MorphMenuItem(UiText.DownloadAll(), R.drawable.ic_download) { actions.downloadFrom(tracks, null) })
+        if (canAnyDownload) add(MorphMenuItem(UiText.DownloadAll(), R.drawable.ic_download,
+            children = actions.downloadSources().map { source ->
+                MorphMenuItem(source.label) { actions.downloadFrom(tracks, source) }
+            }))
         if (targets.isNotEmpty()) add(
             MorphMenuItem(
                 UiText.FavoriteAllTo(), R.drawable.ic_star_outline,

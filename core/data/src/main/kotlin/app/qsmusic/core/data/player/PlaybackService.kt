@@ -30,6 +30,7 @@ import app.qsmusic.core.model.Track
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
 import app.qsmusic.core.data.netease.NeteaseApi
 import app.qsmusic.core.data.spotify.SpotifyEngine
 import app.qsmusic.core.model.Source
@@ -54,6 +55,7 @@ class PlaybackService : MediaSessionService() {
     @Inject lateinit var offline: app.qsmusic.core.data.offline.OfflineCache
     @Inject lateinit var desktopLyrics: DesktopLyricsOverlay
 
+    private var foregroundJob: kotlinx.coroutines.Job? = null
     private var externalSync: ExternalSync? = null
 
     private var session: MediaSession? = null
@@ -204,11 +206,46 @@ class PlaybackService : MediaSessionService() {
                 Source.YouTube, youtube.playback, { youtube.wantedTrackId },
                 play = youtube::play, resume = youtube::resume,
                 pause = youtube::pause, seek = youtube::seek, stop = youtube::stop,
+                recover = youtube::recover, fail = youtube::stalled,
                 native = { id -> youtubeStreams.mode(id) ?: true },
                 modeChanges = youtubeStreams.modes,
             ),
         )
         externalSync = ExternalSync(player.externalTransport, engines, audioAttributes).also { it.start() }
+        val transport = player.externalTransport
+        foregroundJob = scope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
+            WebPlaybackWake.returns.collectLatest {
+                val key = transport.currentMediaItem?.mediaId ?: return@collectLatest
+                val id = key.substringAfter(':')
+                val engine = when (key.substringBefore(':')) {
+                    Source.Spotify.name.lowercase() -> engines[0]
+                    Source.AppleMusic.name.lowercase() -> engines[1]
+                    Source.YouTube.name.lowercase() -> engines[2]
+                    else -> return@collectLatest
+                }
+                fun active() = transport.playWhenReady && transport.currentMediaItem?.mediaId == key &&
+                    transport.playbackState == androidx.media3.common.Player.STATE_READY && engine.wantedTrackId() == id && !engine.native(id)
+                if (!active()) return@collectLatest
+                when (key.substringBefore(':')) {
+                    Source.Spotify.name.lowercase() -> spotify.wake()
+                    Source.AppleMusic.name.lowercase() -> appleMusic.wake()
+                    Source.YouTube.name.lowercase() -> youtube.wake()
+                    else -> return@collectLatest
+                }
+                val before = engine.playback.value
+                if (before.trackId != id || before.failed || before.at == 0L) return@collectLatest
+                val started = android.os.SystemClock.elapsedRealtime()
+                val hostPosition = transport.currentPosition
+                kotlinx.coroutines.delay(2500)
+                val after = engine.playback.value
+                if (!active() || after.trackId != id || after.failed ||
+                    kotlin.math.abs(transport.currentPosition - hostPosition) > 4000) return@collectLatest
+                if (WebPlaybackWake.stalled(before.positionMs, after.positionMs,
+                        android.os.SystemClock.elapsedRealtime() - started, after.durationMs)) {
+                    engine.resume(id, after.positionMs)
+                }
+            }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -263,6 +300,7 @@ class PlaybackService : MediaSessionService() {
         transitions = null
         desktopLyrics.stop()
         likeJob?.cancel(); likeJob = null
+        foregroundJob?.cancel(); foregroundJob = null
         externalSync?.stop(); externalSync = null
         session?.run {
             player.release()

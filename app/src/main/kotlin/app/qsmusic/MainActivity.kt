@@ -25,6 +25,11 @@ class MainActivity : ComponentActivity() {
 
     @javax.inject.Inject lateinit var kugou: dagger.Lazy<app.qsmusic.core.data.kugou.KugouApi>
 
+    override fun onResume() {
+        super.onResume()
+        app.qsmusic.core.data.player.WebPlaybackWake.foreground()
+    }
+
     override fun onStart() {
         super.onStart()
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {

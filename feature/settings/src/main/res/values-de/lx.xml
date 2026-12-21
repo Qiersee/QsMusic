@@ -1,0 +1,25 @@
+<resources>
+    <string-array name="lx_labels">
+        <item>LX-kompatible Quellen</item>
+        <item>Datei importieren</item>
+        <item>URL importieren</item>
+        <item>Skripte können auf Netzwerk und Titeldaten zugreifen. Nur vertrauenswürdige, autorisierte Quellen importieren.</item>
+        <item>Importieren und aktivieren</item>
+        <item>Nach oben</item>
+        <item>Quelle löschen</item>
+        <item>Quelle und Netzwerk prüfen</item>
+        <item>Sandbox nicht verfügbar. WebView aktualisieren.</item>
+        <item>Aktive Quellen werden vor der Standardquelle der Reihe nach geprüft.</item>
+        <item>Import</item>
+        <item>Quellenname</item>
+        <item>Bearbeiten</item>
+        <item>Löschen bestätigen</item>
+        <item>Keine Quellen</item>
+        <item>Datei nicht lesbar</item>
+        <item>HTTPS-Download fehlgeschlagen</item>
+        <item>Startfehler oder Zeitüberschreitung</item>
+        <item>Keine unterstützten Plattformen</item>
+        <item>Speichern fehlgeschlagen. Maximal 24</item>
+        <item>Notiz</item>
+    </string-array>
+</resources>

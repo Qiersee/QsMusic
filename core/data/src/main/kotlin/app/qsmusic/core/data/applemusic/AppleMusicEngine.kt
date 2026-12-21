@@ -131,8 +131,14 @@ class AppleMusicEngine @Inject constructor(
         js("window.qsam && qsam.pause()")
     }
 
+    fun wake() {
+        web?.apply { resumeTimers(); onResume() }
+        js("window.qsamRefresh && qsamRefresh()")
+    }
+
     fun resume(trackId: String, positionMs: Long) {
-        if (startedTrackId != trackId) { play(trackId, positionMs); return }
+        wake()
+        if (startedTrackId != trackId || web == null) { play(trackId, positionMs); return }
         js("window.qsam && qsam.resume(${JSONObject.quote(trackId)}, $positionMs)")
     }
 
@@ -199,10 +205,18 @@ class AppleMusicEngine @Inject constructor(
                 ready.complete(false)
             }
 
+            private fun install(view: WebView, url: String) {
+                if (web !== view || !trustedPage(url, PLAYER_ORIGIN) ||
+                    !trustedPage(view.url, PLAYER_ORIGIN)) return
+                view.evaluateJavascript("window.qsGain = $appGain; " + CONTROL, null)
+            }
+
+            override fun onPageCommitVisible(view: WebView, url: String) = install(view, url)
+
             override fun onPageFinished(view: WebView, url: String) {
                 if (web !== view) return
                 trace.mark(Step.PAGE)
-                if (web === view && trustedPage(url, PLAYER_ORIGIN) && trustedPage(view.url, PLAYER_ORIGIN)) view.evaluateJavascript("window.qsGain = $appGain; " + CONTROL, null)
+                install(view, url)
             }
 
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
@@ -256,7 +270,10 @@ class AppleMusicEngine @Inject constructor(
         js("window.qsGain = $appGain; try { if (window.MusicKit) MusicKit.getInstance().volume = $appGain; } catch (_) {}")
     }
 
-    private fun js(code: String) = main.post { web?.evaluateJavascript(code, null) }
+    private fun js(code: String) {
+        val owner = web ?: return
+        main.post { if (web === owner) owner.evaluateJavascript(code, null) }
+    }
 
     private inner class Bridge(private val owner: WebView) {
         private fun dispatch(block: () -> Unit) {
@@ -317,17 +334,21 @@ class AppleMusicEngine @Inject constructor(
                 } catch (e) {}
               }
               var tries = 0;
-              var timer = setInterval(function () {
+              function connect() {
                 tries++;
                 var m = null;
                 try { m = window.MusicKit && MusicKit.getInstance && MusicKit.getInstance(); } catch (e) {}
-                if (!m) { if (tries > 120) { clearInterval(timer); send("onReady", false, ''); } return; }
-                clearInterval(timer);
+                if (!m) {
+                  if (tries > 120) send("onReady", false, '');
+                  else setTimeout(connect, tries < 10 ? 100 : 250);
+                  return;
+                }
                 try { m.volume = typeof window.qsGain === 'number' ? window.qsGain : 1; } catch (e) {}
                 ['playbackStateDidChange', 'nowPlayingItemDidChange', 'playbackDurationDidChange'].forEach(function (k) {
                   try { m.addEventListener(k, report); } catch (e) {}
                 });
-                setInterval(report, 2000);
+                window.qsamRefresh = report;
+                setInterval(report, 1500);
                 var generation = 0;
                 var queue = Promise.resolve();
                 window.qsam = {
@@ -354,7 +375,8 @@ class AppleMusicEngine @Inject constructor(
                   stop: function () { generation++; try { m.stop(); } catch (e) {} }
                 };
                 send("onReady", !!m.isAuthorized, m.storefrontId || '');
-              }, 250);
+              }
+              connect();
             })();
         """.trimIndent()
     }

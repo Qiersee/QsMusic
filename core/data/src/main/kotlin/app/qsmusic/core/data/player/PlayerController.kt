@@ -74,6 +74,9 @@ class PlayerController @Inject constructor(
     }.toSet()
 
     private fun playable(t: Track): Boolean {
+        if (t.lxId != null && app.qsmusic.core.data.lx.LxSources.entries.value.any {
+                it.id == t.lxId && it.supports(t.source)
+            }) return true
         if (!currentSettings.isFeatureEnabled(t.source, PlatformFeature.Playback)) return false
         return when (t.source) {
             Source.Spotify -> spotifyAuth.loggedIn.value
@@ -575,7 +578,7 @@ class PlayerController @Inject constructor(
         }
     }
     fun next() = withController { resetRecovery(clearSkips = true); queueJob?.cancel(); userTriggeredSkip = true; it.seekToNextMediaItem() }
-    fun previous() = withController { resetRecovery(clearSkips = true); queueJob?.cancel(); it.seekToPrevious() }
+    fun previous() = withController { resetRecovery(clearSkips = true); queueJob?.cancel(); if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() else it.seekTo(0L) }
     fun seekTo(positionMs: Long) = withController { it.seekTo(positionMs) }
 
     fun toggleHeartMode(onMessage: (String) -> Unit = {}) {
@@ -772,6 +775,8 @@ class PlayerController @Inject constructor(
                 durationMs = c.duration.takeIf { d -> d > 0 } ?: (key?.let(tracksByKey::get)?.durationMs ?: 0),
                 hasNext = c.hasNextMediaItem(),
                 hasPrevious = c.hasPreviousMediaItem(),
+                previousIndex = c.previousMediaItemIndex,
+                nextIndex = c.nextMediaItemIndex,
                 queue = queue,
                 index = c.currentMediaItemIndex,
                 shuffle = c.shuffleModeEnabled,

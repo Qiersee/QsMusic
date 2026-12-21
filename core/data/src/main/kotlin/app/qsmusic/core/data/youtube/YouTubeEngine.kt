@@ -25,7 +25,7 @@ class YouTubeEngine @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
     private val main = Handler(Looper.getMainLooper())
-    private var web: WebView? = null
+    @Volatile private var web: WebView? = null
     @Volatile private var startedTrackId: String? = null
     @Volatile private var wantedPositionMs: Long = 0L
 
@@ -40,20 +40,49 @@ class YouTubeEngine @Inject constructor(
     @Volatile var wantedTrackId: String? = null
         private set
 
+    private var wantsSound = false
+
+    fun wake() {
+        web?.apply { resumeTimers(); onResume() }
+        js("window.qsytRefresh && qsytRefresh()")
+    }
+
+    fun recover(id: String, position: Long) {
+        if (wantedTrackId != id || !wantsSound) return
+        val previous = web
+        web = null
+        previous?.destroy()
+        play(id, position)
+    }
+
+    fun stalled() {
+        wantsSound = false
+        startedTrackId = null
+        _error.value = "YouTube Music: " + UiText.PlaybackInterruptedCheckYourConnectionAndRetry()
+    }
+
     fun play(trackId: String, positionMs: Long) {
+        wantsSound = true
         wantedTrackId = trackId
         startedTrackId = trackId
         _playback.value = SpotifyPlayback()
         wantedPositionMs = positionMs.coerceAtLeast(0)
         main.post {
+            if (wantedTrackId != trackId) return@post
             val view = web ?: create()
+            view.onResume()
             view.loadUrl("https://music.youtube.com/watch?v=$trackId")
         }
     }
 
-    fun pause() = js("window.qsyt && qsyt.pause()")
+    fun pause() {
+        wantsSound = false
+        js("window.qsyt && qsyt.pause()")
+    }
 
     fun resume(trackId: String, positionMs: Long) {
+        wantsSound = true
+        wake()
         if (startedTrackId != trackId || web == null) { play(trackId, positionMs); return }
         wantedPositionMs = positionMs.coerceAtLeast(0)
         js("window.qsyt && qsyt.resume($wantedPositionMs)")
@@ -65,6 +94,7 @@ class YouTubeEngine @Inject constructor(
     }
 
     fun stop() {
+        wantsSound = false
         wantedTrackId = null
         startedTrackId = null
         _playback.value = SpotifyPlayback()
@@ -90,13 +120,16 @@ class YouTubeEngine @Inject constructor(
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
         view.webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView, url: String) {
-                if (url.startsWith("https://music.youtube.com")) {
-                    val want = wantedTrackId?.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
-                    if (want != null) view.evaluateJavascript("window.qsytWant = {id: '$want', ms: $wantedPositionMs, play: true};", null)
-                    view.evaluateJavascript("window.qsGain = $appGain; " + CONTROL, null)
-                }
+            private fun install(view: WebView, url: String) {
+                if (web !== view || !url.startsWith("https://music.youtube.com/") ||
+                    view.url?.startsWith("https://music.youtube.com/") != true) return
+                val want = wantedTrackId?.filter { it.isLetterOrDigit() || it == '-' || it == '_' } ?: return
+                if (android.net.Uri.parse(url).getQueryParameter("v") != want) return
+                view.evaluateJavascript("if (!window.qsytInstalled) { window.qsytWant = {id: '$want', ms: $wantedPositionMs, play: $wantsSound}; } window.qsGain = $appGain; " + CONTROL, null)
             }
+
+            override fun onPageCommitVisible(view: WebView, url: String) = install(view, url)
+            override fun onPageFinished(view: WebView, url: String) = install(view, url)
 
             override fun onReceivedError(view: WebView, request: android.webkit.WebResourceRequest, error: android.webkit.WebResourceError) {
                 if (request.isForMainFrame) _error.value = "YouTube Music: " + UiText.ConnectionFailed()
@@ -104,13 +137,16 @@ class YouTubeEngine @Inject constructor(
 
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
                 Log.w(TAG, "render process gone, crashed=${detail.didCrash()}")
-                if (web === view) { web = null; startedTrackId = null }
+                if (web === view) {
+                    web = null
+                    startedTrackId = null
+                }
                 view.destroy()
                 return true
             }
         }
         view.webChromeClient = WebChromeClient()
-        view.addJavascriptInterface(Bridge(), "QsYouTube")
+        view.addJavascriptInterface(Bridge(view), "QsYouTube")
         view.resumeTimers()
         view.onResume()
         web = view
@@ -125,16 +161,21 @@ class YouTubeEngine @Inject constructor(
         js("window.qsGain = $appGain; var video = document.querySelector('video'); if (video) video.volume = $appGain;")
     }
 
-    private fun js(code: String) = main.post { web?.evaluateJavascript(code, null) }
+    private fun js(code: String) {
+        val owner = web ?: return
+        main.post { if (web === owner) owner.evaluateJavascript(code, null) }
+    }
 
-    private inner class Bridge {
+    private inner class Bridge(private val owner: WebView) {
         @android.webkit.JavascriptInterface
         fun onState(paused: Boolean, position: Double, duration: Double, trackId: String) {
+            if (web !== owner || wantedTrackId != trackId) return
             _playback.value = SpotifyPlayback(trackId.ifBlank { null }, paused, position.toLong(), duration.toLong(), SystemClock.elapsedRealtime())
         }
 
         @android.webkit.JavascriptInterface
         fun onError(message: String) {
+            if (web !== owner || wantedTrackId == null) return
             Log.w(TAG, "error: $message")
             _error.value = "YouTube Music: " + UiText.PlaybackFailed() + " (" + message + ")"
         }
@@ -184,7 +225,10 @@ class YouTubeEngine @Inject constructor(
                 }
                 QsYouTube.onState(v.paused, (v.currentTime || 0) * 1000, (isFinite(v.duration) ? v.duration : 0) * 1000, id);
               }
-              setInterval(tick, 500);
+              window.qsytRefresh = tick;
+              document.addEventListener('loadedmetadata', tick, true);
+              setInterval(tick, 750);
+              tick();
               window.qsyt = {
                 pause: function () { if (window.qsytWant) window.qsytWant.play = false; pauseIt(); },
                 resume: function (ms) { if (window.qsytWant) { window.qsytWant.play = true; window.qsytWant.ms = ms; } if (dead()) reopen(); else playIt(); },

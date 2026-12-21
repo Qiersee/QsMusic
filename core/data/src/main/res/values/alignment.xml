@@ -1,0 +1,30 @@
+<resources>
+    <string-array name="alignment_labels">
+        <item>On-device models</item>
+        <item>Mandarin lyric timing</item>
+        <item>English lyric timing</item>
+        <item>Download</item>
+        <item>Uninstall</item>
+        <item>Install from file</item>
+        <item>Checking and extracting</item>
+        <item>Download or verification failed. Check your network, free space and model file.</item>
+        <item>Auto-align lyrics</item>
+        <item>Local or fully cached songs with line timings only. Singing may be imprecise.</item>
+        <item>Align lyrics</item>
+        <item>Import and align lyrics</item>
+        <item>Restore original lyrics</item>
+        <item>Alignment failed. Check the audio and lyrics.</item>
+        <item>Install the Mandarin model in Settings → On-device models.</item>
+        <item>Install the English model in Settings → On-device models.</item>
+        <item>Lyrics aligned</item>
+        <item>Cache the entire song or use a local file.</item>
+        <item>Beta</item>
+        <item>Installed</item>
+        <item>Uninstalling keeps generated lyrics.</item>
+        <item>Match sung Mandarin lyrics to individual characters</item>
+        <item>Match sung English lyrics to individual words</item>
+        <item>Cancel</item>
+        <item>Model file</item>
+        <item>Source and license</item>
+    </string-array>
+</resources>

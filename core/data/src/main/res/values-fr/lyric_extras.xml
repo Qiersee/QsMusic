@@ -1,0 +1,11 @@
+<resources>
+    <string-array name="lyric_extras">
+        <item>Lecture du japonais</item>
+        <item>Afficher les hiragana sous les paroles japonaises, même en streaming</item>
+        <item>Synchroniser avec un fichier local</item>
+        <item>Importer et choisir le fichier audio</item>
+        <item>Écart supérieur à 3 s. Choisissez la même version.</item>
+        <item>Avec le lecteur web, choisissez une copie locale du même titre.</item>
+        <item>Mots déjà synchronisés</item>
+    </string-array>
+</resources>

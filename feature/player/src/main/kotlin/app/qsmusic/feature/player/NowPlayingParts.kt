@@ -380,6 +380,7 @@ internal fun AppleLyrics(
     letterLyrics: Boolean = false,
     lyrics: Lyrics?,
     positionProvider: () -> Long,
+    readings: Map<String, String> = emptyMap(),
     showTranslation: Boolean,
     bottomInset: Dp,
     onRetry: () -> Unit,
@@ -601,6 +602,11 @@ internal fun AppleLyrics(
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
+                            readings[line.text]?.let { reading ->
+                                Text(reading, color = Color.White.copy(alpha = 0.82f), fontSize = 16.sp,
+                                    lineHeight = 21.sp, fontWeight = FontWeight.Medium, textAlign = textAlign,
+                                    modifier = Modifier.fillMaxWidth().padding(top = 3.dp))
+                            }
                             val translation = line.translation
                             if (showTranslation && translation != null) {
                                 Text(
@@ -757,14 +763,26 @@ private fun BreathingDots(fraction: Float, on: Boolean, pivotX: Float = 0f) {
 /** Up next: shuffle / repeat toggles, then the queue; long-press the handle to reorder. */
 @Composable
 internal fun AppleQueue(p: PlaybackState, player: PlayerViewModel) {
-    val upNext = remember(p.queue, p.index) {
-        if (p.index in p.queue.indices) p.queue.subList(p.index + 1, p.queue.size) else emptyList()
-    }
+    val queue = p.queue
+    val queueList = rememberLazyListState(initialFirstVisibleItemIndex = p.index.coerceAtLeast(0))
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val rowHeight = 64.dp
-    var draggingIndex by remember { mutableIntStateOf(-1) }
-    var dragDy by remember { mutableFloatStateOf(0f) }
+    var draggingIndex by remember(queue) { mutableIntStateOf(-1) }
+    var dragDy by remember(queue) { mutableFloatStateOf(0f) }
+    val rowPx = with(density) { rowHeight.toPx() }
+    val destination by remember(queue, rowPx) {
+        androidx.compose.runtime.derivedStateOf {
+            if (draggingIndex < 0 || queue.isEmpty()) -1
+            else (draggingIndex + (dragDy / rowPx).roundToInt()).coerceIn(queue.indices)
+        }
+    }
+    LaunchedEffect(p.index) {
+        if (p.index in queue.indices && draggingIndex < 0 &&
+            queueList.layoutInfo.visibleItemsInfo.none { it.index == p.index }) {
+            queueList.scrollToItem(p.index)
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 28.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val modeMenu = app.qsmusic.core.designsystem.component.rememberMorphAnchor()
@@ -798,10 +816,10 @@ internal fun AppleQueue(p: PlaybackState, player: PlayerViewModel) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text(UiText.UpNext(), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Text(UiText.SongCount(upNext.size), color = Color.White.copy(alpha = 0.55f), fontSize = 13.sp)
+                Text(UiText.Queue(), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(UiText.SongCount(queue.size), color = Color.White.copy(alpha = 0.55f), fontSize = 13.sp)
             }
-            if (upNext.isNotEmpty()) {
+            if (queue.size > 1) {
                 Text(
                     UiText.Clear(),
                     color = Color.White.copy(alpha = 0.8f),
@@ -809,29 +827,41 @@ internal fun AppleQueue(p: PlaybackState, player: PlayerViewModel) {
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier
                         .clip(CircleShape)
-                        .clickable { (p.queue.lastIndex downTo p.index + 1).forEach(player::removeAt) }
+                        .clickable { (queue.lastIndex downTo 0).filter { it != p.index }.forEach(player::removeAt) }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                 )
             }
         }
-        if (upNext.isEmpty()) {
+        if (queue.isEmpty()) {
             Text(UiText.QueueIsEmpty(), color = Color.White.copy(alpha = 0.5f), fontSize = 15.sp, modifier = Modifier.padding(horizontal = 28.dp, vertical = 24.dp))
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-            itemsIndexed(upNext, key = { i, s -> "${p.index + 1 + i}-${s.key}" }) { i, s ->
-                val queueIndex = p.index + 1 + i
+        LazyColumn(Modifier.fillMaxSize(), state = queueList, contentPadding = PaddingValues(bottom = 24.dp)) {
+            itemsIndexed(queue, key = { i, s -> "$i-${s.key}" }) { i, s ->
+                val queueIndex = i
                 val lifted = draggingIndex == i
+                val shift by animateFloatAsState(
+                    when {
+                        draggingIndex < 0 -> 0f
+                        i > draggingIndex && i <= destination -> -rowPx
+                        i < draggingIndex && i >= destination -> rowPx
+                        else -> 0f
+                    }, spring(dampingRatio = .9f, stiffness = 540f), label = "queueShift"
+                )
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .height(rowHeight)
                         .zIndex(if (lifted) 1f else 0f)
                         .graphicsLayer {
-                            translationY = if (lifted) dragDy else 0f
+                            translationY = if (lifted) dragDy else shift
                             val k = if (lifted) 1.03f else 1f
                             scaleX = k; scaleY = k
                         }
-                        .background(if (lifted) Color.White.copy(alpha = 0.10f) else Color.Transparent)
+                        .background(when {
+                            lifted -> Color.White.copy(alpha = 0.18f)
+                            i == p.index -> Color.White.copy(alpha = 0.1f)
+                            else -> Color.Transparent
+                        })
                         .clickable { player.playAt(queueIndex) }
                         .padding(horizontal = 28.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -844,17 +874,17 @@ internal fun AppleQueue(p: PlaybackState, player: PlayerViewModel) {
                     Box(
                         Modifier
                             .size(44.dp)
-                            .pointerInput(s.key, i) {
+                            .pointerInput(s.key, i, queue, rowPx) {
                                 val step = with(density) { rowHeight.toPx() }
                                 detectDragGesturesAfterLongPress(
                                     onDragStart = { draggingIndex = i; dragDy = 0f; haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
                                     onDragEnd = {
-                                        val to = (i + (dragDy / step).roundToInt()).coerceIn(0, upNext.lastIndex)
-                                        if (to != i) player.move(p.index + 1 + i, p.index + 1 + to)
+                                        val to = (i + (dragDy / step).roundToInt()).coerceIn(queue.indices)
+                                        if (to != i) player.move(i, to)
                                         draggingIndex = -1; dragDy = 0f
                                     },
                                     onDragCancel = { draggingIndex = -1; dragDy = 0f },
-                                ) { change, amount -> change.consume(); dragDy += amount.y }
+                                ) { change, amount -> change.consume(); dragDy = (dragDy + amount.y).coerceIn(-i * step, (queue.lastIndex - i) * step) }
                             }
                             .semantics { contentDescription = UiText.HoldAndDragToReorder() },
                         contentAlignment = Alignment.Center,

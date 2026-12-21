@@ -1,0 +1,30 @@
+<resources>
+    <string-array name="alignment_labels">
+        <item>Lokale Modelle</item>
+        <item>Mandarin nach Zeichen</item>
+        <item>Englisch nach Wörtern</item>
+        <item>Herunterladen</item>
+        <item>Deinstallieren</item>
+        <item>Aus Datei installieren</item>
+        <item>Prüfen und entpacken</item>
+        <item>Download oder Prüfung fehlgeschlagen. Netzwerk, Speicherplatz und Datei prüfen.</item>
+        <item>Songtexte automatisch synchronisieren</item>
+        <item>Nur lokale oder vollständig zwischengespeicherte Titel. Für zeilenweise Texte geeignet. Abweichungen sind möglich.</item>
+        <item>Songtext synchronisieren</item>
+        <item>Text importieren und synchronisieren</item>
+        <item>Original wiederherstellen</item>
+        <item>Synchronisierung fehlgeschlagen. Titel und Text prüfen.</item>
+        <item>Mandarin-Modell unter Einstellungen → Lokale Modelle installieren</item>
+        <item>Englisches Modell unter Einstellungen → Lokale Modelle installieren</item>
+        <item>Songtext synchronisiert</item>
+        <item>Titel vollständig zwischenspeichern oder lokale Datei wählen</item>
+        <item>Beta</item>
+        <item>Installiert</item>
+        <item>Synchronisierte Texte bleiben nach der Deinstallation erhalten.</item>
+        <item>Ordnet jedem chinesischen Zeichen seine Gesangszeit zu</item>
+        <item>Ordnet jedem englischen Wort seine Gesangszeit zu</item>
+        <item>Abbrechen</item>
+        <item>Modelldatei</item>
+        <item>Quelle und Lizenz</item>
+    </string-array>
+</resources>

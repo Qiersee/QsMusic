@@ -40,6 +40,7 @@ data class Track(
     val rawTitle: String? = null,
     /** Original video cover URL before cross-platform metadata enrichment. */
     val rawCoverUrl: String? = null,
+    val lxId: String? = null,
 ) {
     /** Stable key that is unique across both services. */
     val key: String get() = "${source.name.lowercase()}:$id"

@@ -13,6 +13,7 @@ import app.qsmusic.core.model.Album
 import app.qsmusic.core.model.ArtistProfile
 import app.qsmusic.core.model.ArtistSongOrder
 import app.qsmusic.core.model.Track
+import app.qsmusic.core.data.lx.withLx
 import app.qsmusic.core.model.PlayContext
 import app.qsmusic.core.model.PlayContextKind
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -46,6 +47,7 @@ class ArtistViewModel @Inject constructor(
     private val artists: ArtistRepository,
     private val player: PlayerController,
 ) : ViewModel() {
+    private val lxId: String? = savedStateHandle["lxId"]
     private val artistId: String = checkNotNull(savedStateHandle[ARTIST_ID_ARG])
     private val content = MutableStateFlow(ArtistUiState(profile = artists.cachedProfile(artistId)))
     private var pageJob: Job? = null
@@ -96,11 +98,11 @@ class ArtistViewModel @Inject constructor(
     private fun ctx() = PlayContext(content.value.profile?.name ?: UiText.Artists(), PlayContextKind.Artist)
 
     fun play(index: Int) = content.value.tracks?.let {
-        player.playTracks(it, index, ctx(), sourceOverride = it.getOrNull(index)?.source ?: artists.source(artistId))
+        player.playTracks(it.withLx(lxId), index, ctx(), sourceOverride = it.getOrNull(index)?.source ?: artists.source(artistId))
     }
 
     fun shuffle() = content.value.tracks?.takeIf { it.isNotEmpty() }?.let {
-        player.playTracks(it.shuffled(), 0, ctx(), sourceOverride = artists.source(artistId))
+        player.playTracks(it.shuffled().withLx(lxId), 0, ctx(), sourceOverride = artists.source(artistId))
     }
 
     companion object { const val ARTIST_ID_ARG = "artistId" }
@@ -135,6 +137,7 @@ class ArtistOverviewViewModel @Inject constructor(
     private val motionArtwork: MotionArtworkRepository,
     private val settings: SettingsRepository,
 ) : ViewModel() {
+    private val lxId: String? = savedStateHandle["lxId"]
     private val artistId: String = checkNotNull(savedStateHandle[ArtistViewModel.ARTIST_ID_ARG])
     private val content = MutableStateFlow(ArtistOverviewState(profile = artists.cachedProfile(artistId)))
     private var artLoadedFor: String? = null
@@ -192,16 +195,16 @@ class ArtistOverviewViewModel @Inject constructor(
     private fun ctx() = PlayContext(content.value.profile?.name ?: UiText.Artists(), PlayContextKind.Artist)
 
     fun playTop(index: Int) = content.value.topSongs?.let {
-        player.playTracks(it, index, ctx(), sourceOverride = it.getOrNull(index)?.source ?: artists.source(artistId))
+        player.playTracks(it.withLx(lxId), index, ctx(), sourceOverride = it.getOrNull(index)?.source ?: artists.source(artistId))
     }
 
     fun shuffleTop() = content.value.topSongs?.takeIf { it.isNotEmpty() }?.let {
-        player.playTracks(it.shuffled(), 0, ctx(), sourceOverride = artists.source(artistId))
+        player.playTracks(it.shuffled().withLx(lxId), 0, ctx(), sourceOverride = artists.source(artistId))
     }
 
-    fun playNext(track: Track) { player.playNext(track); content.update { it.copy(message = UiText.PlayingNext()) } }
+    fun playNext(track: Track) { player.playNext(if (lxId == null) track else track.copy(lxId = lxId)); content.update { it.copy(message = UiText.PlayingNext()) } }
 
-    fun enqueue(track: Track) { player.enqueue(listOf(track)); content.update { it.copy(message = UiText.AddedToQueue()) } }
+    fun enqueue(track: Track) { player.enqueue(listOf(track).withLx(lxId)); content.update { it.copy(message = UiText.AddedToQueue()) } }
 
     fun switchTargets(): List<app.qsmusic.core.model.Source> {
         val here = artists.source(artistId)
@@ -247,6 +250,7 @@ class AlbumViewModel @Inject constructor(
     private val artists: ArtistRepository,
     private val player: PlayerController,
 ) : ViewModel() {
+    private val lxId: String? = savedStateHandle["lxId"]
     private val albumId: String = checkNotNull(savedStateHandle[ALBUM_ID_ARG])
     private val content = MutableStateFlow(AlbumUiState(album = artists.cachedAlbum(albumId)))
 
@@ -288,16 +292,16 @@ class AlbumViewModel @Inject constructor(
     private fun ctx() = PlayContext(content.value.album?.name ?: UiText.Album(), PlayContextKind.Album, albumId)
 
     fun play(index: Int) = content.value.tracks?.let {
-        player.playTracks(it, index, ctx(), sourceOverride = it.getOrNull(index)?.source ?: artists.source(albumId))
+        player.playTracks(it.withLx(lxId), index, ctx(), sourceOverride = it.getOrNull(index)?.source ?: artists.source(albumId))
     }
 
     fun shuffle() = content.value.tracks?.takeIf { it.isNotEmpty() }?.let {
-        player.playTracks(it.shuffled(), 0, ctx(), sourceOverride = artists.source(albumId))
+        player.playTracks(it.shuffled().withLx(lxId), 0, ctx(), sourceOverride = artists.source(albumId))
     }
 
-    fun playNext(track: Track) { player.playNext(track); content.update { it.copy(message = UiText.PlayingNext()) } }
+    fun playNext(track: Track) { player.playNext(if (lxId == null) track else track.copy(lxId = lxId)); content.update { it.copy(message = UiText.PlayingNext()) } }
 
-    fun enqueue(track: Track) { player.enqueue(listOf(track)); content.update { it.copy(message = UiText.AddedToQueue()) } }
+    fun enqueue(track: Track) { player.enqueue(listOf(track).withLx(lxId)); content.update { it.copy(message = UiText.AddedToQueue()) } }
 
     fun switchTargets(): List<app.qsmusic.core.model.Source> {
         val here = artists.source(albumId)

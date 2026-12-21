@@ -378,6 +378,8 @@ fun SettingsScreen(
     onFonts: () -> Unit,
     onPlayerStyle: () -> Unit,
     onMotion: () -> Unit,
+    onModels: () -> Unit,
+    onLx: () -> Unit,
     onLyrics: () -> Unit,
     onEq: () -> Unit,
     onOpenPlayback: () -> Unit,
@@ -455,6 +457,8 @@ fun SettingsScreen(
             DirectoryRow(UiText.AppLanguage()) { AppLanguageRow() },
         )),
         DirectorySection(UiText.Play(), listOf(
+            link(androidx.compose.ui.res.stringArrayResource(app.qsmusic.core.data.R.array.alignment_labels)[0],
+                R.drawable.ic_download, onModels, terms = "sherpa-onnx 逐字歌词 AI"),
             link(UiText.Lyrics(), R.drawable.ic_lyrics, onLyrics,
                 terms = (words.slice(24..26) + listOf(UiText.LyricsAlignment(), UiText.ShowTranslation(),
                     UiText.OpenPlayerWithLyrics(), UiText.ShowLyricsUnderSongTitle(),
@@ -569,6 +573,8 @@ fun SettingsScreen(
                     onClick = if (qishuiLoggedIn) onOpenQishui else onQishuiLogin,
                 )
             },
+            link(androidx.compose.ui.res.stringArrayResource(app.qsmusic.feature.settings.R.array.lx_labels)[0],
+                R.drawable.ic_music_note, onLx, terms = "LX Music"),
         )),
         DirectorySection("QsMusic", buildList {
             add(link(UiText.Logs(), R.drawable.ic_list, onOpenLogs))
@@ -656,6 +662,7 @@ fun PrioritySettingsScreen(contentPadding: PaddingValues, onBack: () -> Unit, vi
                 leading = { PlatformLogo(it, size = 20.dp, color = Qs.colors.label) },
             )
         }
+        LxPriority()
         SettingsGroup(title = UiText.DefaultPlayback()) {
             SettingsReorderList(
                 settings.playbackPriority, { it.label }, viewModel::setPlaybackPriority,

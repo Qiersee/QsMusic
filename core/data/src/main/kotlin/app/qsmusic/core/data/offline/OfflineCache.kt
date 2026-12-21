@@ -104,6 +104,26 @@ class OfflineCache @Inject constructor(
         return null
     }
 
+    internal fun alignmentInput(track: Track): android.media.MediaDataSource? {
+        val quality = cachedQuality(track.source, track.id) ?: return null
+        val spans = cache.getCachedSpans(key(track.source, track.id, quality)).toList()
+        val last = spans.lastOrNull() ?: return null
+        return object : android.media.MediaDataSource() {
+            override fun getSize(): Long = last.position + last.length
+            override fun close() = Unit
+            override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+                if (size == 0) return 0
+                val span = spans.lastOrNull { it.position <= position } ?: return -1
+                val start = position - span.position
+                if (start >= span.length) return -1
+                return java.io.RandomAccessFile(requireNotNull(span.file), "r").use { file ->
+                    file.seek(start)
+                    file.read(buffer, offset, minOf(size.toLong(), span.length - start).toInt())
+                }
+            }
+        }
+    }
+
     fun isCached(track: Track): Boolean = cachedQuality(track.source, track.id) != null
 
     private fun wanted(s: AppSettings): AudioQuality =
@@ -127,6 +147,7 @@ class OfflineCache @Inject constructor(
         private val listeners = mutableListOf<TransferListener>()
         private var active: DataSource? = null
         private var selected: Pair<Uri, AudioQuality>? = null
+        private var external: Pair<Uri, String>? = null
 
         override fun addTransferListener(transferListener: TransferListener) { listeners += transferListener }
 
@@ -142,6 +163,36 @@ class OfflineCache @Inject constructor(
             }
             val manual = settings.sessionQuality.value
             val want = manual ?: wanted(s)
+            val lx = app.qsmusic.core.data.lx.LxSources
+            lx.init(context)
+            val continuing = dataSpec.position > 0 && external?.first == uri
+            val urls = when {
+                continuing -> sequenceOf(requireNotNull(external).second)
+                dataSpec.position > 0 && selected?.first == uri -> emptySequence()
+                lx.entries.value.isEmpty() -> emptySequence()
+                else -> lx.urls(context, source, id, want, uri.getQueryParameter("lx"), manual != null)
+            }
+            for (url in urls) {
+                val candidate = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(
+                    app.qsmusic.core.data.lx.LxNetwork.client
+                ).setContentTypePredicate { type ->
+                    !type.startsWith("text/", true) && !type.contains("json", true) &&
+                        !type.contains("mpegurl", true) && !type.contains("xml", true)
+                }.createDataSource()
+                listeners.forEach(candidate::addTransferListener)
+                try {
+                    val length = candidate.open(DataSpec.Builder().setUri(url)
+                        .setPosition(dataSpec.position).setLength(dataSpec.length).build())
+                    active = candidate
+                    external = uri to url
+                    selected = null
+                    return length
+                } catch (failure: Exception) {
+                    runCatching { candidate.close() }
+                    if (continuing) throw java.io.IOException("External audio interrupted", failure)
+                }
+            }
+            external = null
             val have = cachedQuality(source, id)
             val initial = if (manual == null && have != null && (have.ordinal >= want.ordinal || !s.cacheEnabled)) have else want
             val previous = selected?.takeIf { it.first == uri }?.second

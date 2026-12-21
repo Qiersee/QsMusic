@@ -49,6 +49,7 @@ class PlayerViewModel @Inject constructor(
     private val appleMusic: app.qsmusic.core.data.applemusic.AppleMusicApi,
     private val youtubeMusic: app.qsmusic.core.data.youtube.YouTubeMusicApi,
     private val catalog: app.qsmusic.core.data.player.AudioCatalog,
+    val alignment: app.qsmusic.core.data.alignment.LyricAlignment,
     private val offlineCache: app.qsmusic.core.data.offline.OfflineCache,
 ) : ViewModel() {
     val state: StateFlow<PlaybackState> = player.state
@@ -126,7 +127,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     suspend fun lyricsFor(track: Track): Lyrics =
-        runCatching { lyrics.lyricsFor(track) }.getOrDefault(Lyrics.Empty)
+        alignment.show(track) { runCatching { lyrics.lyricsFor(track) }.getOrDefault(Lyrics.Empty) }
 
     suspend fun motionArtFor(track: Track): MotionArtworkRepository.MotionArt? = motionArtwork.find(track)
 
@@ -251,6 +252,16 @@ class PlayerViewModel @Inject constructor(
         Source.YouTube -> youtubeMusic.loggedIn.value
         Source.QQ -> likes.qqLoggedIn
         Source.Kugou, Source.Bilibili, Source.Qishui, Source.Local -> true
+    }
+
+    fun switchLx(track: Track, entry: app.qsmusic.core.data.lx.LxEntry) {
+        viewModelScope.launch {
+            val match = if (entry.supports(track.source)) track else
+                app.qsmusic.core.data.lx.LxSources.platforms.keys.filter(entry::supports)
+                    .firstNotNullOfOrNull { findMatchingTrack(track, it) }
+            if (match == null) _message.value = UiText.NoMatchOn(entry.name)
+            else player.replaceCurrentTrack(match.copy(lxId = entry.id))
+        }
     }
 
     fun switchSource(track: Track, target: Source = otherSourceOf(track.source)) {

@@ -1,0 +1,11 @@
+<resources>
+    <string-array name="lyric_extras">
+        <item>Japanische Lesung</item>
+        <item>Hiragana unter japanischen Liedtexten, auch bei Streams</item>
+        <item>Mit lokaler Aufnahme abgleichen</item>
+        <item>Text importieren und Audio wählen</item>
+        <item>Über 3 s Unterschied. Bitte dieselbe Aufnahme wählen.</item>
+        <item>Bei Webplayern bitte dieselbe Aufnahme lokal auswählen.</item>
+        <item>Wörter bereits synchronisiert</item>
+    </string-array>
+</resources>

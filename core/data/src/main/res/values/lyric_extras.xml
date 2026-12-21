@@ -1,0 +1,11 @@
+<resources>
+    <string-array name="lyric_extras">
+        <item>Japanese readings</item>
+        <item>Show hiragana under Japanese lyrics, including streamed songs</item>
+        <item>Align with local audio</item>
+        <item>Import lyrics and select audio</item>
+        <item>Choose the same recording. Durations differ by over 3 seconds.</item>
+        <item>Web players do not provide audio for alignment. Select a local copy of the same recording.</item>
+        <item>Word timing available</item>
+    </string-array>
+</resources>

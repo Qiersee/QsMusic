@@ -288,6 +288,8 @@ private fun NowPlayingSheet(
     }
     val style = settings.personalization.player
     val lyricProviders by player.lyricProviders.collectAsStateWithLifecycle()
+    val alignmentVersion by player.alignment.version.collectAsStateWithLifecycle()
+    val modelState by player.alignment.models.status.collectAsStateWithLifecycle()
     val customLyricsVersion by player.customLyricsVersion.collectAsStateWithLifecycle()
     var showToolsSheet by remember { mutableStateOf(false) }
     var toolsPage by remember { mutableStateOf(ToolPage.Main) }
@@ -305,8 +307,14 @@ private fun NowPlayingSheet(
 
     var mode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(if (settings.showLyricsByDefault) Mode.Lyrics else Mode.Art) }
     var lyrics by remember(track?.key) { mutableStateOf<Lyrics?>(null) }
+    val showKana by player.alignment.showKana.collectAsStateWithLifecycle()
+    val kanaEnabled = showKana && app.qsmusic.core.data.alignment.AlignmentModel.Japanese in modelState.installed
+    var readings by remember(lyrics, kanaEnabled) { mutableStateOf(emptyMap<String, String>()) }
+    LaunchedEffect(lyrics, kanaEnabled) {
+        if (kanaEnabled) lyrics?.let { readings = player.alignment.readings(it) }
+    }
     var lyricsAttempt by remember(track?.key) { mutableIntStateOf(0) }
-    LaunchedEffect(track?.key, track?.title, lyricsAttempt, currentLyricProvider, customLyricsVersion) {
+    LaunchedEffect(track?.key, track?.title, lyricsAttempt, currentLyricProvider, customLyricsVersion, alignmentVersion) {
         val t = track ?: return@LaunchedEffect
         lyrics = null
         lyrics = player.lyricsFor(t)
@@ -860,6 +868,7 @@ private fun NowPlayingSheet(
                                         lyrics = lyrics,
                                         positionProvider = lyricPositionProvider,
                                         scrubbing = previewing,
+                                        readings = readings,
                                         showTranslation = settings.showTranslation,
                                         bottomInset = if (split) 26.dp else with(density) { controlsHeight.toDp() } * controlsAlpha,
                                         alignment = settings.lyricAlignment,

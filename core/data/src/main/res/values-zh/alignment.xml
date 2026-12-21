@@ -1,0 +1,30 @@
+<resources>
+    <string-array name="alignment_labels">
+        <item>端侧模型</item>
+        <item>普通话逐字歌词</item>
+        <item>英文逐词歌词</item>
+        <item>下载</item>
+        <item>卸载</item>
+        <item>从文件安装</item>
+        <item>正在校验与解压</item>
+        <item>下载或校验失败，请检查网络、剩余空间和模型文件</item>
+        <item>自动生成逐字歌词</item>
+        <item>仅处理本地或完整缓存的歌曲。适合逐行歌词，演唱时间可能有误。</item>
+        <item>生成逐字歌词</item>
+        <item>导入歌词并对齐</item>
+        <item>恢复原歌词</item>
+        <item>对齐失败，请检查歌曲与歌词是否匹配</item>
+        <item>请先在设置的端侧模型中安装普通话模型</item>
+        <item>请先在设置的端侧模型中安装英文模型</item>
+        <item>已生成逐字歌词</item>
+        <item>请先完整缓存歌曲，或选择本地音频</item>
+        <item>试用</item>
+        <item>已安装</item>
+        <item>卸载模型会保留已生成的歌词</item>
+        <item>将普通话歌词匹配到每个汉字的演唱时间</item>
+        <item>将英文歌词匹配到每个单词的演唱时间</item>
+        <item>取消</item>
+        <item>模型文件</item>
+        <item>来源与许可</item>
+    </string-array>
+</resources>

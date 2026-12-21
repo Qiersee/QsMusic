@@ -92,9 +92,12 @@ class StreamResolver(
     companion object {
         const val SCHEME = "qsmusic"
 
-        fun uriFor(track: Track): Uri = when (track.source) {
+        fun uriFor(track: Track): Uri {
+            app.qsmusic.core.data.lx.LxSources.remember(track)
+            return when (track.source) {
             Source.Spotify, Source.AppleMusic, Source.YouTube -> Uri.parse("$SCHEME://${track.source.name.lowercase()}/${track.id}?d=${track.durationMs}")
-            else -> Uri.parse("$SCHEME://${track.source.name.lowercase()}/${track.id}")
+            else -> Uri.Builder().scheme(SCHEME).authority(track.source.name.lowercase()).appendPath(track.id).apply { track.lxId?.let { appendQueryParameter("lx", it) } }.build()
+            }
         }
     }
 }

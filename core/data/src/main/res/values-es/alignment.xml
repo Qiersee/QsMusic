@@ -1,0 +1,30 @@
+<resources>
+    <string-array name="alignment_labels">
+        <item>Modelos locales</item>
+        <item>Mandarín por carácter</item>
+        <item>Inglés por palabra</item>
+        <item>Descargar</item>
+        <item>Desinstalar</item>
+        <item>Instalar desde archivo</item>
+        <item>Verificando y extrayendo</item>
+        <item>Error de descarga o verificación. Revisa la conexión, el espacio y el archivo.</item>
+        <item>Sincronizar letras automáticamente</item>
+        <item>Solo canciones locales o en caché completa. Ideal para letras por línea. Los tiempos pueden variar.</item>
+        <item>Sincronizar letra</item>
+        <item>Importar y sincronizar</item>
+        <item>Restaurar letra original</item>
+        <item>Error de sincronización. Comprueba la letra y la canción.</item>
+        <item>Instala el modelo de mandarín en Ajustes → Modelos locales</item>
+        <item>Instala el modelo de inglés en Ajustes → Modelos locales</item>
+        <item>Letra sincronizada</item>
+        <item>Guarda toda la canción en caché o elige un archivo local</item>
+        <item>Beta</item>
+        <item>Instalado</item>
+        <item>Al desinstalar se conservan las letras sincronizadas.</item>
+        <item>Sincroniza cada carácter chino con la voz</item>
+        <item>Sincroniza cada palabra inglesa con la voz</item>
+        <item>Cancelar</item>
+        <item>Archivo del modelo</item>
+        <item>Fuente y licencia</item>
+    </string-array>
+</resources>

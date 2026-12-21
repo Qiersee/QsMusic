@@ -1,0 +1,11 @@
+<resources>
+    <string-array name="lyric_extras">
+        <item>日语歌词注音</item>
+        <item>在日语歌词下显示平假名，支持在线歌曲</item>
+        <item>选择同版音频对齐</item>
+        <item>导入歌词并选择音频</item>
+        <item>时长相差超过 3 秒，请选择相同版本的音频</item>
+        <item>网页播放器无法提供对齐所需的音频，请选择同一版本的本地音频。</item>
+        <item>已包含逐字时间轴</item>
+    </string-array>
+</resources>

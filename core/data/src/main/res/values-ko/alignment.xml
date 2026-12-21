@@ -1,0 +1,30 @@
+<resources>
+    <string-array name="alignment_labels">
+        <item>기기 내 모델</item>
+        <item>표준 중국어 글자별 가사</item>
+        <item>영어 단어별 가사</item>
+        <item>다운로드</item>
+        <item>삭제</item>
+        <item>파일에서 설치</item>
+        <item>확인 및 압축 해제 중</item>
+        <item>다운로드 또는 확인 실패. 네트워크, 저장 공간 및 파일을 확인하세요</item>
+        <item>자동으로 가사 동기화</item>
+        <item>기기 내 또는 완전히 캐시된 곡에만 적용됩니다. 줄 단위 가사에 적합하며 노래와 차이가 날 수 있습니다.</item>
+        <item>가사 동기화</item>
+        <item>가사 가져와 동기화</item>
+        <item>원래 가사 복원</item>
+        <item>동기화 실패. 가사와 곡이 일치하는지 확인하세요</item>
+        <item>설정의 기기 내 모델에서 중국어 모델을 설치하세요</item>
+        <item>설정의 기기 내 모델에서 영어 모델을 설치하세요</item>
+        <item>가사를 동기화했습니다</item>
+        <item>곡을 완전히 캐시하거나 기기 내 곡을 선택하세요</item>
+        <item>베타</item>
+        <item>설치됨</item>
+        <item>모델을 삭제해도 동기화한 가사는 유지됩니다</item>
+        <item>중국어 가사를 한 글자씩 노래와 동기화</item>
+        <item>영어 가사를 한 단어씩 노래와 동기화</item>
+        <item>취소</item>
+        <item>모델 파일</item>
+        <item>출처 및 라이선스</item>
+    </string-array>
+</resources>

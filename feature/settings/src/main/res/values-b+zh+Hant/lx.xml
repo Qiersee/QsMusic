@@ -1,0 +1,25 @@
+<resources>
+    <string-array name="lx_labels">
+        <item>洛雪相容源</item>
+        <item>從檔案匯入</item>
+        <item>從連結匯入</item>
+        <item>腳本可連網並取得歌曲資訊。請僅匯入可信且有權使用的音源。</item>
+        <item>匯入並啟用</item>
+        <item>移到首位</item>
+        <item>刪除音源</item>
+        <item>操作失敗，請檢查音源及網路</item>
+        <item>無法使用腳本沙盒，請更新系統 WebView</item>
+        <item>依序嘗試已啟用的音源，失敗時使用內建音源。</item>
+        <item>匯入</item>
+        <item>音源名稱</item>
+        <item>編輯音源</item>
+        <item>確認刪除</item>
+        <item>尚無音源</item>
+        <item>無法讀取腳本檔案</item>
+        <item>無法透過 HTTPS 下載腳本</item>
+        <item>腳本初始化失敗或逾時</item>
+        <item>腳本未提供支援的平台或音質</item>
+        <item>無法儲存音源，最多 24 個</item>
+        <item>備註</item>
+    </string-array>
+</resources>

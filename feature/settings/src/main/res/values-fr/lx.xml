@@ -1,0 +1,25 @@
+<resources>
+    <string-array name="lx_labels">
+        <item>Sources compatibles LX</item>
+        <item>Importer un fichier</item>
+        <item>Importer une URL</item>
+        <item>Les scripts accèdent au réseau et aux informations des titres. Importez uniquement des sources fiables et autorisées.</item>
+        <item>Importer et activer</item>
+        <item>Placer en tête</item>
+        <item>Supprimer la source</item>
+        <item>Vérifiez la source et le réseau</item>
+        <item>Bac à sable indisponible. Mettez WebView à jour.</item>
+        <item>Les sources actives sont essayées dans cet ordre avant la source intégrée.</item>
+        <item>Importer</item>
+        <item>Nom</item>
+        <item>Modifier</item>
+        <item>Confirmer la suppression</item>
+        <item>Aucune source</item>
+        <item>Fichier illisible</item>
+        <item>Échec du téléchargement HTTPS</item>
+        <item>Échec ou délai dépassé au démarrage</item>
+        <item>Aucune plateforme compatible</item>
+        <item>Enregistrement impossible. Limite de 24</item>
+        <item>Note</item>
+    </string-array>
+</resources>

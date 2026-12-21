@@ -1,0 +1,30 @@
+<resources>
+    <string-array name="alignment_labels">
+        <item>Modèles locaux</item>
+        <item>Mandarin par caractère</item>
+        <item>Anglais par mot</item>
+        <item>Télécharger</item>
+        <item>Désinstaller</item>
+        <item>Installer depuis un fichier</item>
+        <item>Vérification et extraction</item>
+        <item>Échec du téléchargement ou de la vérification. Vérifiez le réseau, l’espace libre et le fichier.</item>
+        <item>Synchroniser automatiquement les paroles</item>
+        <item>Titres locaux ou entièrement en cache. Adapté aux paroles ligne par ligne. Le minutage peut varier.</item>
+        <item>Synchroniser les paroles</item>
+        <item>Importer et synchroniser</item>
+        <item>Restaurer les paroles originales</item>
+        <item>Échec de la synchronisation. Vérifiez les paroles et le titre.</item>
+        <item>Installez le modèle mandarin dans Réglages → Modèles locaux</item>
+        <item>Installez le modèle anglais dans Réglages → Modèles locaux</item>
+        <item>Paroles synchronisées</item>
+        <item>Mettez le titre en cache en entier ou choisissez un fichier local</item>
+        <item>Bêta</item>
+        <item>Installé</item>
+        <item>Les paroles synchronisées sont conservées après la désinstallation.</item>
+        <item>Synchronise chaque caractère chinois avec le chant</item>
+        <item>Synchronise chaque mot anglais avec le chant</item>
+        <item>Annuler</item>
+        <item>Fichier du modèle</item>
+        <item>Source et licence</item>
+    </string-array>
+</resources>

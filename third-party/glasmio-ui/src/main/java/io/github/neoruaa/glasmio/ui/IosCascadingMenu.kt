@@ -443,7 +443,7 @@ fun GlasmioCascadingMenu(
                         Column(
                             Modifier.weight(1f)
                                 .graphicsLayer { alpha = appearanceProgress }
-                                .verticalScroll(childScroll, enabled = childScroll.maxValue > 0),
+                                .verticalScroll(childScroll, enabled = childScroll.maxValue > 1),
                         ) {
                             GlasmioMenuSeparator(height = separatorHeight, horizontalInset = 12.dp)
                             CompositionLocalProvider(
@@ -478,7 +478,7 @@ fun GlasmioCascadingMenu(
         anchor = { Spacer(Modifier.size(1.dp)) },
     ) { childBackdrop, _ ->
         val parentInteractive = LocalIosPopupMenuInteractive.current && selectedIndex == null
-        Column(Modifier.fillMaxSize().verticalScroll(menuScroll, enabled = parentInteractive && menuScroll.maxValue > 0)) {
+        Column(Modifier.fillMaxSize().verticalScroll(menuScroll, enabled = parentInteractive && menuScroll.maxValue > 1)) {
             if (headerContent != null) {
                 Column(Modifier.graphicsLayer {
                     alpha = parentContentAlpha()

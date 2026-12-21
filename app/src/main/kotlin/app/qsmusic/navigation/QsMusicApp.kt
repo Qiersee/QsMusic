@@ -141,6 +141,8 @@ import app.qsmusic.feature.settings.SettingsScreen
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
+private fun String.withLxRoute(id: String?) = if (id == null) this else "$this?lxId=${Uri.encode(id)}"
+
 private object Routes {
     const val HOME = "home"
     const val PLATFORMS = "platforms"
@@ -191,15 +193,15 @@ private object Routes {
     const val PLATFORM_FEATURES_ARG = "source"
     const val PLATFORM_FEATURES = "settings/platform/{$PLATFORM_FEATURES_ARG}"
     fun platformFeatures(source: Source) = "settings/platform/${source.name}"
-    const val PLAYLIST = "playlist/{${PlaylistViewModel.PLAYLIST_ID_ARG}}"
+    const val PLAYLIST = "playlist/{${PlaylistViewModel.PLAYLIST_ID_ARG}}?lxId={lxId}"
     fun playlist(id: String) = "playlist/${Uri.encode(id)}"
-    const val ARTIST = "artist/{${ArtistViewModel.ARTIST_ID_ARG}}"
+    const val ARTIST = "artist/{${ArtistViewModel.ARTIST_ID_ARG}}?lxId={lxId}"
     fun artist(id: String) = "artist/${Uri.encode(id)}"
-    const val ARTIST_SONGS = "artist/{${ArtistViewModel.ARTIST_ID_ARG}}/songs"
+    const val ARTIST_SONGS = "artist/{${ArtistViewModel.ARTIST_ID_ARG}}/songs?lxId={lxId}"
     fun artistSongs(id: String) = "artist/${Uri.encode(id)}/songs"
     const val BILI_UP = "bili/up/{${app.qsmusic.feature.artist.BiliUpViewModel.UID_ARG}}?name={${app.qsmusic.feature.artist.BiliUpViewModel.NAME_ARG}}"
     fun biliUp(uid: String, name: String = "") = "bili/up/${Uri.encode(uid)}?name=${Uri.encode(name)}"
-    const val ALBUM = "album/{${AlbumViewModel.ALBUM_ID_ARG}}"
+    const val ALBUM = "album/{${AlbumViewModel.ALBUM_ID_ARG}}?lxId={lxId}"
     fun album(id: String) = "album/${Uri.encode(id)}"
     const val TRACKS = "tracks/{${TrackListViewModel.LIST_ARG}}"
     fun tracks(list: HomeList) = "tracks/${list.name}"
@@ -412,9 +414,12 @@ fun QsMusicApp() {
                             app.qsmusic.feature.platforms.PlatformsScreen(
                                 contentPadding = contentPadding,
                                 onOpenPlatformSearch = { src -> nav.navigate(Routes.platformSearch(src)) },
-                                onOpenPlaylist = { id -> nav.navigate(Routes.playlist(id)) },
-                                onOpenAlbum = { id -> nav.navigate(Routes.album(id)) },
-                                onOpenArtist = { id -> openArtistId(id) },
+                                lxTitle = app.qsmusic.feature.settings.lxPlatformTitle(),
+                                onLxManage = { nav.navigate("lxSources") },
+                                onLxSearch = { nav.navigate("lxSearch/$it") },
+                                onOpenPlaylist = { id, lx -> nav.navigate(Routes.playlist(id).withLxRoute(lx)) },
+                                onOpenAlbum = { id, lx -> nav.navigate(Routes.album(id).withLxRoute(lx)) },
+                                onOpenArtist = { id, lx -> if (lx == null) openArtistId(id) else nav.navigate(Routes.artist(id).withLxRoute(lx)) },
                                 onOpenBiliUp = { uid, name -> nav.navigate(Routes.biliUp(uid.toString(), name)) },
                                 onOpenSignIn = { src ->
                                     when (src) {
@@ -441,7 +446,10 @@ fun QsMusicApp() {
                                 onOpenDailyArchives = { nav.navigate(Routes.DAILY_ARCHIVES) },
                             )
                         }
-                        composable(Routes.SEARCH) { SearchScreen(contentPadding, onOpenAlbum = { nav.navigate(Routes.album(it)) }, onOpenArtist = { openArtistId(it.id) }, onOpenRecognize = { nav.navigate(Routes.RECOGNIZE) }) }
+                        composable(Routes.SEARCH) { SearchScreen(contentPadding,
+                                onLxAlbum = { id, lx -> nav.navigate(Routes.album(id).withLxRoute(lx)) },
+                                onLxArtist = { id, lx -> nav.navigate(Routes.artist(id).withLxRoute(lx)) },
+                                onOpenAlbum = { nav.navigate(Routes.album(it)) }, onOpenArtist = { openArtistId(it.id) }, onOpenRecognize = { nav.navigate(Routes.RECOGNIZE) }) }
                         composable(
                             Routes.PLATFORM_SEARCH,
                             arguments = listOf(navArgument(Routes.PLATFORM_SEARCH_ARG) { type = NavType.StringType }),
@@ -494,21 +502,23 @@ fun QsMusicApp() {
                         }
                         composable(
                             Routes.ARTIST,
-                            arguments = listOf(navArgument(ArtistViewModel.ARTIST_ID_ARG) { type = NavType.StringType }),
+                            arguments = listOf(navArgument(ArtistViewModel.ARTIST_ID_ARG) { type = NavType.StringType },
+                                navArgument("lxId") { type = NavType.StringType; nullable = true; defaultValue = null }),
                         ) { entry ->
                             val id = entry.arguments?.getString(ArtistViewModel.ARTIST_ID_ARG).orEmpty()
                             ArtistScreen(
                                 contentPadding,
                                 onBack = back,
-                                onOpenSongs = { nav.navigate(Routes.artistSongs(id)) },
-                                onOpenAlbum = { nav.navigate(Routes.album(it.id)) },
-                                onOpenAlbumId = { nav.navigate(Routes.album(it)) },
+                                onOpenSongs = { nav.navigate(Routes.artistSongs(id).withLxRoute(entry.arguments?.getString("lxId"))) },
+                                onOpenAlbum = { nav.navigate(Routes.album(it.id).withLxRoute(entry.arguments?.getString("lxId"))) },
+                                onOpenAlbumId = { nav.navigate(Routes.album(it).withLxRoute(entry.arguments?.getString("lxId"))) },
                                 onSwitchSource = { newId -> nav.navigate(Routes.artist(newId)) { popUpTo(Routes.ARTIST) { inclusive = true } } },
                             )
                         }
                         composable(
                             Routes.ARTIST_SONGS,
-                            arguments = listOf(navArgument(ArtistViewModel.ARTIST_ID_ARG) { type = NavType.StringType }),
+                            arguments = listOf(navArgument(ArtistViewModel.ARTIST_ID_ARG) { type = NavType.StringType },
+                                navArgument("lxId") { type = NavType.StringType; nullable = true; defaultValue = null }),
                         ) {
                             ArtistSongsScreen(contentPadding, onBack = back)
                         }
@@ -523,13 +533,14 @@ fun QsMusicApp() {
                         }
                         composable(
                             Routes.ALBUM,
-                            arguments = listOf(navArgument(AlbumViewModel.ALBUM_ID_ARG) { type = NavType.StringType }),
-                        ) {
+                            arguments = listOf(navArgument(AlbumViewModel.ALBUM_ID_ARG) { type = NavType.StringType },
+                                navArgument("lxId") { type = NavType.StringType; nullable = true; defaultValue = null }),
+                        ) { entry ->
                             AlbumScreen(
                                 contentPadding,
                                 onBack = back,
-                                onOpenArtist = { nav.navigate(Routes.artist(it.id)) },
-                                onOpenAlbum = { nav.navigate(Routes.album(it.id)) },
+                                onOpenArtist = { nav.navigate(Routes.artist(it.id).withLxRoute(entry.arguments?.getString("lxId"))) },
+                                onOpenAlbum = { nav.navigate(Routes.album(it.id).withLxRoute(entry.arguments?.getString("lxId"))) },
                                 onSwitchSource = { newId -> nav.navigate(Routes.album(newId)) { popUpTo(Routes.ALBUM) { inclusive = true } } },
                             )
                         }
@@ -547,6 +558,8 @@ fun QsMusicApp() {
                                 onFonts = { nav.navigate(Routes.DISPLAY) },
                                 onPlayerStyle = { nav.navigate(Routes.PLAYER_STYLE) },
                                 onMotion = { nav.navigate(Routes.EFFECTS) },
+                                onModels = { nav.navigate("settings/models") },
+                                onLx = { nav.navigate("lxSources") },
                                 onLyrics = { nav.navigate(Routes.LYRIC_EFFECTS) },
                                 onEq = { nav.navigate(Routes.SETTINGS_EQ) },
                                 onOpenPlayback = { nav.navigate(Routes.SETTINGS_PLAYBACK) },
@@ -605,6 +618,19 @@ fun QsMusicApp() {
                         composable(Routes.SETTINGS_EQ) { app.qsmusic.feature.settings.EqualizerScreen(contentPadding, onBack = back) }
                         composable(Routes.SETTINGS_OFFLINE) { app.qsmusic.feature.settings.OfflineSettingsScreen(contentPadding, onBack = back, onOpenDownloads = { nav.navigate(Routes.DOWNLOADS) }) }
                         composable(Routes.DOWNLOADS) { app.qsmusic.feature.settings.DownloadsScreen(contentPadding, onBack = back) }
+                        composable("settings/models") {
+                            app.qsmusic.feature.settings.ModelSettings(contentPadding, back)
+                        }
+                        composable("lxSources") {
+                            app.qsmusic.feature.settings.LxSettings(contentPadding, back)
+                        }
+                        composable("lxSearch/{lxId}") { entry ->
+                            SearchScreen(contentPadding,
+                                onLxAlbum = { id, lx -> nav.navigate(Routes.album(id).withLxRoute(lx)) },
+                                onLxArtist = { id, lx -> nav.navigate(Routes.artist(id).withLxRoute(lx)) },
+                                onOpenAlbum = { nav.navigate(Routes.album(it)) },
+                                onOpenArtist = { openArtistId(it.id) }, lockedLxId = entry.arguments?.getString("lxId"), onBack = back)
+                        }
                         composable(Routes.SETTINGS_PRIORITY) { app.qsmusic.feature.settings.PrioritySettingsScreen(contentPadding, onBack = back) }
                         composable(Routes.SETTINGS_HIDDEN) { app.qsmusic.feature.settings.HiddenPlaylistsScreen(contentPadding, onBack = back) }
                         composable(Routes.FEEDBACK) { app.qsmusic.feature.settings.FeedbackScreen(contentPadding, onBack = back) }
@@ -696,9 +722,11 @@ fun QsMusicApp() {
                         }
                         composable(
                             Routes.PLAYLIST,
-                            arguments = listOf(navArgument(PlaylistViewModel.PLAYLIST_ID_ARG) { type = NavType.StringType }),
-                        ) {
-                            PlaylistScreen(onOpenArtist = { nav.navigate(Routes.artist(it)) }, onOpenAlbum = { nav.navigate(Routes.album(it)) }, contentPadding = contentPadding, onBack = back)
+                            arguments = listOf(navArgument(PlaylistViewModel.PLAYLIST_ID_ARG) { type = NavType.StringType },
+                                navArgument("lxId") { type = NavType.StringType; nullable = true; defaultValue = null }),
+                        ) { entry ->
+                            val lx = entry.arguments?.getString("lxId")
+                            PlaylistScreen(onOpenArtist = { nav.navigate(Routes.artist(it).withLxRoute(lx)) }, onOpenAlbum = { nav.navigate(Routes.album(it).withLxRoute(lx)) }, contentPadding = contentPadding, onBack = back)
                         }
                     }
                     } }

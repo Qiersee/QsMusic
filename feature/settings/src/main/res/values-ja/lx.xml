@@ -1,0 +1,25 @@
+<resources>
+    <string-array name="lx_labels">
+        <item>LX 互換音源</item>
+        <item>ファイルから読み込む</item>
+        <item>URL から読み込む</item>
+        <item>スクリプトはネットワークと楽曲情報にアクセスします。信頼でき、使用許可のある音源のみ読み込んでください。</item>
+        <item>読み込んで有効化</item>
+        <item>先頭へ移動</item>
+        <item>音源を削除</item>
+        <item>音源と接続を確認してください</item>
+        <item>サンドボックスが利用できません。WebView を更新してください</item>
+        <item>有効な音源を順に試し、失敗したら標準音源に戻ります。</item>
+        <item>追加</item>
+        <item>音源名</item>
+        <item>音源を編集</item>
+        <item>削除を確定</item>
+        <item>音源がありません</item>
+        <item>ファイルを読み込めません</item>
+        <item>HTTPS ダウンロード失敗</item>
+        <item>初期化失敗またはタイムアウト</item>
+        <item>対応するサービスや音質がありません</item>
+        <item>保存できません。上限は24件です</item>
+        <item>メモ</item>
+    </string-array>
+</resources>

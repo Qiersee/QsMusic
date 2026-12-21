@@ -137,9 +137,15 @@ class SpotifyEngine @Inject constructor(
         if (!deviceReady.isCompleted || failure != null) reset() else js("window.qs && qs.pause()")
     }
 
+    fun wake() {
+        web?.apply { resumeTimers(); onResume() }
+        js("window.qsRefresh && qsRefresh()")
+    }
+
     fun resume(trackId: String? = wantedTrackId, positionMs: Long = wantedPositionMs) {
+        wake()
         trace.mark(Step.RESUME)
-        if (trackId != null && startedTrackId != trackId) {
+        if (trackId != null && (startedTrackId != trackId || web == null || failure != null)) {
             play(trackId, positionMs)
             return
         }
@@ -464,7 +470,7 @@ class SpotifyEngine @Inject constructor(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
         private val PAGE = """
-            <!DOCTYPE html><html><head><meta charset="utf-8"></head><body>
+            <!DOCTYPE html><html><head><meta charset="utf-8"><link rel="preload" as="script" href="$SDK_URL"></head><body>
             <script>
             function send() { QsPlayer.postMessage(JSON.stringify(Array.from(arguments))); }
             var tokenCallbacks = [];
@@ -507,12 +513,17 @@ class SpotifyEngine @Inject constructor(
                 send("onState", s.paused, s.position, s.duration, (t && (t.linked_from && t.linked_from.id || t.id)) || '');
               }
               player.addListener('player_state_changed', report);
-              var polling = false;
-              setInterval(function () {
-                if (polling) return;
-                polling = true;
-                player.getCurrentState().then(report).catch(function () {}).finally(function () { polling = false; });
-              }, 2000);
+              var poll = 0, since = 0;
+              window.qsRefresh = function () {
+                var now = Date.now();
+                if (since && now - since < 4000) return;
+                since = now;
+                var ticket = ++poll;
+                player.getCurrentState().then(function (state) {
+                  if (ticket === poll) report(state);
+                }).catch(function () {}).finally(function () { if (ticket === poll) since = 0; });
+              };
+              setInterval(window.qsRefresh, 1500);
               player.activateElement && player.activateElement();
               send('stage', 'CONNECT');
               player.connect().then(function (ok) {
