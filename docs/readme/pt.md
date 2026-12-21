@@ -11,6 +11,8 @@ Suas músicas favoritas estão espalhadas por vários serviços? O QsMusic reún
 
 **[Baixar APK](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [Notas da versão](https://github.com/Qiersee/QsMusic/releases) · Android 10 ou superior
 
+Para a maioria dos dispositivos, baixe a versão ARM64, que ocupa menos espaço.
+
 O projeto é recente. Continuamos a aprimorá-lo e algumas funções ainda precisam de ajustes.
 
 ## Telas

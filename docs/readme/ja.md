@@ -11,6 +11,8 @@
 
 **[APK をダウンロード](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [リリース履歴](https://github.com/Qiersee/QsMusic/releases) · Android 10 以上
 
+ほとんどの端末では、ファイルサイズの小さい ARM64 版をダウンロードすれば十分です。
+
 開発を始めて間もないため、まだ至らない点があります。少しずつ改善しています。
 
 ## 画面紹介

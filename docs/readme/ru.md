@@ -11,6 +11,8 @@
 
 **[Скачать APK](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [История версий](https://github.com/Qiersee/QsMusic/releases) · Android 10 и новее
 
+Для большинства устройств достаточно скачать APK для ARM64. Он занимает меньше места.
+
 Проект появился недавно. Мы продолжаем его улучшать, и некоторые функции ещё требуют доработки.
 
 ## Снимки экрана

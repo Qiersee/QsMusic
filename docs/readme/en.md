@@ -11,6 +11,8 @@ Your favorite songs may live on different services. With QsMusic you can search,
 
 **[Download APK](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [Release notes](https://github.com/Qiersee/QsMusic/releases) · Android 10 or later
 
+For most devices, download the smaller ARM64 APK.
+
 QsMusic is still young. We’re improving it, and some features may feel unfinished.
 
 ## Screenshots

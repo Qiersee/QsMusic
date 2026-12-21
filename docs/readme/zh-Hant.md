@@ -11,6 +11,8 @@
 
 **[官網下載 APK](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [版本紀錄](https://github.com/Qiersee/QsMusic/releases) · Android 10 以上
 
+絕大多數裝置只需下載容量較小的 ARM64 版。
+
 這個專案的開發時間很短，還在持續改進，有些地方尚不成熟。
 
 ## 介面預覽

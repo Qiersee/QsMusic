@@ -11,6 +11,8 @@ Deine Lieblingsmusik ist auf mehrere Dienste verteilt? Mit QsMusic kannst du in 
 
 **[APK herunterladen](https://qsmusic.qiersee.com/)** · [GitHub Releases](https://github.com/Qiersee/QsMusic/releases/latest) · [Versionshinweise](https://github.com/Qiersee/QsMusic/releases) · Ab Android 10
 
+Für die meisten Geräte genügt die kleinere ARM64-APK.
+
 Das Projekt ist noch jung. Wir arbeiten weiter daran, denn einige Funktionen brauchen noch Feinschliff.
 
 ## Einblicke
