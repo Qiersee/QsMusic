@@ -27,14 +27,29 @@ data class Lyrics(
     val speakers: List<String> = emptyList(),
 
     val source: Source? = null,
+    val backingLines: Set<Int> = emptySet(),
 ) {
 
     fun indexAt(positionMs: Long): Int {
-        var result = -1
-        for (i in lines.indices) {
-            if (lines[i].startMs <= positionMs) result = i else break
+        var low = 0
+        var high = lines.size
+        while (low < high) {
+            val middle = (low + high) ushr 1
+            if (lines[middle].startMs <= positionMs) low = middle + 1 else high = middle
         }
-        return result
+        return low - 1
+    }
+
+    /** Single-line surfaces prefer the lead while its harmony overlaps. */
+    fun leadIndexAt(positionMs: Long): Int {
+        val current = indexAt(positionMs)
+        if (current !in backingLines) return current
+        var lead = current - 1
+        while (lead in backingLines) lead--
+        val line = lines.getOrNull(lead) ?: return current
+        val end = line.words.maxOfOrNull { it.startMs + it.durationMs } ?: line.endMs
+        return if (end > positionMs || line.startMs == lines[current].startMs && line.durationMs == 0L)
+            lead else current
     }
 
     companion object {

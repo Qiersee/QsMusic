@@ -189,7 +189,13 @@ private fun LyricSample(options: DisplayOptions, size: Int, gap: Int, alignment:
 }
 
 @Composable
-fun LyricsSettings(padding: PaddingValues, back: () -> Unit, vm: SettingsViewModel = hiltViewModel()) {
+fun LyricsSettings(
+    padding: PaddingValues,
+    back: () -> Unit,
+    vm: SettingsViewModel = hiltViewModel(),
+    initialTab: Int = 0,
+    effectsSample: @Composable (AppSettings) -> Unit,
+) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val style = settings.personalization.player
     val display = settings.personalization.display
@@ -200,8 +206,11 @@ fun LyricsSettings(padding: PaddingValues, back: () -> Unit, vm: SettingsViewMod
         vm.customize { it.copy(player = block(it.player)) }
     }
     EditorPage(UiText.Lyrics(), padding, back,
-        listOf(stringResource(R.string.lyric_layout), words[24], stringResource(R.string.lyric_display)),
-        preview = { LyricSample(draft, style.lyricSize, gap, settings.lyricAlignment) }) { tab ->
+        listOf(stringResource(R.string.lyric_layout), words[24], stringResource(R.string.lyric_display)), initial = initialTab.coerceIn(0, 2),
+        preview = { tab ->
+            if (tab == 2) effectsSample(settings)
+            else LyricSample(draft, style.lyricSize, gap, settings.lyricAlignment)
+        }) { tab ->
         SettingsGroup {
             when (tab) {
                 0 -> {
@@ -219,6 +228,11 @@ fun LyricsSettings(padding: PaddingValues, back: () -> Unit, vm: SettingsViewMod
                     RangeRow(words[26], display.curve, 25, 300, 25, preview = { draft = draft.copy(curve = it) }) { v -> vm.display { it.copy(curve = v) } }
                 }
                 else -> {
+                    SettingsSwitchRow(stringResource(app.qsmusic.core.data.R.string.lyric_effects), settings.lyricEffects, vm::setLyricEffects)
+                    SettingsDivider(false)
+                    SettingsSwitchRow(stringResource(app.qsmusic.core.data.R.string.lyric_sweep), settings.lyricSweep, vm::setLyricSweep)
+                    SettingsSwitchRow(stringResource(app.qsmusic.core.data.R.string.lyric_rebound), settings.lyricRebound, vm::setLyricRebound)
+                    SettingsDivider(false)
                     SettingsSwitchRow(stringResource(R.string.player_letters), settings.letterLyrics, vm::setLetterLyrics)
                     SettingsDivider(false)
                     SettingsSwitchRow(UiText.OpenPlayerWithLyrics(), settings.showLyricsByDefault, vm::setShowLyricsByDefault)

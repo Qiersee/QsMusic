@@ -27,7 +27,7 @@
 | --- | --- |
 | Spotify 公开页面解析 | [SpotifyScraper](https://pypi.org/project/spotifyscraper/)（[MIT](third-party/SpotifyScraper-LICENSE.txt)）、[OpenWeb](https://github.com/imoonkey/openweb)（[MIT](third-party/OpenWeb-LICENSE.txt)） |
 | 网易云音乐 | [NeteaseCloudMusicApiEnhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced/blob/main/LICENSE)（MIT，Copyright (c) 2013-2022 Binaryify）。 |
-| 酷狗概念版播放与每日领取 | [myMusic](https://github.com/mytv-android/myMusic)（AGPL-3.0） |
+| 酷狗概念版播放与每日领取、歌词长音动效设计参考 | [myMusic](https://github.com/mytv-android/myMusic)（AGPL-3.0） |
 | 酷狗音乐 | [KuGouMusicApi](https://github.com/MakcRe/KuGouMusicApi)（[MIT](third-party/KuGouMusicApi-LICENSE.txt)）、[MoeKoeMusic](https://github.com/MoeKoeMusic/MoeKoeMusic)（GPL v2） |
 | 音频签名算法 | [ShazamIO](https://github.com/shazamio/ShazamIO)（[MIT](third-party/ShazamIO-LICENSE.txt)）、[SongRec](https://github.com/marin-m/SongRec)（GPL v3） |
 | YouTube Music 及推荐 | [Metrolist](https://github.com/MetrolistGroup/Metrolist)、[innertubex](https://github.com/MetrolistGroup/innertubex)、[OuterTune](https://github.com/OuterTune/OuterTune)（GPL v3），以及 OpenTune。 |

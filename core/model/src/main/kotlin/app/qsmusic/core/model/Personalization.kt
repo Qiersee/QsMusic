@@ -92,7 +92,23 @@ data class Personalization(
     val startup: NavigationTab = NavigationTab.Home,
     val player: PlayerStyle = PlayerStyle(),
     val display: DisplayOptions = DisplayOptions(),
+    val hiddenTabs: Set<NavigationTab> = emptySet(),
 ) {
+    val visibleTabs get() = tabs.filter { it == NavigationTab.Me || it !in hiddenTabs }
+
+    fun showTab(tab: NavigationTab, show: Boolean): Personalization {
+        if (tab == NavigationTab.Me) return this
+        val updated = copy(hiddenTabs = if (show) hiddenTabs - tab else hiddenTabs + tab)
+        return updated.withVisibleStartup()
+    }
+
+    private fun withVisibleStartup() =
+        if (startup in visibleTabs) this else copy(startup = visibleTabs.first())
+
+    fun encodeTabs() = tabs.joinToString(",") {
+        (if (it != NavigationTab.Me && it in hiddenTabs) "-" else "") + it.name
+    }
+
     fun moveTab(tab: NavigationTab, delta: Int): Personalization {
         val from = tabs.indexOf(tab)
         if (from < 0) return this
@@ -127,9 +143,14 @@ data class Personalization(
             val order = (listOf(HomeSection.Today) + known.map { it.first } + HomeSection.entries).distinct()
             val hidden = known.filter { it.second }.map { it.first }.toSet()
             val byName = NavigationTab.entries.associateBy { it.name }
-            val tabs = (navigation.orEmpty().split(',').mapNotNull(byName::get) + NavigationTab.entries).distinct()
+            val configured = navigation.orEmpty().split(',').mapNotNull { token ->
+                byName[token.removePrefix("-")]?.let { it to token.startsWith("-") }
+            }.distinctBy { it.first }
+            val tabs = (configured.map { it.first } + NavigationTab.entries).distinct()
+            val hiddenTabs = configured.filter { it.second && it.first != NavigationTab.Me }.map { it.first }.toSet()
             return Personalization(accent, order, if (hidden.size == order.size) emptySet() else hidden,
-                tabs, MiniControls.decode(mini), byName[start] ?: NavigationTab.Home, PlayerStyle.decode(player))
+                tabs, MiniControls.decode(mini), byName[start] ?: NavigationTab.Home, PlayerStyle.decode(player),
+                hiddenTabs = hiddenTabs).withVisibleStartup()
         }
     }
 }

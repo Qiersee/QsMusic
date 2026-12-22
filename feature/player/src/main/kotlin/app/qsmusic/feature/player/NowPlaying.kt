@@ -348,17 +348,29 @@ private fun NowPlayingSheet(
     val motionShown = motionFade.value
 
     val positionState = remember(player) { mutableLongStateOf(player.state.value.positionNow()) }
-    val followFrames = mode == Mode.Lyrics && settings.letterLyrics && lyrics?.isWordSynced == true
-    PlaybackClock(playback, positionState, mode == Mode.Lyrics, followFrames)
+    val lyricMotion = rememberMotionEnabled()
+    val followFrames = mode == Mode.Lyrics && lyricMotion && !settings.powerSaving && lyrics?.isWordSynced == true &&
+        (settings.letterLyrics || settings.lyricSweep || settings.lyricEffects)
+    val lyricClock = remember(track?.key) { LyricPlaybackClock() }
+    val visualTime = remember(lyricClock) { mutableLongStateOf(player.state.value.positionNow()) }
+    val seek = remember(lyricClock, player) {
+        { target: Long ->
+            lyricClock.seek(target, app.qsmusic.core.model.monotonicMs())
+            visualTime.longValue = target
+            positionState.longValue = target
+            player.seekTo(target)
+        }
+    }
+    PlaybackClock(playback, positionState, mode == Mode.Lyrics, followFrames, lyricClock, visualTime)
     val lyricOffsets by player.lyricOffsets.collectAsStateWithLifecycle()
     val deviceTiming by app.qsmusic.core.data.player.AudioOutputTiming.current.collectAsStateWithLifecycle()
     val lyricOffsetMs = (track?.let { lyricOffsets[it.key] } ?: 0L) + (deviceTiming?.offsetMs ?: 0L)
     val positionProvider = remember(positionState) { { positionState.longValue } }
     val preview = remember(track?.key) { mutableStateOf<Float?>(null) }
     val previewing by remember(preview) { derivedStateOf { preview.value != null } }
-    val lyricPositionProvider = remember(positionState, lyricOffsetMs, preview, p.durationMs) {
+    val lyricPositionProvider = remember(visualTime, lyricOffsetMs, preview, p.durationMs) {
         {
-            val time = preview.value?.let { (it * p.durationMs).toLong() } ?: positionState.longValue
+            val time = preview.value?.let { (it * p.durationMs).toLong() } ?: visualTime.longValue
             (time + lyricOffsetMs).coerceAtLeast(0L)
         }
     }
@@ -458,7 +470,13 @@ private fun NowPlayingSheet(
         val leftWidth = if (split) leftInset + (w - leftInset - rightInset) * .49f else w
         val compact = split && maxHeight < 420.dp
         val tight = compact && maxHeight < 362.dp
-        val buttonSpacing = if (tight) 2.dp else if (compact) 12.dp else 18.dp
+        val transportHeight = if (split) 88.dp else (maxHeight - 560.dp).coerceIn(62.dp, 88.dp)
+        val buttonSpacing = when {
+            tight -> 2.dp
+            compact -> 12.dp
+            split -> 18.dp
+            else -> (4.dp + (maxHeight - 600.dp) * .12f).coerceIn(4.dp, 18.dp)
+        }
         val prog = controller.progress.value.coerceIn(0f, 1f)
         val full = Rect(0f, 0f, w, h)
         val start = controller.closeFrom ?: if (controller.dragging) dragRect(full, controller.drag) else full
@@ -801,10 +819,24 @@ private fun NowPlayingSheet(
                             },
                         ) { player.toggleLike(t) }
                     }
+                    val effectsLabel = androidx.compose.ui.res.stringResource(app.qsmusic.core.data.R.string.lyric_effects)
+                    val sweepLabel = androidx.compose.ui.res.stringResource(app.qsmusic.core.data.R.string.lyric_sweep)
+                    val reboundLabel = androidx.compose.ui.res.stringResource(app.qsmusic.core.data.R.string.lyric_rebound)
                     GlassCircle(R.drawable.ic_more, UiText.More(), 32.dp, inner = moreAnchor.modifier) {
                         val t = track ?: return@GlassCircle
                         moreAnchor.open(
                             buildList {
+                                if (mode == Mode.Lyrics) {
+                                    add(MorphMenuItem(effectsLabel, checked = settings.lyricEffects) {
+                                        player.setLyricEffects(!settings.lyricEffects)
+                                    })
+                                    add(MorphMenuItem(sweepLabel, checked = settings.lyricSweep) {
+                                        player.setLyricSweep(!settings.lyricSweep)
+                                    })
+                                    add(MorphMenuItem(reboundLabel, checked = settings.lyricRebound) {
+                                        player.setLyricRebound(!settings.lyricRebound)
+                                    })
+                                }
                                 val own = player.ownPlaylists(t.source)
                                 if (own.isNotEmpty()) add(MorphMenuItem(UiText.AddToPlaylist(), R.drawable.ic_plus, children = own.take(12).map { pl -> MorphMenuItem(pl.name) { player.addToPlaylist(pl, t) } }))
                                 player.removablePlaylist(t)?.let { pl -> add(MorphMenuItem(UiText.RemoveFromPlaylist(), R.drawable.ic_trash, destructive = true) { player.removeFromPlaylist(pl, t) }) }
@@ -825,7 +857,7 @@ private fun NowPlayingSheet(
                 if (!split && inlineSlot > 0.01f) {
                     val inlineText by remember(lyrics, inlineLines, lyricPositionProvider) {
                         derivedStateOf {
-                            inlineLines?.let { l -> lyrics?.indexAt(lyricPositionProvider())?.takeIf { it in l.indices }?.let { l[it].text } }.orEmpty()
+                            inlineLines?.let { l -> lyrics?.leadIndexAt(lyricPositionProvider())?.takeIf { it in l.indices }?.let { l[it].text } }.orEmpty()
                         }
                     }
                     LiveInlineLyric(
@@ -845,7 +877,7 @@ private fun NowPlayingSheet(
                 var activePane by remember { mutableStateOf(if (mode == Mode.Queue) Mode.Queue else Mode.Lyrics) }
                 if (mode != Mode.Art) activePane = mode
                 val listTop = if (split) statusTop + with(density) { (if (compact) 22 else 58).dp.toPx() }
-                    else smallRect.bottom + with(density) { 20.dp.toPx() }
+                    else smallRect.bottom + with(density) { (if (h < 690.dp.toPx()) 14 else 20).dp.toPx() }
                 if (m > 0.01f) {
                     Box(
                         Modifier
@@ -865,6 +897,11 @@ private fun NowPlayingSheet(
                                     AppleLyrics(
                                         lineGap = style.lineGap,
                                         letterLyrics = settings.letterLyrics,
+                                        effects = settings.lyricEffects,
+                                        motionAllowed = lyricMotion,
+                                        sweep = settings.lyricSweep,
+                                        rebound = settings.lyricRebound,
+                                        powerSaving = settings.powerSaving,
                                         lyrics = lyrics,
                                         positionProvider = lyricPositionProvider,
                                         scrubbing = previewing,
@@ -873,7 +910,7 @@ private fun NowPlayingSheet(
                                         bottomInset = if (split) 26.dp else with(density) { controlsHeight.toDp() } * controlsAlpha,
                                         alignment = settings.lyricAlignment,
                                         onRetry = { lyricsAttempt++ },
-                                        onSeek = { player.seekTo((it - lyricOffsetMs).coerceAtLeast(0L)) },
+                                        onSeek = { seek((it - lyricOffsetMs).coerceAtLeast(0L)) },
                                     )
                                 }
                                 Mode.Queue -> AppleQueue(p, player)
@@ -915,14 +952,15 @@ private fun NowPlayingSheet(
                     LivePlaybackScrubber(
                         durationMs = duration,
                         positionProvider = positionProvider,
+                        visible = controlsAlpha > 0f,
                         preview = preview,
                         enabled = duration > 0,
                         qualityLabel = qualityLabel,
-                        onCommit = { f -> player.seekTo((f * duration).toLong()) },
+                        onCommit = { f -> seek((f * duration).toLong()) },
                         qualityModifier = qualityMenu(track, player, settings, qualityLabel, enabled = track != null),
                     )
                     Row(
-                        Modifier.fillMaxWidth().padding(vertical = buttonSpacing),
+                        Modifier.fillMaxWidth().padding(vertical = buttonSpacing).heightIn(max = transportHeight),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -1073,17 +1111,28 @@ private fun PlaybackClock(
     position: MutableLongState,
     lyrics: Boolean,
     followFrames: Boolean,
+    clock: LyricPlaybackClock,
+    visualTime: MutableLongState,
 ) {
     val sample = playback.value
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    SideEffect { position.longValue = sample.positionNow() }
-    LaunchedEffect(owner, playback, sample.isPlaying, lyrics, followFrames) {
+    fun tick(now: Long) {
+        val state = playback.value
+        val raw = state.positionNow(now.coerceAtLeast(state.sampledAt))
+        position.longValue = raw
+        visualTime.longValue = clock.update(now, state.sampledAt, raw, state.isPlaying, state.durationMs, state.positionMs)
+    }
+    if (!sample.isPlaying) SideEffect { tick(app.qsmusic.core.model.monotonicMs()) }
+    LaunchedEffect(owner, playback, clock, sample.isPlaying, lyrics, followFrames) {
         if (!sample.isPlaying) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             val stepMs = if (lyrics) 33L else 250L
             while (isActive) {
-                if (followFrames) withFrameNanos { } else delay(stepMs)
-                position.longValue = playback.value.positionNow()
+                if (followFrames) withFrameNanos { tick(it / 1_000_000L) }
+                else {
+                    tick(app.qsmusic.core.model.monotonicMs())
+                    delay(stepMs)
+                }
             }
         }
     }
@@ -1114,13 +1163,16 @@ private fun LiveInlineLyric(
 private fun LivePlaybackScrubber(
     durationMs: Long,
     positionProvider: () -> Long,
+    visible: Boolean,
     enabled: Boolean,
     qualityLabel: String,
     onCommit: (Float) -> Unit,
     qualityModifier: Modifier,
     preview: androidx.compose.runtime.MutableState<Float?>,
 ) {
-    val posNow = positionProvider()
+    // The time display and progress bar have no reason to recompose at lyric frame rate.
+    val sample by remember(positionProvider) { derivedStateOf { positionProvider() / 100L * 100L } }
+    val posNow = if (visible) sample else 0L
     AppleScrubber(
         value = if (durationMs > 0) posNow.toFloat() / durationMs else 0f,
         onCommit = onCommit,
@@ -1128,7 +1180,7 @@ private fun LivePlaybackScrubber(
         enabled = enabled,
     ) { f, active ->
         Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
-            val pos = (f * durationMs).toLong()
+            val pos = if (active || preview.value != null) (f * durationMs).toLong() else posNow
             val tint = Color.White.copy(alpha = if (active) 0.95f else 0.72f)
             Text(
                 formatTime(pos),

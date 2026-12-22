@@ -1,0 +1,10 @@
+<resources>
+    <string name="lyric_effects">Новые эффекты текста</string>
+    <string name="lyric_sweep">Градиентная подсветка</string>
+    <string name="timed_lyrics_import">Импорт текста с таймингом</string>
+    <string name="timed_lyrics_saved">Текст импортирован</string>
+    <string name="timed_lyrics_invalid">Не удалось прочитать временные метки</string>
+    <string name="lyric_harmony">Бэк-вокал</string>
+    <string name="lyric_interlude">Проигрыш</string>
+    <string name="lyric_rebound">Пружинистая прокрутка</string>
+</resources>

@@ -1,0 +1,10 @@
+<resources>
+    <string name="lyric_effects">Neue Liedtexteffekte</string>
+    <string name="lyric_sweep">Verlaufshervorhebung</string>
+    <string name="timed_lyrics_import">Synchronisierten Text importieren</string>
+    <string name="timed_lyrics_saved">Liedtext importiert</string>
+    <string name="timed_lyrics_invalid">Zeitangaben im Liedtext nicht lesbar</string>
+    <string name="lyric_harmony">Hintergrundgesang</string>
+    <string name="lyric_interlude">Zwischenspiel</string>
+    <string name="lyric_rebound">Federnde Liedtexte</string>
+</resources>

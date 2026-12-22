@@ -27,4 +27,11 @@
         <item>モデルファイル</item>
         <item>出典とライセンス</item>
     </string-array>
+    <string-array name="engine_labels">
+        <item>歌詞同期エンジン</item>
+        <item>端末内モデルで sherpa-onnx をインストールしてください</item>
+        <item>互換性を確認するか、公式の 2.0.4 AAR を再インストールしてください</item>
+        <item>中国語と英語の歌詞同期に必要です</item>
+        <item>この CPU には対応していません</item>
+    </string-array>
 </resources>

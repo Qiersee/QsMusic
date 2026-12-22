@@ -756,6 +756,7 @@ private const val GITHUB_REPO_URL = "https://github.com/Qiersee/QsMusic"
 @Composable
 fun AboutScreen(
     contentPadding: PaddingValues,
+    focusHighlights: Boolean = false,
     onBack: () -> Unit,
     onOpenDisclaimer: () -> Unit = {},
     onOpenFeedback: () -> Unit = {},
@@ -834,6 +835,8 @@ fun AboutScreen(
             )
             SettingsDivider()
             SettingsSwitchRow("自动检查更新", settings.autoCheckUpdates, viewModel::setAutoCheckUpdates)
+            SettingsDivider()
+            HighlightPreference(focusHighlights)
             SettingsDivider()
             SettingsRow(
                 title = "免责声明",

@@ -11,7 +11,7 @@ internal class EmptyStream(message: String) : IOException(message)
 
 internal fun playbackOptions(source: Source, requested: AudioQuality, position: Long): List<AudioQuality> {
     if (position != 0L || source != Source.Netease && source != Source.Kugou) return listOf(requested)
-    if (source == Source.Kugou && requested == AudioQuality.HiRes)
+    if (requested == AudioQuality.HiRes)
         return listOf(requested, AudioQuality.Lossless, AudioQuality.Exhigh, AudioQuality.Standard)
     return listOf(requested, AudioQuality.Exhigh, AudioQuality.Standard)
         .filter { it.ordinal <= requested.ordinal }.distinct()
@@ -66,7 +66,7 @@ internal fun stopPlaybackRetry(error: Throwable): Boolean =
         when (it) {
             is EmptyStream -> true
             is StreamStatus -> it.status in setOf(401, 403, 429)
-            is app.qsmusic.core.data.netease.NeteaseException -> it.code in setOf(401, 403, 429)
+            is app.qsmusic.core.data.netease.NeteaseException -> it.code in setOf(301, 401, 403, 429, 50000005)
             else -> false
         }
     }

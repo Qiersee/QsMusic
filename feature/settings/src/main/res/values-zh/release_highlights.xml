@@ -1,0 +1,18 @@
+<resources>
+    <string-array name="release_highlights">
+        <item>主要更新速览</item>
+        <item>新增主要更新速览</item>
+        <item>就是你面前的这个。随时可以关闭。</item>
+        <item>歌词页面升级</item>
+        <item>更多细节、动效和自定义选项。</item>
+        <item>优化网易云音乐播放</item>
+        <item>减少获取播放链接失败和播放中断的情况。</item>
+        <item>端侧推理引擎改为按需下载</item>
+        <item>引擎和模型都可按需安装，安装包更小了。</item>
+        <item>底栏自定义</item>
+        <item>除了「我的」，其他页面都能自由开关。</item>
+        <item>提升性能与稳定性</item>
+        <item>修复多处细节问题</item>
+        <item>知道了</item>
+    </string-array>
+</resources>

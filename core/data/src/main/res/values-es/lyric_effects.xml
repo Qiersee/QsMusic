@@ -1,0 +1,10 @@
+<resources>
+    <string name="lyric_effects">Nuevos efectos de letra</string>
+    <string name="lyric_sweep">Barrido degradado</string>
+    <string name="timed_lyrics_import">Importar letra sincronizada</string>
+    <string name="timed_lyrics_saved">Letra importada</string>
+    <string name="timed_lyrics_invalid">No se pudo leer la letra sincronizada</string>
+    <string name="lyric_harmony">Coros</string>
+    <string name="lyric_interlude">Interludio</string>
+    <string name="lyric_rebound">Rebote de la letra</string>
+</resources>

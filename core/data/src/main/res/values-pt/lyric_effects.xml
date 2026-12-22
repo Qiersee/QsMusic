@@ -1,0 +1,10 @@
+<resources>
+    <string name="lyric_effects">Novos efeitos da letra</string>
+    <string name="lyric_sweep">Realce em degradê</string>
+    <string name="timed_lyrics_import">Importar letra sincronizada</string>
+    <string name="timed_lyrics_saved">Letra importada</string>
+    <string name="timed_lyrics_invalid">Não foi possível ler a letra sincronizada</string>
+    <string name="lyric_harmony">Vozes de apoio</string>
+    <string name="lyric_interlude">Interlúdio</string>
+    <string name="lyric_rebound">Rolagem elástica da letra</string>
+</resources>

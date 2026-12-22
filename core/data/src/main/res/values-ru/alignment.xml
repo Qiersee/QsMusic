@@ -27,4 +27,11 @@
         <item>Файл модели</item>
         <item>Источник и лицензия</item>
     </string-array>
+    <string-array name="engine_labels">
+        <item>Движок синхронизации</item>
+        <item>Установите sherpa-onnx в локальных моделях</item>
+        <item>Проверьте совместимость или установите официальный AAR 2.0.4 заново.</item>
+        <item>Для китайского и английского языков</item>
+        <item>Архитектура не поддерживается</item>
+    </string-array>
 </resources>

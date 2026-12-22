@@ -332,18 +332,13 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
 
     /** Resolves a playable stream URL. Returns null when the song is unavailable to this account. */
     suspend fun songUrl(id: String, level: String = "lossless"): String? {
+        if (id.toLongOrNull()?.let { it > 0 } != true) return null
         val res = weapi("song/enhance/player/url/v1", buildJsonObject {
             put("ids", "[$id]")
             put("level", level)
             put("encodeType", if (level == "lossless" || level == "hires") "flac" else "mp3")
         })
-        val row = res.arr("data")?.filterIsInstance<JsonObject>()?.firstOrNull {
-            it.str("id") == null || it.str("id") == id
-        } ?: return null
-        row.streamStatus()?.let { code ->
-            throw NeteaseException(code, "NetEase: " + UiText.RequestFailed() + " ($code)")
-        }
-        return row.mediaUrl()
+        return res.playableSongUrl(id)
     }
 
     suspend fun lyrics(id: String): NeteaseLyrics {
@@ -733,6 +728,23 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
 
 private fun randomHex(length: Int): String =
     buildString(length) { repeat(length) { append("0123456789abcdef"[(0..15).random()]) } }
+
+internal fun JsonObject.playableSongUrl(id: String): String? {
+    val rows = this["data"] as? JsonArray ?: return null
+    val row = rows.asSequence().filterIsInstance<JsonObject>().firstOrNull {
+        (it["id"] as? JsonPrimitive)?.contentOrNull == id
+    } ?: (rows.singleOrNull() as? JsonObject)?.takeIf { "id" !in it } ?: return null
+
+    val code = (row["code"] as? JsonPrimitive)?.intOrNull
+    val failure = row.streamStatus() ?: code?.takeIf { it == 301 || it == 50000005 }
+    if (failure != null) throw NeteaseException(failure, "NetEase: " + UiText.RequestFailed() + " ($failure)")
+    if ("code" in row && code != 200) return null
+
+    // A preview may have a valid URL but must never enter the full-track cache.
+    val trial = row["freeTrialInfo"]
+    if (trial != null && (trial !is JsonPrimitive || (trial.content != "null" && trial.content != "false"))) return null
+    return row.mediaUrl()
+}
 
 internal fun replacementIds(id: Long, song: JsonObject): List<Long> {
     val hint = song["noCopyrightRcmd"] as? JsonObject ?: return emptyList()

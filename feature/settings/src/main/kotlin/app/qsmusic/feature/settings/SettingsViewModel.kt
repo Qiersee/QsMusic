@@ -145,6 +145,9 @@ class SettingsViewModel @Inject constructor(
     fun setNavStyle(value: NavStyle) = viewModelScope.launch { settingsRepository.setNavStyle(value) }
     fun setGlassLevel(level: Int) = viewModelScope.launch { settingsRepository.setGlassLevel(level) }
     fun setMiniMaterial(value: app.qsmusic.core.model.NavBarMaterial) = viewModelScope.launch { settingsRepository.setMiniMaterial(value) }
+    fun setLyricEffects(value: Boolean) = viewModelScope.launch { settingsRepository.setLyricEffects(value) }
+    fun setLyricSweep(value: Boolean) = viewModelScope.launch { settingsRepository.setLyricSweep(value) }
+    fun setLyricRebound(value: Boolean) = viewModelScope.launch { settingsRepository.setLyricRebound(value) }
     fun setLetterLyrics(value: Boolean) = viewModelScope.launch { settingsRepository.setLetterLyrics(value) }
     fun setNavBarMaterial(value: app.qsmusic.core.model.NavBarMaterial) = viewModelScope.launch { settingsRepository.setNavBarMaterial(value) }
     fun setLyricAlignment(value: LyricAlignment) = viewModelScope.launch { settingsRepository.setLyricAlignment(value) }

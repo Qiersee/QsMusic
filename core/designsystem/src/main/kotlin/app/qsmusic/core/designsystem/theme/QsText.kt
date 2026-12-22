@@ -65,6 +65,27 @@ fun DisplayProvider(options: DisplayOptions, content: @Composable () -> Unit) {
 private fun eastern(code: Int) = code in 0x2E80..0x9FFF || code in 0xF900..0xFAFF ||
     code in 0xFF01..0xFFEF || code in 0x20000..0x323AF
 
+/** Resolved faces for native text drawing. Follows the same scoped font pair and weight as QsText. */
+data class ResolvedTextFaces(val east: Typeface, val west: Typeface) {
+    fun faceAt(codePoint: Int): Typeface = if (eastern(codePoint)) east else west
+}
+
+@Composable
+fun rememberTextFaces(weight: FontWeight, scope: String = LocalFontScope.current): ResolvedTextFaces {
+    val options = LocalDisplay.current
+    val fonts = options.fontFor(scope)
+    val faces = LocalFaces.current
+    val resolver = androidx.compose.ui.platform.LocalFontFamilyResolver.current
+    val adjusted = FontWeight((weight.weight + options.weight).coerceIn(1, 1000))
+    val chinese = faces[fonts.chinese]
+    val latin = faces[fonts.latin]
+    val east = remember(resolver, chinese, adjusted) { resolver.resolve(chinese, adjusted) }
+    val west = remember(resolver, latin, adjusted) { resolver.resolve(latin, adjusted) }
+    return remember(east.value, west.value) {
+        ResolvedTextFaces(east.value as Typeface, west.value as Typeface)
+    }
+}
+
 @Composable
 fun QsText(
     text: CharSequence,

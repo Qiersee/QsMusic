@@ -206,7 +206,7 @@ class DesktopLyricsOverlay @Inject constructor(
             val artist = track?.artistText.orEmpty()
             return title to artist.takeIf { it.isNotBlank() }
         }
-        val idx = l.indexAt(positionMs)
+        val idx = l.leadIndexAt(positionMs)
         if (idx < 0) {
             return (track?.title.orEmpty()) to l.lines.firstOrNull()?.text?.takeIf { it.isNotBlank() }
         }

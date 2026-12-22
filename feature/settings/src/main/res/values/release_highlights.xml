@@ -1,0 +1,18 @@
+<resources>
+    <string-array name="release_highlights">
+        <item>Update highlights</item>
+        <item>Meet update highlights</item>
+        <item>You’re looking at them. Turn them off anytime.</item>
+        <item>A fresh look for lyrics</item>
+        <item>Finer details, new animations and more controls.</item>
+        <item>Smoother NetEase playback</item>
+        <item>Fewer interruptions and failed requests for audio links.</item>
+        <item>On-device engine on demand</item>
+        <item>Install the engine and models separately for a smaller app.</item>
+        <item>Customize your tab bar</item>
+        <item>Choose which tabs to show. Me always stays.</item>
+        <item>Better performance and stability</item>
+        <item>Other minor fixes</item>
+        <item>Got it</item>
+    </string-array>
+</resources>

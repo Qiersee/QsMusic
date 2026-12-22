@@ -30,7 +30,6 @@ dependencies {
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
     implementation(libs.okhttp)
-    implementation("com.k2fsa:sherpa-onnx-static-link-onnxruntime:2.0.4@aar")
     implementation("com.atilika.kuromoji:kuromoji-core:0.9.0")
     implementation("org.apache.commons:commons-compress:1.27.1")
     implementation(libs.kotlinx.coroutines.android)

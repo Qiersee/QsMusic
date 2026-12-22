@@ -40,6 +40,7 @@ fun PersonalizationScreen(
     contentPadding: PaddingValues,
     onBack: () -> Unit,
     track: Track?,
+    initialTab: Int = 0,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -49,7 +50,7 @@ fun PersonalizationScreen(
     fun select(color: String) = viewModel.customize { it.copy(accent = color) }
 
     val sections = androidx.compose.ui.res.stringArrayResource(R.array.editor_sections)
-    EditorPage(stringResource(R.string.personalize_title), contentPadding, onBack, sections.take(4)) { tab ->
+    EditorPage(stringResource(R.string.personalize_title), contentPadding, onBack, sections.take(4), initial = initialTab.coerceIn(0, 3)) { tab ->
         if (tab == 0) {
             SettingsGroup {
                 AccentPreview(track?.coverUrl)
@@ -126,10 +127,15 @@ fun PersonalizationScreen(
             SettingsMenuRow(UiText.TapActiveTabAgain(), settings.tabReselect, TabReselect.entries, { it.label }, viewModel::setTabReselect)
         }
         if (tab == 2) SettingsGroup {
+            SettingsMenuRow(sections[13], prefs.startup, prefs.visibleTabs, { it.title() }, { start ->
+                viewModel.customize { if (start in it.visibleTabs) it.copy(startup = start) else it }
+            })
+            SettingsDivider(false)
             SortableRows(prefs.tabs, { tab, shift -> viewModel.customize { it.moveTab(tab, shift) } }) { tab ->
-                val selected = prefs.startup == tab
-                Row(Modifier.weight(1f).fillMaxHeight().selectable(selected, role = Role.RadioButton) {
-                    viewModel.customize { it.copy(startup = tab) }
+                val permanent = tab == NavigationTab.Me
+                val shown = permanent || tab !in prefs.hiddenTabs
+                Row(Modifier.weight(1f).fillMaxHeight().toggleable(shown, enabled = !permanent, role = Role.Switch) { show ->
+                    viewModel.customize { it.showTab(tab, show) }
                 }.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     val icon = when (tab) {
                         NavigationTab.Home -> Icons.drawable.ic_home
@@ -138,17 +144,16 @@ fun PersonalizationScreen(
                         NavigationTab.Search -> Icons.drawable.ic_search
                         NavigationTab.Me -> Icons.drawable.ic_person
                     }
-                    Icon(painterResource(icon), null, Modifier.size(22.dp),
-                        tint = if (selected) Qs.colors.accent else Qs.colors.secondaryLabel)
-                    Text(tab.title(), Modifier.weight(1f).padding(horizontal = 12.dp), color = Qs.colors.label,
+                    Icon(painterResource(icon), null, Modifier.size(20.dp),
+                        tint = if (shown) Qs.colors.accent else Qs.colors.secondaryLabel)
+                    Text(tab.title(), Modifier.weight(1f).padding(horizontal = 10.dp),
+                        color = if (shown) Qs.colors.label else Qs.colors.secondaryLabel,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (selected) Text(sections[13], color = Qs.colors.accent, fontSize = 12.sp,
-                        modifier = Modifier.widthIn(max = 94.dp).background(Qs.colors.accent.copy(.10f), CircleShape)
-                            .padding(horizontal = 9.dp, vertical = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    QsSwitch(shown, Modifier.graphicsLayer { alpha = if (permanent) .45f else 1f })
                 }
             }
             SettingsDivider(false)
-            TextButton(onClick = { viewModel.customize { it.copy(tabs = NavigationTab.entries, startup = NavigationTab.Home) } },
+            TextButton(onClick = { viewModel.customize { it.copy(tabs = NavigationTab.entries, hiddenTabs = emptySet(), startup = NavigationTab.Home) } },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Text(stringResource(R.string.personalize_reset), color = Qs.colors.accent)
             }

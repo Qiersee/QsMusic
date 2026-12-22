@@ -42,16 +42,25 @@ fun ModelSettings(padding: PaddingValues, back: () -> Unit) {
         SettingsGroup(title = "sherpa-onnx · " + labels[18], footer = labels[9]) {
             SettingsSwitchRow(labels[8], automatic, vm.engine::setAutomatic)
         }
-        AlignmentModel.entries.forEachIndexed { i, model ->
+        val runtimeLabels = stringArrayResource(app.qsmusic.core.data.R.array.engine_labels)
+        AlignmentModel.entries.forEach { model ->
+            val runtime = model == AlignmentModel.Runtime
+            val (title, description, extension) = when (model) {
+                AlignmentModel.Runtime -> Triple(runtimeLabels[0], runtimeLabels[3], ".aar")
+                AlignmentModel.Mandarin -> Triple(labels[1], labels[21], ".tar.bz2")
+                AlignmentModel.English -> Triple(labels[2], labels[22], ".tar.bz2")
+                AlignmentModel.Japanese -> Triple(extra[0], extra[1], ".jar")
+            }
             val installed = model in status.installed
             val pending = model == status.pending
-            val enabled = status.ready && status.pending == null
-            SettingsGroup(title = if (i == 2) extra[0] else labels[i + 1], footer = when {
-                status.failed == model -> labels[7]
-                installed && i != 2 -> labels[20]
+            val enabled = status.ready && status.pending == null && (!runtime || status.runtimeSupported)
+            SettingsGroup(title = title, footer = when {
+                runtime && !status.runtimeSupported -> runtimeLabels[4]
+                status.failed == model -> if (status.incompatible) runtimeLabels[2] else labels[7]
+                installed && model != AlignmentModel.Japanese -> labels[20]
                 else -> null
             }) {
-                SettingsRow(model.code, subtitle = if (i == 2) extra[1] else labels[21 + i],
+                SettingsRow(model.code, subtitle = description,
                     value = if (installed) labels[19] else "%.1f MB".format(model.bytes / 1_000_000.0))
                 if (installed && model == AlignmentModel.Japanese) {
                     SettingsSwitchRow(extra[0], kana, vm.engine::setKana)
@@ -65,7 +74,7 @@ fun ModelSettings(padding: PaddingValues, back: () -> Unit) {
                     else -> {
                         SettingsRow(labels[3], showChevron = false,
                             onClick = if (enabled) ({ vm.models.change(model) }) else null)
-                        SettingsRow(labels[5], value = if (i == 2) ".jar" else ".tar.bz2", onClick = if (enabled) ({
+                        SettingsRow(labels[5], value = extension, onClick = if (enabled) ({
                             selected = model
                             picker.launch(arrayOf("*/*"))
                         }) else null)

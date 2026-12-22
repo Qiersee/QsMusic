@@ -1,0 +1,18 @@
+<resources>
+    <string-array name="release_highlights">
+        <item>主要更新速覽</item>
+        <item>新增主要更新速覽</item>
+        <item>就是你眼前的這個。隨時可以關閉。</item>
+        <item>歌詞頁面升級</item>
+        <item>更多細節、動效和自訂選項。</item>
+        <item>最佳化網易雲音樂播放</item>
+        <item>減少取得播放連結失敗和播放中斷的情況。</item>
+        <item>裝置端推論引擎改為按需下載</item>
+        <item>引擎和模型都可按需安裝，安裝包更小了。</item>
+        <item>自訂底部導覽列</item>
+        <item>除了「我的」，其他頁面都能自由開關。</item>
+        <item>提升效能與穩定性</item>
+        <item>修復多處細節問題</item>
+        <item>知道了</item>
+    </string-array>
+</resources>

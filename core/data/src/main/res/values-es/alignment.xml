@@ -27,4 +27,11 @@
         <item>Archivo del modelo</item>
         <item>Fuente y licencia</item>
     </string-array>
+    <string-array name="engine_labels">
+        <item>Motor de sincronización</item>
+        <item>Instala sherpa-onnx en Modelos locales</item>
+        <item>Comprueba la compatibilidad o reinstala el AAR oficial 2.0.4.</item>
+        <item>Necesario para mandarín e inglés</item>
+        <item>Arquitectura no compatible</item>
+    </string-array>
 </resources>

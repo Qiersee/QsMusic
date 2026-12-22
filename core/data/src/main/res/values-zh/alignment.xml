@@ -27,4 +27,11 @@
         <item>模型文件</item>
         <item>来源与许可</item>
     </string-array>
+    <string-array name="engine_labels">
+        <item>歌词对齐引擎</item>
+        <item>请先在端侧模型中安装 sherpa-onnx 引擎</item>
+        <item>引擎不可用，请检查设备兼容性或重新安装官方 2.0.4 AAR</item>
+        <item>普通话逐字与英文逐词歌词共用</item>
+        <item>此设备架构暂不支持</item>
+    </string-array>
 </resources>

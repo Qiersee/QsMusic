@@ -1,0 +1,10 @@
+<resources>
+    <string name="lyric_effects">新しい歌詞エフェクト</string>
+    <string name="lyric_sweep">グラデーションで強調</string>
+    <string name="timed_lyrics_import">同期歌詞を読み込む</string>
+    <string name="timed_lyrics_saved">歌詞を読み込みました</string>
+    <string name="timed_lyrics_invalid">同期歌詞を読み込めませんでした</string>
+    <string name="lyric_harmony">コーラス</string>
+    <string name="lyric_interlude">間奏</string>
+    <string name="lyric_rebound">歌詞の弾み</string>
+</resources>

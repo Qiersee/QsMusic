@@ -9,7 +9,7 @@ object ThemeFile {
         put("format", "QsMusic.theme.1")
         put("accent", theme.accent)
         put("home", theme.encode())
-        put("tabs", theme.tabs.joinToString(",") { it.name })
+        put("tabs", theme.encodeTabs())
         put("start", theme.startup.name)
         put("mini", theme.mini.encode())
         put("player", theme.player.encode())

@@ -27,4 +27,11 @@
         <item>Model file</item>
         <item>Source and license</item>
     </string-array>
+    <string-array name="engine_labels">
+        <item>Lyrics alignment engine</item>
+        <item>Install sherpa-onnx in On-device models first</item>
+        <item>Engine unavailable. Check compatibility or reinstall the official 2.0.4 AAR.</item>
+        <item>Required for Mandarin and English alignment</item>
+        <item>Unsupported CPU architecture</item>
+    </string-array>
 </resources>

@@ -18,18 +18,24 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 enum class AlignmentModel(val code: String, val bytes: Long, val sha: String, val credit: String) {
+    Runtime("sherpa-onnx-2.0.4", 42076452, "0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087", "k2-fsa · Apache-2.0"),
     Mandarin("zh-large-pinyin", 32230603, "bd2d0d58eb847cb640f7d757354f136f0675beca111a9accc6259c71d4e7e4f5", "lars76 · MIT"),
     English("english-mfa-v3.1.0", 47559669, "945eb4c4a7e620c10ec26d85976b8c9a4221c5d739e01260893acecc0fa81f1f", "Montreal Forced Aligner · CC BY 4.0"),
     Japanese("Kuromoji IPADIC 0.9.0", 13343016, "24909fd751c0b439f7af5131b080eb65bc85062f0c4977ca4a71c76abe74e0b6", "Atilika · Apache 2.0 · NAIST");
 
-    val source get() = if (this == Japanese) "https://github.com/atilika/kuromoji" else
+    val source get() = if (this == Runtime) "https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4"
+    else if (this == Japanese) "https://github.com/atilika/kuromoji" else
         "https://github.com/k2-fsa/sherpa-onnx/releases/tag/fa-models"
-    val url get() = if (this == Japanese)
+    val url get() = if (this == Runtime)
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar"
+    else if (this == Japanese)
         "https://repo.maven.apache.org/maven2/com/atilika/kuromoji/kuromoji-ipadic/0.9.0/kuromoji-ipadic-0.9.0.jar"
     else "https://github.com/k2-fsa/sherpa-onnx/releases/download/fa-models/$code.tar.bz2"
 }
 
 data class ModelStatus(
+    val incompatible: Boolean = false,
+    val runtimeSupported: Boolean = AlignmentRuntime.abi.isNotEmpty(),
     val installed: Set<AlignmentModel> = emptySet(),
     val pending: AlignmentModel? = null,
     val percent: Int = 0,
@@ -65,33 +71,46 @@ class AlignmentModels @Inject constructor(@ApplicationContext context: Context) 
         }
     }
 
-    private fun refresh(failed: AlignmentModel? = null) {
+    private fun refresh(failed: AlignmentModel? = null, incompatible: Boolean = false) {
         val installed = AlignmentModel.entries.filter { model ->
-            files(model).all { File(folder(model), it).length() > 0 }
+            if (model == AlignmentModel.Runtime) AlignmentRuntime.installed(folder(model))
+            else files(model).all { File(folder(model), it).length() > 0 }
         }.toSet()
-        state.value = ModelStatus(installed = installed, ready = true, failed = failed)
+        state.value = ModelStatus(installed = installed, ready = true, failed = failed, incompatible = incompatible)
     }
 
     internal fun folder(model: AlignmentModel) = File(root, model.code)
 
+    private class IncompatibleRuntime(cause: LinkageError) : IllegalStateException(cause)
+
+    internal fun loadRuntime() {
+        try {
+            AlignmentRuntime.load(folder(AlignmentModel.Runtime))
+        } catch (e: LinkageError) {
+            throw IncompatibleRuntime(e)
+        }
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     @Synchronized fun change(model: AlignmentModel, remove: Boolean = false, local: android.net.Uri? = null) {
         if (!state.value.ready || job?.isCompleted == false) return
-        state.value = state.value.copy(pending = model, percent = if (remove) -1 else 0, failed = null)
+        state.value = state.value.copy(pending = model, percent = if (remove) -1 else 0, failed = null, incompatible = false)
         job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var failed = false
+            var incompatible = false
             try {
                 yield()
                 if (remove) lock.withLock { check(folder(model).deleteRecursively()) }
                 else install(model, local)
             } catch (_: CancellationException) {
                 // Keep previously installed models.
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 failed = true
+                incompatible = e is IncompatibleRuntime
             } finally {
                 File(root, "partial").deleteRecursively()
                 File(root, "download").delete()
-                refresh(if (failed) model else null)
+                refresh(if (failed) model else null, incompatible)
             }
         }
     }
@@ -137,6 +156,22 @@ class AlignmentModels @Inject constructor(@ApplicationContext context: Context) 
                     }
                 } finally { cancellation.cancel() }
             }
+        }
+        if (model == AlignmentModel.Runtime) {
+            AlignmentRuntime.extract(archive, tmp)
+            lock.withLock {
+                currentCoroutineContext().ensureActive()
+                val dest = folder(model)
+                if (dest.exists()) check(dest.deleteRecursively())
+                check(tmp.renameTo(dest))
+                try {
+                    loadRuntime()
+                } catch (e: Exception) {
+                    dest.deleteRecursively()
+                    throw e
+                }
+            }
+            return
         }
         val files = files(model)
         if (model == AlignmentModel.Japanese) {

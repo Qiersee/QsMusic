@@ -1,0 +1,10 @@
+<resources>
+    <string name="lyric_effects">新版歌词效果</string>
+    <string name="lyric_sweep">连续渐变扫光</string>
+    <string name="timed_lyrics_import">导入时间轴歌词</string>
+    <string name="timed_lyrics_saved">歌词已导入</string>
+    <string name="timed_lyrics_invalid">无法读取歌词时间轴</string>
+    <string name="lyric_harmony">和声</string>
+    <string name="lyric_interlude">间奏</string>
+    <string name="lyric_rebound">歌词挤压回弹</string>
+</resources>

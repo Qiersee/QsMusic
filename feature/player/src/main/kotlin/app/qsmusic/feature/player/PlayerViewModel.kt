@@ -78,8 +78,23 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun saveCustomLrc(trackKey: String, rawLrc: String) {
-        val res = lyrics.saveCustomLrc(trackKey, rawLrc)
-        _message.value = if (res.lines.isNotEmpty()) "已保存自定义歌词" else "歌词内容为空或无法解析"
+        viewModelScope.launch {
+            val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                lyrics.saveCustomLrc(trackKey, rawLrc)
+            }
+            _message.value = if (res.lines.isNotEmpty()) "已保存自定义歌词" else "歌词内容为空或无法解析"
+        }
+    }
+
+    fun importTimedLyrics(trackKey: String, uri: android.net.Uri, saved: String, invalid: String) {
+        viewModelScope.launch {
+            val ok = try {
+                lyrics.importTimed(trackKey, uri)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) { false }
+            _message.value = if (ok) saved else invalid
+        }
     }
 
     fun clearCustomLyrics(trackKey: String) {
@@ -96,6 +111,10 @@ class PlayerViewModel @Inject constructor(
     fun setKeepScreenOn(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setKeepScreenOn(enabled) }
     }
+
+    fun setLyricEffects(value: Boolean) = viewModelScope.launch { settingsRepository.setLyricEffects(value) }
+    fun setLyricSweep(value: Boolean) = viewModelScope.launch { settingsRepository.setLyricSweep(value) }
+    fun setLyricRebound(value: Boolean) = viewModelScope.launch { settingsRepository.setLyricRebound(value) }
 
     fun setDesktopLyrics(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setDesktopLyrics(enabled) }
@@ -127,7 +146,13 @@ class PlayerViewModel @Inject constructor(
     }
 
     suspend fun lyricsFor(track: Track): Lyrics =
-        alignment.show(track) { runCatching { lyrics.lyricsFor(track) }.getOrDefault(Lyrics.Empty) }
+        alignment.show(track, customEditedAt = lyrics.customEditTime(track.key)) {
+            try {
+                lyrics.lyricsFor(track)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) { Lyrics.Empty }
+        }
 
     suspend fun motionArtFor(track: Track): MotionArtworkRepository.MotionArt? = motionArtwork.find(track)
 

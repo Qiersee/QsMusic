@@ -2,6 +2,7 @@ package app.qsmusic.core.data.alignment
 
 import android.content.Context
 import android.net.Uri
+import app.qsmusic.core.data.lyrics.withHarmonyTags
 import app.qsmusic.core.data.offline.OfflineCache
 import app.qsmusic.core.data.replaceTextAtomically
 import app.qsmusic.core.model.*
@@ -83,22 +84,26 @@ class LyricAlignment @Inject constructor(
         automatic.value = enabled
     }
 
-    suspend fun show(track: Track, fetch: suspend () -> Lyrics): Lyrics = withContext(Dispatchers.IO) {
+    suspend fun show(track: Track, customEditedAt: Long = 0L, fetch: suspend () -> Lyrics): Lyrics = withContext(Dispatchers.IO) {
         val file = dest(track)
         val saved = if (file.isFile) runCatching {
             Json.decodeFromString<Timings>(file.readText())
         }.getOrNull() else null
         currentCoroutineContext().ensureActive()
-        val imported = saved != null && saved.signature == signature(track, Lyrics.Empty)
+        val imported = saved != null && file.lastModified() >= customEditedAt &&
+            saved.signature == signature(track, Lyrics.Empty)
         val original = if (imported) Lyrics.Empty else fetch()
         currentCoroutineContext().ensureActive()
         val result = saved?.takeIf { imported || it.signature == signature(track, original) }
         active.value = if (result != null) track.key else null
-        if (result != null) return@withContext original.copy(lines = result.rows.map { it.render() }, isWordSynced = true)
+        if (result != null) return@withContext original.copy(
+            lines = result.rows.map { it.render() }, isWordSynced = true,
+        ).withHarmonyTags()
         if (automatic.value && !original.isWordSynced && original.lines.isNotEmpty() &&
             !prefs.getBoolean(file.name, false)) {
             val installed = models.status.first { it.ready }.installed
-            if (Timing.model(original.lines.joinToString { it.text }) in installed && state.value.key == null) {
+            if (AlignmentModel.Runtime in installed &&
+                Timing.model(original.lines.joinToString { it.text }) in installed && state.value.key == null) {
                 if (track.source == Source.Local || cache.isCached(track)) {
                     start(track, original, null, silent = true)
                 } else if (track.durationMs > 0 && local.hasPermission()) {
@@ -153,7 +158,12 @@ class LyricAlignment @Inject constructor(
                     .filter { it.isNotEmpty() }.map { LyricLine(0, 0, it) }.toList()
                 require(lines.size in 1..800)
                 val model = Timing.model(lines.joinToString { it.text }) ?: error("Unsupported language")
-                if (model !in models.status.first { it.ready }.installed) {
+                val installed = models.status.first { it.ready }.installed
+                if (AlignmentModel.Runtime !in installed) {
+                    message = 27
+                    return@launch
+                }
+                if (model !in installed) {
                     message = if (model == AlignmentModel.Mandarin) 14 else 15
                     return@launch
                 }
@@ -164,13 +174,19 @@ class LyricAlignment @Inject constructor(
                 }
                 val aligned = models.lock.withLock {
                     check(model in models.status.value.installed)
+                    try {
+                        models.loadRuntime()
+                    } catch (_: Exception) {
+                        message = 28
+                        return@launch
+                    }
                     WordAligner(models.folder(model)).use { aligner ->
                         aligner.align(audio, model, lines, timed) { state.value = AlignmentStatus(track.key, it) }
                     }
                 }
                 ensureActive()
                 check(aligned.any { it.words.isNotEmpty() })
-                val result = Timings(signature(track, if (input == null && reference == null) original else Lyrics.Empty), aligned.map { line ->
+                val result = Timings(signature(track, if (input == null) original else Lyrics.Empty), aligned.map { line ->
                     TimedRow(line.startMs, line.durationMs, line.text, line.words.map {
                         TimedPart(it.startMs, it.durationMs, it.text)
                     }, line.translation, line.speaker)
@@ -196,8 +212,12 @@ class LyricAlignment @Inject constructor(
                 state.value = AlignmentStatus()
                 if (!silent && message >= 0) withContext(NonCancellable + Dispatchers.Main) {
                     android.widget.Toast.makeText(context, context.resources.getStringArray(
-                        if (message == 26) app.qsmusic.core.data.R.array.lyric_extras else app.qsmusic.core.data.R.array.alignment_labels
-                    )[if (message == 26) 4 else message], android.widget.Toast.LENGTH_LONG).show()
+                        when (message) {
+                            26 -> app.qsmusic.core.data.R.array.lyric_extras
+                            27, 28 -> app.qsmusic.core.data.R.array.engine_labels
+                            else -> app.qsmusic.core.data.R.array.alignment_labels
+                        }
+                    )[when (message) { 26 -> 4; 27 -> 1; 28 -> 2; else -> message }], android.widget.Toast.LENGTH_LONG).show()
                 }
             }
         }

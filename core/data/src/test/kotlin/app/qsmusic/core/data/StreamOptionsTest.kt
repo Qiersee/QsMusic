@@ -1,6 +1,8 @@
 package app.qsmusic.core.data
 
 import app.qsmusic.core.data.player.*
+import app.qsmusic.core.data.netease.NeteaseException
+import app.qsmusic.core.data.netease.playableSongUrl
 import app.qsmusic.core.data.kugou.*
 import app.qsmusic.core.data.log.ResultCode
 import app.qsmusic.core.model.AudioQuality.*
@@ -13,7 +15,7 @@ class StreamOptionsTest {
     private fun row(raw: String) = Json.parseToJsonElement(raw).jsonObject
 
     @Test fun fallbackIsBoundedAndNeverUpgrades() {
-        assertEquals(listOf(HiRes, Exhigh, Standard), playbackOptions(Source.Netease, HiRes, 0))
+        assertEquals(listOf(HiRes, Lossless, Exhigh, Standard), playbackOptions(Source.Netease, HiRes, 0))
         assertEquals(listOf(Lossless, Exhigh, Standard), playbackOptions(Source.Kugou, Lossless, 0))
         assertEquals(listOf(Higher, Standard), playbackOptions(Source.Netease, Higher, 0))
         assertEquals(listOf(Standard), playbackOptions(Source.Kugou, Standard, 0))
@@ -34,6 +36,38 @@ class StreamOptionsTest {
             assertEquals("sq", files.fileFor(Lossless))
         }
         assertEquals("base", KugouFiles.parse(row("""{"hash":"base","sqhash":"0"}""")).fileFor(Lossless))
+    }
+
+    @Test fun neteaseRejectsTrialEvenWithWorkingLinks() {
+        val url = "https://media.example/full"
+        for (trial in listOf("""{"start":0,"end":30}""", "true", "{}")) {
+            assertNull(row("""{"data":[{"id":1,"url":"$url","backup_url":"$url","freeTrialInfo":$trial}]}""")
+                .playableSongUrl("1"))
+        }
+        for (trial in listOf("null", "\"null\"", "false")) {
+            assertEquals(url, row("""{"data":[{"id":"1","code":200,"url":"$url","freeTrialInfo":$trial}]}""")
+                .playableSongUrl("1"))
+        }
+    }
+
+    @Test fun neteaseUsesExactRowAndRejectsAmbiguousOrFailedResponses() {
+        val unknown = """{"url":"https://media.example/unknown"}"""
+        val exact = """{"id":2,"backupUrl":"https://media.example/full"}"""
+        assertEquals("https://media.example/full", row("""{"data":[$unknown,$exact]}""").playableSongUrl("2"))
+        assertEquals("https://media.example/unknown", row("""{"data":[$unknown]}""").playableSongUrl("2"))
+        assertNull(row("""{"data":[$unknown,$exact]}""").playableSongUrl("3"))
+        assertNull(row("""{"data":[{"id":2,"code":404,"url":"https://media.example/error"}]}""").playableSongUrl("2"))
+    }
+
+    @Test fun neteaseStopsRepeatedRequestsForSessionAndRateErrors() {
+        for (code in listOf(301, 401, 403, 429, 50000005)) {
+            val error = assertThrows(NeteaseException::class.java) {
+                row("""{"data":[{"id":1,"code":"$code"}]}""").playableSongUrl("1")
+            }
+            assertEquals(code, error.code)
+            assertTrue(stopPlaybackRetry(java.io.IOException(error)))
+        }
+        assertFalse(stopPlaybackRetry(NeteaseException(503, "temporary")))
     }
 
     @Test fun statusErrorsAreNotEmptyStreams() {

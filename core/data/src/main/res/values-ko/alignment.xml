@@ -27,4 +27,11 @@
         <item>모델 파일</item>
         <item>출처 및 라이선스</item>
     </string-array>
+    <string-array name="engine_labels">
+        <item>가사 동기화 엔진</item>
+        <item>기기 내 모델에서 sherpa-onnx를 먼저 설치하세요</item>
+        <item>호환성을 확인하거나 공식 2.0.4 AAR을 다시 설치하세요.</item>
+        <item>중국어 및 영어 가사 동기화에 필요합니다</item>
+        <item>지원하지 않는 CPU입니다</item>
+    </string-array>
 </resources>

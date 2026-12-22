@@ -27,4 +27,11 @@
         <item>Modelldatei</item>
         <item>Quelle und Lizenz</item>
     </string-array>
+    <string-array name="engine_labels">
+        <item>Engine für Liedtexte</item>
+        <item>Zuerst sherpa-onnx unter Lokale Modelle installieren</item>
+        <item>Kompatibilität prüfen oder offizielle AAR 2.0.4 erneut installieren.</item>
+        <item>Für Mandarin und Englisch erforderlich</item>
+        <item>CPU nicht unterstützt</item>
+    </string-array>
 </resources>

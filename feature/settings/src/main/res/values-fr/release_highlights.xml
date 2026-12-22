@@ -1,0 +1,18 @@
+<resources>
+    <string-array name="release_highlights">
+        <item>Nouveautés</item>
+        <item>Un aperçu des nouveautés</item>
+        <item>Vous le voyez ici. Désactivez-le à tout moment.</item>
+        <item>Paroles repensées</item>
+        <item>Plus de détails, d’animations et de réglages.</item>
+        <item>Lecture NetEase améliorée</item>
+        <item>Moins de coupures et d’erreurs de liens audio.</item>
+        <item>Moteur local à la demande</item>
+        <item>Installez le moteur et les modèles séparément pour alléger l’application.</item>
+        <item>Barre de navigation personnalisable</item>
+        <item>Choisissez les onglets à afficher. Votre profil reste accessible.</item>
+        <item>Performances et stabilité améliorées</item>
+        <item>Corrections mineures</item>
+        <item>Compris</item>
+    </string-array>
+</resources>

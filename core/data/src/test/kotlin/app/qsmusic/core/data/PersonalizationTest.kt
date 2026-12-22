@@ -48,6 +48,30 @@ class PersonalizationTest {
         assertEquals(PlayerStyle(), PlayerStyle.decode("bad|bad|-3|999|||Lyrics,Lyrics,unavailable"))
     }
 
+    @Test fun navigationVisibilitySurvivesThemeAndOrdering() {
+        val initial = Personalization().moveTab(NavigationTab.Search, -3)
+        val hidden = initial.showTab(NavigationTab.Home, false)
+        assertEquals(NavigationTab.Search, hidden.startup)
+        assertEquals(initial.tabs, hidden.showTab(NavigationTab.Home, true).visibleTabs)
+        val theme = app.qsmusic.core.data.settings.ThemeFile
+        assertEquals(hidden, theme.decode(theme.encode(hidden)))
+        assertEquals(hidden, hidden.showTab(NavigationTab.Me, false))
+    }
+
+    @Test fun everyCombinationKeepsMeAndAVisibleStart() {
+        for (mask in 0 until 32) {
+            val order = NavigationTab.entries.reversed()
+            val encoded = order.joinToString(",") { (if (mask and (1 shl it.ordinal) != 0) "-" else "") + it.name }
+            val expected = order.filter { it == NavigationTab.Me || mask and (1 shl it.ordinal) == 0 }
+            for (start in order) {
+                val prefs = Personalization.decode(null, null, encoded, start.name)
+                assertEquals(expected, prefs.visibleTabs)
+                assertEquals(if (start in expected) start else expected.first(), prefs.startup)
+                assertEquals(prefs, Personalization.decode(null, null, prefs.encodeTabs(), prefs.startup.name))
+            }
+        }
+    }
+
     @Test fun navigationRecoveryAndOrder() {
         val prefs = Personalization.decode(null, null, "Search,Search,Old", "Library")
         assertEquals(NavigationTab.Search, prefs.tabs.first())

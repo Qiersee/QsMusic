@@ -167,6 +167,17 @@ internal fun PlayerToolsSheet(
         android.widget.Toast.makeText(pickerContext, extra[5], android.widget.Toast.LENGTH_LONG).show()
         audioFile.launch(arrayOf("audio/*"))
     }
+    val timedFile = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null && track != null && track.key == importingFor) {
+            player.importTimedLyrics(track.key, uri,
+                pickerContext.getString(app.qsmusic.core.data.R.string.timed_lyrics_saved),
+                pickerContext.getString(app.qsmusic.core.data.R.string.timed_lyrics_invalid))
+            onDismiss()
+        }
+        importingFor = null
+    }
     val lyricFile = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -607,12 +618,18 @@ internal fun PlayerToolsSheet(
                                     SheetInsetDivider(hairline)
                                 }
                                 ToolsRow(R.drawable.ic_lyrics, if (webAudio) extra[3] else modelLabels[11], "TXT · LRC", false,
-                                    onSurface = onSurface, onSurfaceMuted = onSurfaceMuted) {
+                                    onSurface = onSurface, onSurfaceMuted = onSurfaceMuted, titleLines = 2) {
                                     importingFor = track.key
                                     lyricFile.launch(arrayOf("*/*"))
                                 }
                                 SheetInsetDivider(hairline)
                             }
+                            ToolsRow(R.drawable.ic_lyrics, stringResource(app.qsmusic.core.data.R.string.timed_lyrics_import),
+                                "LRC · YRC · TTML", false, onSurface = onSurface, onSurfaceMuted = onSurfaceMuted, titleLines = 2) {
+                                importingFor = track.key
+                                timedFile.launch(arrayOf("*/*"))
+                            }
+                            SheetInsetDivider(hairline)
                             val offsetVal = formatLyricOffset(lyricOffsetMs)
                             ToolsRow(
                                 icon = R.drawable.ic_lyrics_timing,
@@ -1000,6 +1017,7 @@ private fun ToolsRow(
     valueAnchor: Modifier = Modifier,
     onSurface: Color,
     onSurfaceMuted: Color,
+    titleLines: Int = 1,
     onClick: () -> Unit,
 ) {
     Row(
@@ -1023,7 +1041,7 @@ private fun ToolsRow(
             fontSize = 15.sp,
             fontWeight = FontWeight.Normal,
             color = onSurface,
-            maxLines = 1,
+            maxLines = titleLines,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )

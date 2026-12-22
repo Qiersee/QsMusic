@@ -1,0 +1,10 @@
+<resources>
+    <string name="lyric_effects">New lyric effects</string>
+    <string name="lyric_sweep">Gradient sweep</string>
+    <string name="timed_lyrics_import">Import timed lyrics</string>
+    <string name="timed_lyrics_saved">Lyrics imported</string>
+    <string name="timed_lyrics_invalid">Unable to read timed lyrics</string>
+    <string name="lyric_harmony">Backing vocals</string>
+    <string name="lyric_interlude">Interlude</string>
+    <string name="lyric_rebound">Lyric scroll bounce</string>
+</resources>

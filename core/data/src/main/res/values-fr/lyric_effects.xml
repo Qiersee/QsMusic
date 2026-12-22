@@ -1,0 +1,10 @@
+<resources>
+    <string name="lyric_effects">Nouveaux effets des paroles</string>
+    <string name="lyric_sweep">Balayage en dégradé</string>
+    <string name="timed_lyrics_import">Importer des paroles synchronisées</string>
+    <string name="timed_lyrics_saved">Paroles importées</string>
+    <string name="timed_lyrics_invalid">Impossible de lire les paroles synchronisées</string>
+    <string name="lyric_harmony">Chœurs</string>
+    <string name="lyric_interlude">Interlude</string>
+    <string name="lyric_rebound">Rebond des paroles</string>
+</resources>

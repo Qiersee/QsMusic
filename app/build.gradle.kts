@@ -49,9 +49,9 @@ android {
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
 
-        val beta = 16
+        val beta = 17
         versionCode = 54 + beta
-        versionName = "0.1.6.b$beta"
+        versionName = "0.1.7.b$beta"
     }
 
     androidResources {
@@ -70,6 +70,9 @@ android {
 
         create("preview") {
             initWith(getByName("release"))
+            if (!providers.gradleProperty("qsAbi").isPresent) {
+                ndk.abiFilters.add("arm64-v8a")
+            }
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
             applicationIdSuffix = ".preview"

@@ -9,7 +9,6 @@ import app.qsmusic.core.data.netease.NeteaseApi
 import app.qsmusic.core.data.qq.QqMusicApi
 import app.qsmusic.core.data.settings.SettingsRepository
 import app.qsmusic.core.model.Lyrics
-import app.qsmusic.core.model.LyricsParser
 import app.qsmusic.core.model.PlatformFeature
 import app.qsmusic.core.model.Source
 import app.qsmusic.core.model.Track
@@ -61,6 +60,7 @@ class LyricsRepository @Inject constructor(
     private val offsetPrefs = context.getSharedPreferences("lyric_offsets", Context.MODE_PRIVATE)
     private val providerPrefs = context.getSharedPreferences("lyric_providers", Context.MODE_PRIVATE)
     private val customPrefs = context.getSharedPreferences("custom_lyrics", Context.MODE_PRIVATE)
+    private val resolver = context.contentResolver
     private val _offsets = MutableStateFlow(loadOffsets())
     private val _preferredProviders = MutableStateFlow(loadProviders())
     private val _customVersion = MutableStateFlow(0)
@@ -80,26 +80,39 @@ class LyricsRepository @Inject constructor(
 
     fun hasCustomLyrics(trackKey: String): Boolean = !customPrefs.getString(trackKey, null).isNullOrBlank()
 
+    fun customEditTime(trackKey: String): Long = customPrefs.getLong("savedAt/$trackKey", 0L)
+
     fun getCustomLrcText(trackKey: String): String = customPrefs.getString(trackKey, null).orEmpty()
+
+    suspend fun importTimed(trackKey: String, uri: android.net.Uri): Boolean = withContext(Dispatchers.IO) {
+        if (uri.scheme != "content") return@withContext false
+        val raw = resolver.openInputStream(uri)?.use(::readLyricText) ?: return@withContext false
+        coroutineContext.ensureActive()
+        saveCustomLrc(trackKey, raw).lines.isNotEmpty()
+    }
 
     fun saveCustomLrc(trackKey: String, rawLrc: String): Lyrics {
         val text = rawLrc.trim()
-        cache.remove(trackKey)
         if (text.isBlank()) {
-            customPrefs.edit().remove(trackKey).apply()
-            _customVersion.update { it + 1 }
+            clearCustomLyrics(trackKey)
             return Lyrics.Empty
         }
-        customPrefs.edit().putString(trackKey, text).apply()
-        val parsed = LyricsParser.fromNetease(text, null, null)
-        if (parsed.lines.isNotEmpty()) cache[trackKey] = parsed
-        _customVersion.update { it + 1 }
+        val parsed = parseTimedLyrics(text)
+        if (parsed.lines.isNotEmpty()) storeLyrics(trackKey, text, parsed)
         return parsed
+    }
+
+    private fun storeLyrics(key: String, text: String, lyrics: Lyrics, translation: String? = null) {
+        customPrefs.edit().putString(key, text).putString("translation/$key", translation)
+            .putString("provider/$key", lyrics.source?.name)
+            .putLong("savedAt/$key", System.currentTimeMillis()).apply()
+        cache[key] = lyrics
+        _customVersion.update { it + 1 }
     }
 
     fun clearCustomLyrics(trackKey: String) {
         cache.remove(trackKey)
-        customPrefs.edit().remove(trackKey).apply()
+        customPrefs.edit().remove(trackKey).remove("translation/$trackKey").remove("provider/$trackKey").remove("savedAt/$trackKey").apply()
         _customVersion.update { it + 1 }
     }
 
@@ -115,26 +128,38 @@ class LyricsRepository @Inject constructor(
     }
 
     suspend fun applyCandidate(trackKey: String, candidate: LyricSearchCandidate): Lyrics {
-        val raw = when (candidate.source) {
+        val (raw, translation) = when (candidate.source) {
             Source.Netease -> {
-                val r = runCatching { netease.lyrics(candidate.id) }.getOrNull()
-                if (r != null) {
-                    val parsed = LyricsParser.fromNetease(r.lrc, r.yrc, r.translation)
-                    val lrc = r.lrc?.takeIf { it.isNotBlank() } ?: r.yrc.orEmpty()
-                    if (lrc.isNotBlank()) {
-                        customPrefs.edit().putString(trackKey, lrc).apply()
-                        if (parsed.lines.isNotEmpty()) cache[trackKey] = parsed.copy(source = Source.Netease)
-                        _customVersion.update { it + 1 }
-                        return parsed.copy(source = Source.Netease)
+                val result = netease.lyrics(candidate.id)
+                val yrc = result.yrc
+                if (!yrc.isNullOrBlank()) {
+                    val parsed = parseTimedLyrics(yrc, result.translation)
+                    if (parsed.isWordSynced) {
+                        val tagged = parsed.copy(source = Source.Netease)
+                        storeLyrics(trackKey, yrc, tagged, result.translation)
+                        return tagged
                     }
                 }
-                ""
+                result.lrc to result.translation
             }
-            Source.QQ -> runCatching { qq.lyrics(candidate.id).first.orEmpty() }.getOrDefault("")
-            Source.Kugou -> runCatching { kugou.lyrics(candidate.id, candidate.title, candidate.durationMs).orEmpty() }.getOrDefault("")
-            else -> ""
+            Source.QQ -> qq.lyrics(candidate.id)
+            Source.Kugou -> kugou.lyrics(candidate.id, candidate.title, candidate.durationMs) to null
+            else -> return Lyrics.Empty
         }
-        return if (raw.isNotBlank()) saveCustomLrc(trackKey, raw).copy(source = candidate.source) else Lyrics.Empty
+        if (raw.isNullOrBlank()) return Lyrics.Empty
+        val parsed = parseTimedLyrics(raw, translation)
+        if (parsed.lines.isEmpty()) return Lyrics.Empty
+        val tagged = parsed.copy(source = candidate.source)
+        storeLyrics(trackKey, raw, tagged, translation)
+        return tagged
+    }
+
+    private fun decodeNetease(lrc: String?, yrc: String?, translation: String?): Lyrics {
+        if (!yrc.isNullOrBlank()) {
+            val words = parseTimedLyrics(yrc, translation)
+            if (words.isWordSynced) return words
+        }
+        return parseTimedLyrics(lrc.orEmpty(), translation)
     }
 
     private fun loadProviders(): Map<String, LyricProvider> =
@@ -191,7 +216,9 @@ class LyricsRepository @Inject constructor(
         ) return Lyrics.Empty
         cache[track.key]?.let { return it }
         customPrefs.getString(track.key, null)?.takeIf { it.isNotBlank() }?.let { raw ->
-            val parsed = LyricsParser.fromNetease(raw, null, null)
+            val provider = customPrefs.getString("provider/${track.key}", null)
+            val parsed = parseTimedLyrics(raw, customPrefs.getString("translation/${track.key}", null))
+                .copy(source = Source.entries.firstOrNull { it.name == provider })
             if (parsed.lines.isNotEmpty()) {
                 cache[track.key] = parsed
                 return parsed
@@ -235,17 +262,17 @@ class LyricsRepository @Inject constructor(
     }
 
     private suspend fun borrowFrom(track: Track, target: Source, preferWords: Boolean = false): Lyrics = when (target) {
-        Source.Netease -> borrow(track, preferWords, { netease.searchSongs(it) }) { t -> netease.lyrics(t.id).let { r -> LyricsParser.fromNetease(r.lrc, r.yrc, r.translation) } }
-        Source.QQ -> borrow(track, preferWords, { qq.searchSongs(it, 10) }) { t -> qq.lyrics(t.id).let { (lrc, trans) -> if (lrc != null) LyricsParser.fromNetease(lrc, null, trans) else Lyrics.Empty } }
-        Source.Kugou -> borrow(track, preferWords, { kugou.searchSongs(it, 10) }) { t -> kugou.lyrics(t.id, t.title, t.durationMs)?.let { LyricsParser.fromNetease(it, null, null) } ?: Lyrics.Empty }
+        Source.Netease -> borrow(track, preferWords, { netease.searchSongs(it) }) { t -> netease.lyrics(t.id).let { r -> decodeNetease(r.lrc, r.yrc, r.translation) } }
+        Source.QQ -> borrow(track, preferWords, { qq.searchSongs(it, 10) }) { t -> qq.lyrics(t.id).let { (lrc, trans) -> parseTimedLyrics(lrc.orEmpty(), trans) } }
+        Source.Kugou -> borrow(track, preferWords, { kugou.searchSongs(it, 10) }) { t -> kugou.lyrics(t.id, t.title, t.durationMs)?.let { parseTimedLyrics(it) } ?: Lyrics.Empty }
         else -> Lyrics.Empty
     }
 
     private suspend fun own(track: Track): Lyrics = when (track.source) {
-        Source.Netease -> netease.lyrics(track.id).let { LyricsParser.fromNetease(it.lrc, it.yrc, it.translation) }
-        Source.Kugou -> kugou.lyrics(track.id, track.title, track.durationMs)?.let { LyricsParser.fromNetease(it, null, null) } ?: Lyrics.Empty
-        Source.QQ -> qq.lyrics(track.id).let { (lrc, trans) -> if (lrc != null) LyricsParser.fromNetease(lrc, null, trans) else Lyrics.Empty }
-        Source.Qishui -> qishui.lyrics(track.id).let { (lrc, trans) -> if (lrc != null) LyricsParser.fromNetease(lrc, null, trans) else Lyrics.Empty }
+        Source.Netease -> netease.lyrics(track.id).let { decodeNetease(it.lrc, it.yrc, it.translation) }
+        Source.Kugou -> kugou.lyrics(track.id, track.title, track.durationMs)?.let { parseTimedLyrics(it) } ?: Lyrics.Empty
+        Source.QQ -> qq.lyrics(track.id).let { (lrc, trans) -> parseTimedLyrics(lrc.orEmpty(), trans) }
+        Source.Qishui -> qishui.lyrics(track.id).let { (lrc, trans) -> parseTimedLyrics(lrc.orEmpty(), trans) }
         Source.Spotify, Source.AppleMusic, Source.YouTube, Source.Bilibili, Source.Local -> Lyrics.Empty
     }
 
@@ -322,9 +349,9 @@ class LyricsRepository @Inject constructor(
 
     private fun JsonObject.toLyrics(): Lyrics {
         val synced = str("syncedLyrics")?.takeIf { it.isNotBlank() }
-        if (synced != null) return LyricsParser.fromNetease(synced, null, null)
+        if (synced != null) return parseTimedLyrics(synced)
         val plain = str("plainLyrics")?.takeIf { it.isNotBlank() } ?: return Lyrics.Empty
-        return LyricsParser.fromNetease(plain, null, null)
+        return parseTimedLyrics(plain)
     }
 
     private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull

@@ -1,0 +1,10 @@
+<resources>
+    <string name="lyric_effects">새 가사 효과</string>
+    <string name="lyric_sweep">그라데이션 강조</string>
+    <string name="timed_lyrics_import">시간 정보가 있는 가사 가져오기</string>
+    <string name="timed_lyrics_saved">가사를 가져왔습니다</string>
+    <string name="timed_lyrics_invalid">가사 시간 정보를 읽을 수 없습니다</string>
+    <string name="lyric_harmony">코러스</string>
+    <string name="lyric_interlude">간주</string>
+    <string name="lyric_rebound">가사 탄성 스크롤</string>
+</resources>

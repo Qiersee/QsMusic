@@ -1,0 +1,10 @@
+<resources>
+    <string name="lyric_effects">新版歌詞效果</string>
+    <string name="lyric_sweep">連續漸層掃光</string>
+    <string name="timed_lyrics_import">匯入時間軸歌詞</string>
+    <string name="timed_lyrics_saved">歌詞已匯入</string>
+    <string name="timed_lyrics_invalid">無法讀取歌詞時間軸</string>
+    <string name="lyric_harmony">和聲</string>
+    <string name="lyric_interlude">間奏</string>
+    <string name="lyric_rebound">歌詞擠壓回彈</string>
+</resources>

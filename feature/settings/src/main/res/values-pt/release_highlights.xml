@@ -1,0 +1,18 @@
+<resources>
+    <string-array name="release_highlights">
+        <item>Novidades</item>
+        <item>Resumo das novidades</item>
+        <item>É esta janela. Pode desativá-la a qualquer momento.</item>
+        <item>Letras renovadas</item>
+        <item>Mais detalhes, animações e opções.</item>
+        <item>Reprodução melhorada no NetEase</item>
+        <item>Menos interrupções e erros ao obter links de áudio.</item>
+        <item>Motor local sob demanda</item>
+        <item>Instale o motor e os modelos separadamente para reduzir o tamanho do app.</item>
+        <item>Personalize a barra inferior</item>
+        <item>Escolha quais abas exibir. Seu perfil fica sempre visível.</item>
+        <item>Melhor desempenho e estabilidade</item>
+        <item>Outras pequenas correções</item>
+        <item>Entendi</item>
+    </string-array>
+</resources>

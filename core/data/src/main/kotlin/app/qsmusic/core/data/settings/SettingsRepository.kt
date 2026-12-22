@@ -59,6 +59,9 @@ class SettingsRepository @Inject constructor(
     private val navStyleKey = stringPreferencesKey("nav_style")
     private val miniKey = stringPreferencesKey("mini_material")
     private val letterKey = booleanPreferencesKey("letter_lyrics")
+    private val lyricEffectsKey = booleanPreferencesKey("lyric_effects")
+    private val lyricSweepKey = booleanPreferencesKey("lyric_sweep")
+    private val lyricReboundKey = booleanPreferencesKey("lyric_rebound")
     private val navBarMaterialKey = stringPreferencesKey("nav_bar_material")
     private val lyricAlignmentKey = stringPreferencesKey("lyric_alignment")
     private val inlineLyricKey = booleanPreferencesKey("inline_lyric")
@@ -158,6 +161,9 @@ class SettingsRepository @Inject constructor(
             navStyle = prefs[navStyleKey]?.let { runCatching { NavStyle.valueOf(it) }.getOrNull() } ?: NavStyle.Default,
             miniMaterial = app.qsmusic.core.model.NavBarMaterial.entries.firstOrNull { it.name == prefs[miniKey] } ?: app.qsmusic.core.model.NavBarMaterial.Frosted,
             letterLyrics = prefs[letterKey] ?: false,
+            lyricEffects = prefs[lyricEffectsKey] ?: true,
+            lyricSweep = prefs[lyricSweepKey] ?: true,
+            lyricRebound = prefs[lyricReboundKey] ?: true,
             navBarMaterial = prefs[navBarMaterialKey]?.let { runCatching { app.qsmusic.core.model.NavBarMaterial.valueOf(it) }.getOrNull() } ?: app.qsmusic.core.model.NavBarMaterial.Frosted,
             lyricAlignment = prefs[lyricAlignmentKey]?.let { runCatching { LyricAlignment.valueOf(it) }.getOrNull() } ?: LyricAlignment.Start,
             inlineLyric = prefs[inlineLyricKey] ?: true,
@@ -279,7 +285,7 @@ class SettingsRepository @Inject constructor(
             val next = change(Personalization.decode(prefs[accentKey], prefs[homeLayoutKey], prefs[tabsKey], prefs[startKey], prefs[miniControlsKey], prefs[playerStyleKey]).copy(display = readDisplay(prefs[displayKey])))
             prefs[accentKey] = next.accent
             prefs[homeLayoutKey] = next.encode()
-            prefs[tabsKey] = next.tabs.joinToString(",") { it.name }
+            prefs[tabsKey] = next.encodeTabs()
             prefs[startKey] = next.startup.name
             prefs[miniControlsKey] = next.mini.encode()
             prefs[playerStyleKey] = next.player.encode()
@@ -312,6 +318,9 @@ class SettingsRepository @Inject constructor(
     }
 
     suspend fun setMiniMaterial(value: app.qsmusic.core.model.NavBarMaterial) { context.dataStore.edit { it[miniKey] = value.name } }
+    suspend fun setLyricEffects(value: Boolean) { context.dataStore.edit { it[lyricEffectsKey] = value } }
+    suspend fun setLyricSweep(value: Boolean) { context.dataStore.edit { it[lyricSweepKey] = value } }
+    suspend fun setLyricRebound(value: Boolean) { context.dataStore.edit { it[lyricReboundKey] = value } }
     suspend fun setLetterLyrics(value: Boolean) { context.dataStore.edit { it[letterKey] = value } }
     suspend fun setNavBarMaterial(value: app.qsmusic.core.model.NavBarMaterial) {
         context.dataStore.edit { it[navBarMaterialKey] = value.name }
