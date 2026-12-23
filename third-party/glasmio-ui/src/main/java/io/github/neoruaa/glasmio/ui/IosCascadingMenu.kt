@@ -171,6 +171,7 @@ fun GlasmioCascadingMenu(
     itemHeight: Dp = 44.dp,
     separatorHeight: Dp = 12.dp,
     minWidth: Dp = 0.dp,
+    onClosing: (() -> Unit)? = null,
 ) {
     var open by remember { mutableStateOf(true) }
     var submenu by remember { mutableStateOf<OpenSubmenu?>(null) }
@@ -273,6 +274,7 @@ fun GlasmioCascadingMenu(
         pendingAction = action
         childExpanded = false
         open = false
+        onClosing?.invoke()
     }
 
     GlasmioMenu(

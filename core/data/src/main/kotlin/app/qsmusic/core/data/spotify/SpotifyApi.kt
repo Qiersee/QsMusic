@@ -45,6 +45,15 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * Spotify Web API。
+ * 兼容 2026 年 2 月后的接口变动：搜索 limit 最多 10、歌单曲目优先走 `/items`（失败回退 `/tracks`）、
+ * 收藏优先走 `/me/tracks` 并在 403/404 时回退 `/me/library`；艺人页不依赖已移除的 `top-tracks`，
+ * 通过艺人全部专辑与单曲展开完整曲目列表。
+ *
+ * 约定：Spotify 的艺人 / 专辑 / 歌单 ID 在模型层带 `spotify:` 前缀（如 `spotify:xxx`、`spotify:liked`），
+ * 与网易云纯数字 ID 天然隔离，可共用同一套路由与详情页；[Track.id] 保持原始 Spotify track id。
+ */
 @Singleton
 class SpotifyApi @Inject constructor(private val auth: SpotifyAuth) {
     private val http = OkHttpClient.Builder().eventListenerFactory { NetworkTrace(Engine.SpotifyApi) }
@@ -59,7 +68,7 @@ class SpotifyApi @Inject constructor(private val auth: SpotifyAuth) {
             id = o.str("id") ?: "",
             name = o.str("display_name") ?: o.str("id") ?: "Spotify",
             avatarUrl = o["images"]?.arr()?.firstOrNull()?.jsonObject?.str("url"),
-            premium = o.str("product") == "premium",
+            premium = spotifyPremium(o.str("product")),
         )
     }
 
@@ -84,6 +93,7 @@ class SpotifyApi @Inject constructor(private val auth: SpotifyAuth) {
         return items.mapNotNull { it.toArtistProfile() }
     }
 
+    /** 搜专辑（艺人 / 专辑页「切换源」用）。 */
     suspend fun searchAlbums(query: String): List<Album> {
         val url = "$BASE/search".toHttpUrl().newBuilder()
             .addQueryParameter("q", query)
@@ -102,6 +112,8 @@ class SpotifyApi @Inject constructor(private val auth: SpotifyAuth) {
 
     suspend fun artistAlbums(rawId: String): List<Album> = coroutineScope {
         val id = stripPrefix(rawId)
+        // Spotify /artists/{id}/albums limit 上限为 10；把 album 和 single 分组并行翻页拉全，
+        // 避免热门艺人的单曲被专辑截断或混在一起失序，最后严格按发行时间降序 + 曲目数降序排序。
         suspend fun fetchGroup(group: String): List<Album> {
             val list = mutableListOf<Album>()
             var nextUrl: String? = "$BASE/artists/$id/albums".toHttpUrl().newBuilder()
@@ -153,6 +165,7 @@ class SpotifyApi @Inject constructor(private val auth: SpotifyAuth) {
             val embedJob = async(Dispatchers.IO) { optional { SpotifyOpenWeb.embedArtist(publicPage("embed/artist/$id"), id) }.orEmpty() }
             val page = pageJob.await()
             val merged = SpotifyOpenWeb.mergeArtistTopTracks(page.topTracks, embedJob.await())
+            // 为 Top 6–10 补齐封面与艺人 ID（走公开 embed/track，不消耗 OAuth 配额）。
             val enriched = merged.map { t ->
                 if (t.coverUrl != null && t.durationMs > 0) async { t } else async { optional { trackDetails(t) } ?: t }
             }.map { it.await() }
@@ -188,6 +201,15 @@ class SpotifyApi @Inject constructor(private val auth: SpotifyAuth) {
         return out
     }
 
+    /**
+     * 艺人全部歌曲排序修复。
+     * - 热门（Hot）：
+     *   1) 优先从 Spotify 公开艺人页 + 嵌入页读取官方 Top 10 热歌（绕开 2026 Web API 移除 /top-tracks 的限制）；
+     *   2) 辅以 Spotify 搜索 `artist:"<name>"` 的原生热度排序结果；
+     *   3) 剩余专辑优先按官方 `popularReleasesAlbums` 热门发行顺序展开，再按正式专辑 + 发行时间降序。
+     * - 最新（Time）：严格按发行时间降序展开（不前置热歌）。
+     * - 翻页按专辑实际曲目数累计定位，避免错位重复抓取。
+     */
     suspend fun artistSongs(
         rawId: String,
         albums: List<Album>,
@@ -255,6 +277,7 @@ class SpotifyApi @Inject constructor(private val auth: SpotifyAuth) {
     suspend fun userPlaylists(): List<Playlist> {
         val myId = auth.profile.value?.id?.takeIf { it.isNotBlank() } ?: runCatching { me().also(auth::saveProfile).id }.getOrNull().orEmpty()
         val out = mutableListOf<Playlist>()
+        // 置顶虚拟歌单：Spotify 已点赞的歌曲（先查一次总数，失败也保留入口）。
         val likedCount = runCatching {
             val url = "$BASE/me/tracks".toHttpUrl().newBuilder().addQueryParameter("limit", "1").build()
             request(Request.Builder().url(url).get())?.jsonObject?.get("total")?.jsonPrimitive?.intOrNull ?: 0
@@ -315,6 +338,7 @@ class SpotifyApi @Inject constructor(private val auth: SpotifyAuth) {
         if (!track.id.matches(Regex("[a-zA-Z0-9]{22}"))) return track
         if (track.albumId != null && track.coverUrl != null && track.artists.any { it.id.isNotBlank() }) return track
         details[track.id]?.let { return it }
+        // Web API 限流或没登录时，改读公开的单曲嵌入页拿封面和艺人，不再原样返回（以前整张歌单都只剩歌单封面）。
         val apiTrack = if (System.currentTimeMillis() < retryAfter || !auth.loggedIn.value) null
             else optional { get("/tracks/${track.id}?market=from_token").toTrack() }
         val full = apiTrack ?: optional {
@@ -357,6 +381,7 @@ class SpotifyApi @Inject constructor(private val auth: SpotifyAuth) {
         try {
             request(builder)
         } catch (e: IOException) {
+            // 2026 新收藏端点兜底
             val libUrl = "$BASE/me/library".toHttpUrl().newBuilder().addQueryParameter("uris", "spotify:track:$trackId").build()
             val libReq = if (like) Request.Builder().url(libUrl).put("".toRequestBody(JSON)) else Request.Builder().url(libUrl).delete()
             request(libReq)
@@ -383,6 +408,13 @@ class SpotifyApi @Inject constructor(private val auth: SpotifyAuth) {
         request(Request.Builder().url("$BASE/playlists/$id").put(body))
     }
 
+    suspend fun uploadPlaylistCover(rawId: String, base64Jpeg: String) {
+        val id = stripPrefix(rawId)
+        val body = base64Jpeg.toRequestBody("image/jpeg".toMediaType())
+        request(Request.Builder().url("$BASE/playlists/$id/images").put(body))
+    }
+
+    /** 关注别人的歌单（加入资料库）。 */
     suspend fun followPlaylist(rawId: String) {
         val id = stripPrefix(rawId)
         request(Request.Builder().url("$BASE/playlists/$id/followers").put("".toRequestBody(JSON)))
@@ -503,6 +535,7 @@ class SpotifyApi @Inject constructor(private val auth: SpotifyAuth) {
         request(req)
     }
 
+    /** 在网页播放器设备上播放一首歌。 */
     suspend fun upcoming(): List<Track> {
         val data = request(Request.Builder().url("$BASE/me/player/queue").get()) as? JsonObject ?: return emptyList()
         return data["queue"]?.arr().orEmpty().filter { (it as? JsonObject)?.str("type") == "track" }.mapNotNull { it.toTrack() }

@@ -244,9 +244,10 @@ internal fun AppleLyrics(
                 val display = LocalDisplay.current
                 val squeeze = if (timeline.stacked[i]) crowding else 0f
                 val vertical = (lineGap * (if (cue.backing) .42f else 1f) * (1f - squeeze * .94f)).dp
-                // Blur renders into a bounded layer. Leave room for delayed glyphs
-                // above and below the baseline without changing the row's layout height.
-                val bleed = if (elastic && distance <= 1) 23.sp else 0.sp
+                // Keep bleed padding constant across rows when elastic wave is enabled so
+                // layer bounds and transformOrigin never jump when distance changes.
+                val bleedPx = if (elastic) with(density) { 23.sp.roundToPx() } else 0
+                val bleedDp = with(density) { bleedPx.toDp() }
                 val isDuet = lyrics.duetSpeakers != null && cue.align != LyricAlignment.Center
                 val indent = if (cue.backing) 12.dp else 0.dp
                 val spare = if (isDuet) (maxWidth * .10f).coerceAtMost(48.dp) else 0.dp
@@ -257,8 +258,7 @@ internal fun AppleLyrics(
                         .vocalLeading(squeeze, cue.backing)
                         .layout { measurable, constraints ->
                             val child = measurable.measure(constraints)
-                            val inset = bleed.roundToPx()
-                            layout(child.width, child.height - inset * 2) { child.place(0, -inset) }
+                            layout(child.width, (child.height - bleedPx * 2).coerceAtLeast(0)) { child.place(0, -bleedPx) }
                         }
                         .graphicsLayer {
                             val phase = if (free || !motion || current < 0) 600f else travel.value
@@ -278,7 +278,7 @@ internal fun AppleLyrics(
                             translationY = (lag - if (motion) 2.5f * presence else 0f).dp.toPx()
                             transformOrigin = TransformOrigin(if (display.tilt == 0) pivot else display.lyricPivot, .5f)
                             renderEffect = depth?.effect(blur)
-                        }.padding(vertical = with(LocalDensity.current) { bleed.toDp() }).padding(
+                        }.padding(vertical = bleedDp).padding(
                             start = if (pivot == 1f) spare else indent,
                             end = if (pivot == 0f) spare else indent,
                         ),

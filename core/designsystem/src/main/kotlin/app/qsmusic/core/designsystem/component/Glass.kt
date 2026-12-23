@@ -73,6 +73,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.tanh
 
+/** Liquid-glass surface: blurs and refracts whatever is drawn into [backdrop] behind it. */
 @Composable
 fun Modifier.liquidGlass(backdrop: Backdrop, cornerRadius: Int = 50, liquid: Boolean = false): Modifier {
     val level = LocalGlassLevel.current
@@ -109,10 +110,17 @@ fun Modifier.liquidGlass(backdrop: Backdrop, cornerRadius: Int = 50, liquid: Boo
     )
 }
 
+/** One entry of the bottom tab bar ([app.qsmusic.core.designsystem.component.liquid.LiquidBottomTabs]). */
 data class GlassTab(val label: String, val icon: Int)
 
+/** 迷你播放条高度。 */
 val MiniPlayerHeight = 52.dp
 
+/**
+ * Floating mini player.
+ * * - 快速左右滑动：当前歌曲内容平滑滑出，切到下一首 / 上一首；
+ * - 长按保持 >= 0.8s 再拖动：轻微的液态玻璃胶囊拖动形变（克制不过度），松手弹簧回弹。
+ */
 @Composable
 fun GlassMiniPlayer(
     controls: MiniControls = MiniControls(),
@@ -139,10 +147,13 @@ fun GlassMiniPlayer(
     val latestPrev by rememberUpdatedState(onPrevious)
     val latestHasNext by rememberUpdatedState(state.hasNext)
     val latestHasPrev by rememberUpdatedState(state.hasPrevious)
+    val latestVisibleButtons by rememberUpdatedState(controls.order.count { it !in controls.hidden })
 
+    // 0.8s 长按后拖动形变参数（克制柔和）
     val deformX = remember { Animatable(0f) }
     val deformY = remember { Animatable(0f) }
     val deformScale = remember { Animatable(1f) }
+    // 快速左右滑切歌的内部内容位移
     val swipeX = remember { Animatable(0f) }
     var titleWidth by remember { mutableIntStateOf(1) }
     var committing by remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -165,29 +176,15 @@ fun GlassMiniPlayer(
                 scaleY = sy
             }
             .onGloballyPositioned { onCapsuleBounds(it.boundsInRoot()) }
-            .then(
-                when {
-                    !liquid -> Modifier.liquidGlass(backdrop)
-                    android.os.Build.VERSION.SDK_INT >= 31 -> navigationCapsuleSurface()
-                    else -> Modifier.drawBackdrop(
-                        backdrop = rememberFrostedBackdrop(backdrop),
-                        shape = { com.kyant.shapes.Capsule() },
-                        effects = {
-                            val scale = app.qsmusic.core.designsystem.component.liquid.LiquidTabScale
-                            vibrancy()
-                            blur((8f * scale).dp.toPx())
-                            lens((24f * scale).dp.toPx(), (24f * scale).dp.toPx())
-                        },
-                        onDrawSurface = { drawFrostedTint(colors.background, level = level) },
-                    )
-                }
-            )
+            .then(capsuleChromeSurface(backdrop = backdrop, liquid = liquid))
             .clip(RoundedCornerShape(50))
             .then(highlight.modifier)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    val onButtons = down.position.x > size.width - 88.dp.toPx()
+                    // 按实际显示的快捷按键数量动态计算右侧按钮区域；全部隐藏时整个迷你条点击均可打开播放器。
+                    val buttonAreaPx = if (latestVisibleButtons <= 0) 0f else (latestVisibleButtons * 40 + 8).dp.toPx()
+                    val onButtons = buttonAreaPx > 0f && down.position.x > size.width - buttonAreaPx
                     highlight.start(down.position)
                     if (onButtons) {
                         while (true) {
@@ -199,7 +196,7 @@ fun GlassMiniPlayer(
                         return@awaitEachGesture
                     }
 
-                    var mode = 0
+                    var mode = 0 // 0=未定 1=快滑切歌 2=长按形变
                     val originKey = latestKey
                     var totalDx = 0f
                     var totalDy = 0f
@@ -230,6 +227,7 @@ fun GlassMiniPlayer(
                             if (abs(totalDx) > abs(totalDy) * 1.2f) {
                                 mode = 1
                             } else {
+                                // 竖向滑动不拦截，交给页面
                                 break
                             }
                         }
@@ -366,19 +364,53 @@ fun GlassMiniPlayer(
     }
 }
 
+/**
+ * 底部胶囊共用材质（迷你播放条与设计 B 导航栏共享同一实现，消除材质割裂）：
+ * - 磨砂玻璃（!liquid）：与全应用一致的 `Modifier.liquidGlass(backdrop)`（跟随 `LocalGlassLevel`）；
+ * - 液态玻璃（liquid，API 31+）：与设计 A 底栏、迷你条完全一致的 Glasmio `navigationGlassBackground`。
+ */
 @Composable
-private fun navigationCapsuleSurface(): Modifier {
+internal fun capsuleChromeSurface(
+    backdrop: Backdrop,
+    liquid: Boolean,
+    pressProgress: androidx.compose.runtime.State<Float>? = null,
+    layerBlock: androidx.compose.ui.graphics.GraphicsLayerScope.() -> Unit = {},
+): Modifier {
+    val colors = Qs.colors
+    val level = LocalGlassLevel.current
+    return when {
+        !liquid -> Modifier.liquidGlass(backdrop)
+        android.os.Build.VERSION.SDK_INT >= 31 -> navigationCapsuleSurface(pressProgress, layerBlock)
+        else -> Modifier.drawBackdrop(
+            backdrop = rememberFrostedBackdrop(backdrop, liquid = true),
+            shape = { com.kyant.shapes.Capsule() },
+            effects = {
+                val scale = app.qsmusic.core.designsystem.component.liquid.LiquidTabScale
+                vibrancy()
+                blur((8f * scale).dp.toPx())
+                lens((12f * scale).dp.toPx(), (24f * scale).dp.toPx())
+            },
+            onDrawSurface = { drawFrostedTint(colors.background, liquid = true, level = level) },
+        )
+    }
+}
+
+@Composable
+private fun navigationCapsuleSurface(
+    pressProgress: androidx.compose.runtime.State<Float>? = null,
+    layerBlock: androidx.compose.ui.graphics.GraphicsLayerScope.() -> Unit = {},
+): Modifier {
     val context = rememberGlassMaterialContext()
     val appearance = LocalGlassAppearance.current
     val shadows = rememberNavigationInnerShadows(appearance.usesBackdrop, renderScale = 0.5f)
     val backdrop = LocalGlassBackdrop.current
-    val press = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    return remember(context, appearance, shadows, backdrop) {
+    val press = pressProgress ?: remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    return remember(context, appearance, shadows, backdrop, press, layerBlock) {
         Modifier.navigationGlassBackground(
             backdrop = backdrop, shape = { com.kyant.shapes.Capsule() },
             containerColor = context.colors.container, navigationMaterial = appearance.usesBackdrop,
             innerShadows = shadows, isDark = context.isDark, materialContext = context,
-            pressProgressState = press, layerBlock = {}, appearance = appearance,
+            pressProgressState = press, layerBlock = layerBlock, appearance = appearance,
         )
     }
 }

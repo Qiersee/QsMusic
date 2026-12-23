@@ -249,7 +249,7 @@ fun LyricsSettings(
                         change { it.copy(lineGap = PlayerStyle().lineGap, lyricSize = PlayerStyle().lyricSize) }
                         vm.setLyricAlignment(LyricAlignment.Start)
                     } else vm.display { it.copy(tilt = 0, start = 30, curve = 100) }
-                }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(words[27], color = Qs.colors.accent) }
+                }, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) { Text(words[27], color = Qs.colors.accent) }
             }
         }
     }
@@ -285,7 +285,7 @@ fun FontSettings(padding: PaddingValues, back: () -> Unit, vm: SettingsViewModel
         "settings/offline" to UiText.CacheAndDownloads(), "settings/priority" to labels[34],
         "settings/hidden" to UiText.PlaylistOrderAndVisibility(), "settings/feedback" to labels[32],
         "settings/logs" to UiText.Logs(), "settings/about" to UiText.About(),
-        "settings/qsmcore" to "QsmCore",
+        "settings/qsmcore" to "QsmCore", "settings/dev_tools" to "开发者工具",
         "settings/about/disclaimer" to labels[33], "settings/platform" to UiText.Source(),
     ).apply {
         for (key in listOf("netease", "spotify", "apple", "qq", "kugou", "youtube", "bilibili", "qishui")) {
@@ -508,7 +508,7 @@ fun MotionSettings(padding: PaddingValues, back: () -> Unit, preview: @Composabl
                     0 -> it.copy(intensity = defaults.intensity, zoom = defaults.zoom, light = defaults.light, response = defaults.response)
                     else -> it.copy(speed = defaults.speed, drift = defaults.drift, breathing = defaults.breathing, reverse = defaults.reverse)
                 }
-            } }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(words[27], color = Qs.colors.accent) }
+            } }, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) { Text(words[27], color = Qs.colors.accent) }
         }
     }
 }

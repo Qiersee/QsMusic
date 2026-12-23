@@ -92,6 +92,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.tanh
 
+/** 展开菜单的一行。[children] 不为空时点开是从这一行长出的二级卡片。 */
 @Immutable
 data class MorphMenuItem(
     val label: String,
@@ -99,7 +100,9 @@ data class MorphMenuItem(
     val checked: Boolean = false,
     val destructive: Boolean = false,
     val children: List<MorphMenuItem> = emptyList(),
+    /** 点了不收菜单（例如逐个平台收藏 / 取消收藏）。 */
     val keepOpen: Boolean = false,
+    /** 行尾自定义内容（会随状态变化，如实心 / 空心星）；有它时不画 [icon]。 */
     val trailing: (@Composable () -> Unit)? = null,
     val onClick: () -> Unit = {},
 )
@@ -114,29 +117,46 @@ class MorphMenuState internal constructor() {
         val items: List<MorphMenuItem>,
         val width: Dp,
         val keyContent: @Composable () -> Unit,
+        /** 按键本身没有玻璃底（只有图标），菜单的玻璃从全透明淡入，收回时淡出。 */
         val bare: Boolean = false,
+        /** 来源按键的 Glasmio 锚点，菜单从按键本身变形长出、收回按键（Glasmio 原生 source-preview morph）。 */
         val glasmioAnchor: GlasmioMenuAnchorState? = null,
     )
 
+    /** 从 [anchor]（根坐标）长出菜单；[keyContent] 是按键原来的内容，展开时淡出、收回时重现。 */
     fun open(key: Any, anchor: Rect, items: List<MorphMenuItem>, width: Dp = 230.dp, bare: Boolean = false, glasmioAnchor: GlasmioMenuAnchorState? = null, keyContent: @Composable () -> Unit) {
         if (request == null && items.isNotEmpty()) request = Request(key, anchor, items, width, keyContent, bare, glasmioAnchor)
     }
 
+    /** 菜单展开期间藏起原按键（菜单本身就是长大的按键）。 */
     fun isHidden(key: Any) = hiddenKey == key
 }
 
 val LocalMorphMenu = staticCompositionLocalOf { MorphMenuState() }
 
+/** 供 [ContextMenuHost] 复用的根部 Glasmio 录制层（API 31+ 非空，免去重复录制 RenderNode）。 */
+internal val LocalRootGlasmioBackdrop =
+    staticCompositionLocalOf<io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop?> { null }
+
+/**
+ * iOS 26 Liquid Glass 下拉菜单：按键本身横向、纵向错开两条弹簧长成菜单，收起时缩回按键原位。
+ * 放在应用最外层：整个界面记录成 backdrop，菜单的玻璃取样它做模糊。
+ */
 @Composable
 fun MorphMenuHost(content: @Composable () -> Unit) {
     val state = remember { MorphMenuState() }
     val backdrop = rememberLayerBackdrop()
     CompositionLocalProvider(LocalMorphMenu provides state) {
         Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().qsBackdropSource(backdrop)) { content() }
+            Box(Modifier.fillMaxSize().qsBackdropSource(backdrop)) {
+                CompositionLocalProvider(LocalRootGlasmioBackdrop provides glasmioBackdropOf(backdrop)) {
+                    content()
+                }
+            }
             state.request?.let { req ->
                 val glasmio = glasmioBackdropOf(backdrop)
                 key(req) {
+                    // 菜单用 Glasmio 的 iOS 27 液态菜单（本地副本已支持点了不收与行尾内容）；没有桥接背景时退回原来的。
                     if (glasmio != null) {
                         GlasmioMorphMenu(req, glasmio, onClosed = { state.request = null })
                     } else MorphMenuOverlay(
@@ -151,6 +171,7 @@ fun MorphMenuHost(content: @Composable () -> Unit) {
     }
 }
 
+/** 圆形玻璃菜单键：点开后按键长成菜单。 */
 @Composable
 fun GlassMenuButton(
     backdrop: Backdrop,
@@ -176,6 +197,7 @@ fun GlassMenuButton(
     )
 }
 
+/** 任意按键接入展开菜单：返回给按键用的 Modifier 和打开函数。 */
 class MorphAnchor internal constructor(
     private val menu: MorphMenuState,
     private val key: Any,
@@ -198,6 +220,7 @@ fun rememberMorphAnchor(): MorphAnchor {
     val menu = LocalMorphMenu.current
     val glasmio = rememberGlasmioMenuAnchorState()
     val anchor = remember(menu, glasmio) { MorphAnchor(menu, Any(), glasmio) }
+    // 把按键登记成 Glasmio 菜单的来源，菜单展开时从按键本身变形长出。
     anchor.glasmioModifier = Modifier.glasmioMenuAnchor(glasmio)
     return anchor
 }
@@ -242,6 +265,7 @@ private fun MorphMenuOverlay(
         scope.launch {
             listOf(
                 launch { subProgress.animateTo(0f, spring(dampingRatio = 1f, stiffness = 900f)) },
+                // 照 iOS 录屏，收起时先收窄成一颗竖胶囊、再缩回按键（原来是先压扁）。
                 launch { grow.animateTo(0f, spring(dampingRatio = 1f, stiffness = 520f)) },
                 launch { delay(60); drop.animateTo(0f, spring(dampingRatio = 1f, stiffness = 420f)) },
             ).joinAll()
@@ -317,12 +341,16 @@ private fun MorphMenuOverlay(
             val left = if (fromRight) lerp(a.right, endLeft + targetW, gw) - width else lerp(a.left, endLeft, gw)
             val top = if (fromBottom) lerp(a.bottom, endTop + targetH, dh) - height else lerp(a.top, endTop, dh)
             val open = min(gw, dh).coerceIn(0f, 1f)
+            // 变形途中一直是胶囊（圆角 = 短边一半），快到位才收成 26dp 圆角。
             val radius = lerp(min(width, height) / 2f, 26.dp.toPx(), open * open * open).coerceAtMost(min(width, height) / 2f)
+            // 内容很早就出现，跟着外形一起被挤压、带模糊（iOS 录屏里菜单文字在胶囊里是压扁、糊的）。
             val reveal = ((open - 0.06f) / 0.34f).coerceIn(0f, 1f)
             val squeezeX = (width / targetW).coerceIn(0.05f, 1f)
             val squeezeY = (height / targetH.coerceAtLeast(1f)).coerceIn(0.05f, 1f)
             val back = subProgress.value.coerceIn(0f, 1f)
             val base = if (colors.isDark) Color(0xFF2C2C2E) else Color.White
+            // 起点与按键的玻璃（GlassSurface：blur 2dp、lens 12/24、glassTint 底色、边缘高光、阴影）完全一致，
+            // 再随展开过渡到菜单的厚磨砂；交接那一帧看不出变化。没有玻璃底的按键（bare）则玻璃从全透明淡入。
             // Keep the source button's material through the hand-off, then ease into the menu.
             val material = ((open - .35f) / .65f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
             val surface = (if (android.os.Build.VERSION.SDK_INT < 31) base.copy(alpha = 0.81f) else androidx.compose.ui.graphics.lerp(colors.glassTint, base.copy(alpha = if (colors.isDark) 0.62f else 0.72f), material)).glassTone(LocalGlassLevel.current)
@@ -398,6 +426,7 @@ private fun MorphMenuOverlay(
             sub?.let { parent ->
                 val sp = subProgress.value
                 val inset = 6.dp.toPx()
+                // 二级菜单限高（最多 360dp 且不超出屏幕上下边距）并支持内部滑动，防止艺人/歌单过多时飞出屏幕外。
                 val maxSubH = (hMax - margin * 2).coerceAtMost(360.dp.toPx()).coerceAtLeast(subRowHeight)
                 val fullH = subH.toFloat().coerceAtLeast(subRowHeight).coerceAtMost(maxSubH)
                 val endSubTop = (top + subTop - inset).coerceIn(margin, (hMax - margin - fullH).coerceAtLeast(margin))
@@ -451,6 +480,7 @@ private fun MorphMenuOverlay(
     }
 }
 
+/** 菜单行：按下即高亮，滑动时高亮跟着手指，松手选中。 */
 @Composable
 private fun MorphItemList(
     items: List<MorphMenuItem>,

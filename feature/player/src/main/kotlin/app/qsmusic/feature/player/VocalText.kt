@@ -97,8 +97,8 @@ private class VocalPainter(
     private val faces: ResolvedTextFaces,
     private val letters: Boolean,
 ) {
-    private val text = line.text
-    private val bidi = java.text.Bidi.requiresBidi(text.toCharArray(), 0, text.length)
+    private val origText = line.text
+    private val bidi = java.text.Bidi.requiresBidi(origText.toCharArray(), 0, origText.length)
     private val ranges = sungRanges(line)
     val timed get() = ranges.isNotEmpty()
     private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
@@ -106,8 +106,8 @@ private class VocalPainter(
         textSize = em
         letterSpacing = when {
             bidi -> 0f
-            text.any { it in '\u3400'..'\u9fff' || it in '\u3040'..'\u30ff' } -> -.035f
-            text.all { it.code < 0x0250 || !it.isLetter() } -> -.012f
+            origText.any { it in '\u3400'..'\u9fff' || it in '\u3040'..'\u30ff' } -> -.035f
+            origText.all { it.code < 0x0250 || !it.isLetter() } -> -.012f
             else -> 0f
         }
         color = Color.WHITE
@@ -122,21 +122,47 @@ private class VocalPainter(
     private val fade by lazy(LazyThreadSafetyMode.NONE) {
         LinearGradient(0f, 0f, 1f, 0f, Color.WHITE, 0x57ffffff, Shader.TileMode.CLAMP)
     }
-    private val facesByOffset = Array(text.length) { faces.west }
-    private val styled: CharSequence = if (faces.east == faces.west) text else SpannableString(text).apply {
-        var from = 0
-        while (from < text.length) {
-            val face = faces.faceAt(text.codePointAt(from))
-            var until = from
-            do {
-                until += Character.charCount(text.codePointAt(until))
-            } while (until < text.length && faces.faceAt(text.codePointAt(until)) == face)
-            if (face != faces.west) {
-                setSpan(TypefaceSpan(face), from, until, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                facesByOffset.fill(face, from, until)
+    private val origStyledPair = buildStyled(origText)
+    private val origStyled: CharSequence = origStyledPair.first
+    private val dictBoundaries by lazy(LazyThreadSafetyMode.NONE) {
+        if (bidi) emptySet() else LyricLineBreaker.icuWordBoundaries(origText)
+    }
+    private val timedWordEnds: Set<Int> by lazy(LazyThreadSafetyMode.NONE) {
+        if (ranges.isEmpty()) emptySet()
+        else buildSet {
+            for (r in ranges) {
+                val len = r.until - r.from
+                if (len >= 2) {
+                    if (r.from in 1 until origText.length) add(r.from)
+                    if (r.until in 1 until origText.length) add(r.until)
+                }
             }
-            from = until
         }
+    }
+    private var displayText: String = origText
+    private var facesByOffset: Array<Typeface> = origStyledPair.second
+    private var startMap: IntArray = IntArray(origText.length + 1) { it }
+    private var endMap: IntArray = startMap
+
+    private fun buildStyled(src: String): Pair<CharSequence, Array<Typeface>> {
+        val byOffset = Array(src.length) { faces.west }
+        if (faces.east == faces.west || src.isEmpty()) return src to byOffset
+        val span = SpannableString(src).apply {
+            var from = 0
+            while (from < src.length) {
+                val face = faces.faceAt(src.codePointAt(from))
+                var until = from
+                do {
+                    until += Character.charCount(src.codePointAt(until))
+                } while (until < src.length && faces.faceAt(src.codePointAt(until)) == face)
+                if (face != faces.west) {
+                    setSpan(TypefaceSpan(face), from, until, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    byOffset.fill(face, from, until)
+                }
+                from = until
+            }
+        }
+        return span to byOffset
     }
 
     private class Run(
@@ -159,15 +185,40 @@ private class VocalPainter(
             LyricAlignment.End -> AndroidLayout.Alignment.ALIGN_OPPOSITE
             LyricAlignment.Center -> AndroidLayout.Alignment.ALIGN_CENTER
         }
-        // Balanced breaking keeps punctuation attached and avoids a lone last character.
+        // 语义断行——优先识别长歌词中的空格与标点，结合词典/逐词边界避免把词拆成两行，同时保持美观均衡。
+        val broken = if (bidi) null else LyricLineBreaker.layout(
+            text = origText,
+            maxWidth = width.coerceAtLeast(1).toFloat(),
+            measure = { from, until -> AndroidLayout.getDesiredWidth(origStyled, from, until, paint) },
+            timedWordEnds = timedWordEnds,
+            dictWordBoundaries = dictBoundaries,
+        )
+        val displayStyled: CharSequence
+        if (broken != null && broken.broken) {
+            displayText = broken.displayText
+            startMap = broken.startMap
+            endMap = broken.endMap
+            val pair = buildStyled(displayText)
+            displayStyled = pair.first
+            facesByOffset = pair.second
+        } else {
+            displayText = origText
+            startMap = IntArray(origText.length + 1) { it }
+            endMap = startMap
+            displayStyled = origStyled
+            facesByOffset = origStyledPair.second
+        }
         val spacing = (em * 1.27f - (paint.descent() - paint.ascent())).coerceAtLeast(0f)
-        layout = StaticLayout.Builder.obtain(styled, 0, text.length, paint, width.coerceAtLeast(1))
+        layout = StaticLayout.Builder.obtain(displayStyled, 0, displayText.length, paint, width.coerceAtLeast(1))
             .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
             .setAlignment(gravity)
             .setIncludePad(false)
             .setUseLineSpacingFromFallbacks(true)
             .setLineSpacing(spacing, 1f)
-            .setBreakStrategy(AndroidLayout.BREAK_STRATEGY_BALANCED)
+            .setBreakStrategy(
+                if (broken != null && broken.broken) AndroidLayout.BREAK_STRATEGY_SIMPLE
+                else AndroidLayout.BREAK_STRATEGY_BALANCED,
+            )
             .setHyphenationFrequency(AndroidLayout.HYPHENATION_FREQUENCY_NONE)
             .build()
         pad = ceil(spacing / 2).toInt()
@@ -181,11 +232,11 @@ private class VocalPainter(
     fun updateBounds(bounds: WaveBounds) {
         if (bounds.layout === layout) return
         bounds.layout = layout
-        if (layout.lineCount > 12 || text.length > 512) {
+        if (layout.lineCount > 12 || displayText.length > 512) {
             bounds.rows = emptyList()
             return
         }
-        val breaks = android.icu.text.BreakIterator.getCharacterInstance().also { it.setText(text) }
+        val breaks = android.icu.text.BreakIterator.getCharacterInstance().also { it.setText(displayText) }
         bounds.rows = List(layout.lineCount) { row ->
             val left = layout.getLineLeft(row).roundToInt()
             val right = layout.getLineRight(row).roundToInt()
@@ -216,7 +267,7 @@ private class VocalPainter(
             val r = runs.getOrNull(i)?.takeIf { it.row == row }
             val at = if (r == null) {
                 val offset = layout.getLineStart(row)
-                cue.atMs + (cue.endMs - cue.atMs) * offset / text.length.coerceAtLeast(1)
+                cue.atMs + (cue.endMs - cue.atMs) * offset / displayText.length.coerceAtLeast(1)
             } else {
                 r.range.word.startMs + (r.range.word.durationMs * ((r.axis - r.wordLeft) /
                     r.wordWidth.coerceAtLeast(1f)).coerceIn(0f, 1f)).toLong()
@@ -233,13 +284,17 @@ private class VocalPainter(
             val word = range.word
             val pieces = if (letters && supportsLetterWave(word)) letterTimings(word) else emptyList()
             val count = pieces.size.coerceAtLeast(1)
-            val token = text.indexOf(word.text.trim(), range.from)
-            var boundary = token - word.text.indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0)
+            val mappedFrom = startMap[range.from.coerceIn(0, origText.length)]
+            val mappedUntil = endMap[range.until.coerceIn(0, origText.length)].coerceAtLeast(mappedFrom)
+            val token = displayText.indexOf(word.text.trim(), mappedFrom).let {
+                if (it in mappedFrom..mappedUntil) it else mappedFrom
+            }
+            var boundary = (token - word.text.indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0)).coerceIn(mappedFrom, mappedUntil)
             val first = runs.size
             val wordLeft = axis
-            var start = range.from
+            var start = mappedFrom
             for (k in 0 until count) {
-                boundary = if (k == count - 1) range.until else (boundary + pieces[k].text.length).coerceAtMost(range.until)
+                boundary = if (k == count - 1) mappedUntil else (boundary + pieces[k].text.length).coerceAtMost(mappedUntil)
                 while (start < boundary) {
                     val row = layout.getLineForOffset(start)
                     val limit = minOf(boundary, layout.getLineEnd(row))
@@ -305,7 +360,7 @@ private class VocalPainter(
             val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8)
             bitmap.density = Bitmap.DENSITY_NONE
             outlinePaint.typeface = r.face
-            Canvas(bitmap).drawTextRun(text, r.from, r.until, layout.getLineStart(r.row),
+            Canvas(bitmap).drawTextRun(displayText, r.from, r.until, layout.getLineStart(r.row),
                 layout.getLineVisibleEnd(r.row), margin.toFloat(), above.toFloat(), false, outlinePaint)
             r.halo = bitmap
             haloPixels += w * h
@@ -405,7 +460,7 @@ private class VocalPainter(
     }
 
     private fun drawRun(canvas: Canvas, r: Run, end: Int, baseline: Float) {
-        canvas.drawTextRun(text, r.from, end, layout.getLineStart(r.row), layout.getLineVisibleEnd(r.row),
+        canvas.drawTextRun(displayText, r.from, end, layout.getLineStart(r.row), layout.getLineVisibleEnd(r.row),
             r.left, baseline, false, paint)
     }
 

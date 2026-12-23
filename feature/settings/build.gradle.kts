@@ -5,7 +5,10 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+val withSoloist = providers.gradleProperty("qsSoloist").orNull != "false"
+
 android {
+    sourceSets.getByName("main").kotlin.srcDir(if (withSoloist) "src/soloist/kotlin" else "src/standard/kotlin")
     namespace = "app.qsmusic.feature.settings"
     compileSdk {
         version = release(libs.versions.compileSdk.get().toInt()) { minorApiLevel = libs.versions.compileSdkMinor.get().toInt() }
@@ -23,6 +26,7 @@ android {
 }
 
 dependencies {
+    if (withSoloist) implementation(project(":soloist"))
     implementation(project(":core:designsystem"))
     implementation(project(":core:data"))
     implementation(libs.androidx.core.ktx)

@@ -68,8 +68,8 @@ object AudioOutputTiming {
         state.value = route.copy(manualMs = read(key, route.kind))
     }
 
-    internal fun observe(track: AudioTrack) {
-        tracks.add(WeakReference(track))
+    fun observe(track: AudioTrack, prioritize: Boolean = false) {
+        if (prioritize) tracks.add(0, WeakReference(track)) else tracks.add(WeakReference(track))
     }
 
     internal fun updateRoute() {

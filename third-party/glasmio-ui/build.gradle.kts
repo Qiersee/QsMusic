@@ -6,6 +6,7 @@
 //  4. Menu rows use smaller text and allow a minimum menu width and trailing content beside the chevron.
 //  5. The submenu title keeps a fixed font weight instead of animating it.
 //  6. GlasmioNavigationBar lets the host app draw the bar surface (LocalNavigationSurfaceOverride).
+//  7. GlasmioCascadingMenu exposes an optional onClosing callback; IosSheets keeps compact edge corners while the IME is visible.
 // Everything else matches upstream v0.1.6; glasmio-glass / core / icons come from Maven 0.1.6.
 plugins {
     alias(libs.plugins.android.library)

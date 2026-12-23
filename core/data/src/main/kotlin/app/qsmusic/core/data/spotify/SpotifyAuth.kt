@@ -28,10 +28,10 @@ import java.security.SecureRandom
 import javax.inject.Inject
 import javax.inject.Singleton
 
-data class SpotifyProfile(val id: String, val name: String, val avatarUrl: String?, val premium: Boolean)
+data class SpotifyProfile(val id: String, val name: String, val avatarUrl: String?, val premium: Boolean?)
 
 @Singleton
-class SpotifyAuth @Inject constructor(@ApplicationContext context: Context) {
+class SpotifyAuth @Inject constructor(@ApplicationContext private val context: Context) {
     private val prefs = context.getSharedPreferences("spotify_auth", Context.MODE_PRIVATE)
     private val http = OkHttpClient.Builder().eventListenerFactory { NetworkTrace(Engine.SpotifyAuth) }
         .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
@@ -69,7 +69,7 @@ class SpotifyAuth @Inject constructor(@ApplicationContext context: Context) {
     val loggedIn: StateFlow<Boolean> = _loggedIn
 
     private val _profile = MutableStateFlow(
-        prefs.getString(KEY_NAME, null)?.let { SpotifyProfile(prefs.getString(KEY_ID, "") ?: "", it, prefs.getString(KEY_AVATAR, null), prefs.getBoolean(KEY_PREMIUM, true)) },
+        prefs.getString(KEY_NAME, null)?.let { SpotifyProfile(prefs.getString(KEY_ID, "") ?: "", it, prefs.getString(KEY_AVATAR, null), spotifyPremium(prefs.getString(KEY_PRODUCT, null))) },
     )
     val profile: StateFlow<SpotifyProfile?> = _profile
 
@@ -158,7 +158,11 @@ class SpotifyAuth @Inject constructor(@ApplicationContext context: Context) {
     @Synchronized
     fun saveProfile(p: SpotifyProfile) {
         if (!loggedIn.value) return
-        prefs.edit().putString(KEY_ID, p.id).putString(KEY_NAME, p.name).putString(KEY_AVATAR, p.avatarUrl).putBoolean(KEY_PREMIUM, p.premium).apply()
+        prefs.edit().putString(KEY_ID, p.id).putString(KEY_NAME, p.name)
+            .putString(KEY_AVATAR, p.avatarUrl)
+            .remove("premium") // Legacy false also represented an absent product.
+            .putString(KEY_PRODUCT, p.premium?.let { if (it) "premium" else "free" })
+            .apply()
         _profile.value = p
     }
 
@@ -167,6 +171,7 @@ class SpotifyAuth @Inject constructor(@ApplicationContext context: Context) {
 
     @Synchronized
     fun logout() {
+        SoloistSettings.enable(context, false)
         generation++
         prefs.edit().clear().apply()
         _profile.value = null
@@ -182,7 +187,7 @@ class SpotifyAuth @Inject constructor(@ApplicationContext context: Context) {
                 if (response.code == 400 && text.contains("invalid_grant")) synchronized(this@SpotifyAuth) {
                     if (generation == attempt) logout()
                 }
-                throw IOException("Spotify: " + UiText.TokenRequestFailed() + " (" + response.code + ")")
+                throw SpotifyTokenFailure(response.code, "Spotify: " + UiText.TokenRequestFailed() + " (" + response.code + ")")
             }
             val obj = json.parseToJsonElement(text).jsonObject
             val access = obj["access_token"]?.jsonPrimitive?.content ?: throw IOException("Spotify: " + UiText.MissingAccessToken())
@@ -225,7 +230,16 @@ class SpotifyAuth @Inject constructor(@ApplicationContext context: Context) {
         private const val KEY_ID = "id"
         private const val KEY_NAME = "name"
         private const val KEY_AVATAR = "avatar"
-        private const val KEY_PREMIUM = "premium"
+        private const val KEY_PRODUCT = "subscriptionProduct"
         private const val KEY_VERIFIER = "verifier"
     }
 }
+
+
+internal fun spotifyPremium(product: String?): Boolean? = when (product?.trim()?.lowercase()) {
+    "premium" -> true
+    "free", "open" -> false
+    else -> null
+}
+
+internal class SpotifyTokenFailure(val status: Int, message: String) : IOException(message)

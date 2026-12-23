@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -100,6 +101,11 @@ import com.kyant.backdrop.highlight.Highlight
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
+/**
+ * 播放页底部功能面板。
+ * - 低透磨砂玻璃材质（Kyant blur + vibrancy），底色与文字色随当前播放歌曲背景自适应；
+ * - 下滑手势（含顶部拖动区与列表到顶时的嵌套下滑）仅关闭本功能菜单，不再穿透关闭播放器。
+ */
 @Composable
 internal fun PlayerToolsSheet(
     visible: Boolean,
@@ -246,6 +252,7 @@ internal fun PlayerToolsSheet(
     val nestedDismiss = remember(scrollState, dismissThresholdPx) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                // 当面板已经被拖下来一部分时，往上拖先把它拖回原位
                 if (dragOffset.value > 0f && available.y < 0f) {
                     val consumed = available.y.coerceAtLeast(-dragOffset.value)
                     scope.launch { dragOffset.snapTo((dragOffset.value + consumed).coerceAtLeast(0f)) }
@@ -255,6 +262,7 @@ internal fun PlayerToolsSheet(
             }
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                // 列表已经滚到顶部且手指继续向下拖 -> 顺滑拖拽关闭功能菜单
                 if (source == NestedScrollSource.UserInput && available.y > 0f && scrollState.value == 0) {
                     scope.launch { dragOffset.snapTo((dragOffset.value + available.y).coerceAtLeast(0f)) }
                     return Offset(0f, available.y)
@@ -279,6 +287,7 @@ internal fun PlayerToolsSheet(
     val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
     Box(if (page == ToolPage.Manual) Modifier.fillMaxSize().imePadding() else Modifier.fillMaxSize()) {
+        // 遮罩：点击关闭，下滑同样只关闭本菜单不穿透到底层播放器
         Box(
             Modifier
                 .fillMaxSize()
@@ -324,6 +333,7 @@ internal fun PlayerToolsSheet(
                 .nestedScroll(nestedDismiss)
                 .navigationBarsPadding(),
         ) {
+            // 顶部拖动把手 + 歌曲头栏（可直接按住下拉关闭功能菜单）
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -399,6 +409,7 @@ internal fun PlayerToolsSheet(
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                // —— 分组 1：播放与音源 ——
                 if (nested && track != null) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (initialPage == ToolPage.Main || page == ToolPage.Manual) {
@@ -414,9 +425,26 @@ internal fun PlayerToolsSheet(
                         SheetGroup(groupBg) { StreamRows(track, player, onSurface, onSurfaceMuted, hairline) }
                     }
                     if (page == ToolPage.Manual) {
-                        ManualLyricsContent(onSurface, track, player, onDismiss)
+                        val timedImportLabel = stringResource(app.qsmusic.core.data.R.string.timed_lyrics_import)
+                        val lyricImportLabel = if (webAudio) extra[3] else modelLabels[11]
+                        ManualLyricsContent(
+                            foreground = onSurface,
+                            track = track,
+                            player = player,
+                            onDismiss = onDismiss,
+                            importTimedLabel = timedImportLabel,
+                            onImportTimed = {
+                                importingFor = track.key
+                                timedFile.launch(arrayOf("*/*"))
+                            },
+                            importLyricsLabel = if (analysis.key == null && generated != track.key) lyricImportLabel else null,
+                            onImportLyrics = if (analysis.key == null && generated != track.key) ({
+                                importingFor = track.key
+                                lyricFile.launch(arrayOf("*/*"))
+                            }) else null,
+                        )
                     } else if (page == ToolPage.Timing) {
-                        TimingPanel(player, track.key, groupBg, onSurface, onSurfaceMuted, hairline)
+                        TimingPanel(player, track.key, lyrics, groupBg, onSurface, onSurfaceMuted, hairline)
                     } else if (page != ToolPage.Audio) SheetGroup(groupBg) {
                         androidx.compose.runtime.CompositionLocalProvider(LocalToolTint provides onSurface) {
                             when {
@@ -574,6 +602,7 @@ internal fun PlayerToolsSheet(
                         }
                     }
 
+                    // —— 分组 2：歌词 ——
                     if (track != null) {
                         SheetGroup(groupBg) {
                             ToolsRow(
@@ -617,19 +646,7 @@ internal fun PlayerToolsSheet(
                                     }
                                     SheetInsetDivider(hairline)
                                 }
-                                ToolsRow(R.drawable.ic_lyrics, if (webAudio) extra[3] else modelLabels[11], "TXT · LRC", false,
-                                    onSurface = onSurface, onSurfaceMuted = onSurfaceMuted, titleLines = 2) {
-                                    importingFor = track.key
-                                    lyricFile.launch(arrayOf("*/*"))
-                                }
-                                SheetInsetDivider(hairline)
                             }
-                            ToolsRow(R.drawable.ic_lyrics, stringResource(app.qsmusic.core.data.R.string.timed_lyrics_import),
-                                "LRC · YRC · TTML", false, onSurface = onSurface, onSurfaceMuted = onSurfaceMuted, titleLines = 2) {
-                                importingFor = track.key
-                                timedFile.launch(arrayOf("*/*"))
-                            }
-                            SheetInsetDivider(hairline)
                             val offsetVal = formatLyricOffset(lyricOffsetMs)
                             ToolsRow(
                                 icon = R.drawable.ic_lyrics_timing,
@@ -642,6 +659,7 @@ internal fun PlayerToolsSheet(
                             }
 
                             SheetInsetDivider(hairline)
+                            // 手动匹配歌词
                             ToolsRow(
                                 icon = R.drawable.ic_search,
                                 title = stringResource(PlayerR.string.player_match_lyrics),
@@ -652,6 +670,7 @@ internal fun PlayerToolsSheet(
                             }
 
                             SheetInsetDivider(hairline)
+                            // 悬浮歌词
                             ToolsRow(
                                 icon = R.drawable.ic_lyrics,
                                 title = words[11],
@@ -677,6 +696,7 @@ internal fun PlayerToolsSheet(
                             }
                         }
 
+                        // —— 分组 3：离线与分享 ——
                         SheetGroup(groupBg) {
                             ToolsRow(icon = R.drawable.ic_info, title = infoTitle,
                                 onSurface = onSurface, onSurfaceMuted = onSurfaceMuted) { page = ToolPage.Audio }
@@ -807,11 +827,48 @@ private fun OptionRows(
 }
 
 @Composable
+internal fun app.qsmusic.core.data.spotify.SoloistSettings.Output.qualityName(): String? = when (tier) {
+    "low" -> stringResource(PlayerR.string.player_low)
+    "normal" -> UiText.Standard()
+    "high" -> UiText.High()
+    "very_high" -> UiText.VeryHigh()
+    "lossless" -> UiText.Lossless()
+    else -> null
+}
+
+@Composable
 private fun StreamRows(track: Track, player: PlayerViewModel, foreground: Color, muted: Color, divider: Color) {
     val current by app.qsmusic.core.data.player.PlaybackDetails.format.collectAsStateWithLifecycle()
     val audio = current?.takeIf { it.key == track.key }
     val rows = mutableListOf(stringResource(PlayerR.string.player_source) to track.source.label)
-    if (audio != null) {
+    val spotify = if (track.source == Source.Spotify) {
+        app.qsmusic.core.data.spotify.SoloistSettings.route.collectAsStateWithLifecycle().value
+    } else null
+    val method = when (track.source) {
+        Source.Spotify -> spotify?.forTrack(track.id) ?: "—"
+        Source.YouTube -> {
+            val modes by player.youtubeModes.collectAsStateWithLifecycle()
+            when (modes[track.id]) {
+                true -> "Media3"
+                false -> "WebView"
+                null -> "—"
+            }
+        }
+        Source.AppleMusic -> "WebView"
+        else -> "Media3"
+    }
+    rows += stringResource(PlayerR.string.player_playback_method) to method
+    val pcm = spotify?.outputFor(track.id)
+    if (pcm != null) {
+        pcm.qualityName()?.let { name ->
+            rows += stringResource(PlayerR.string.player_stream_quality) to
+                (name + (pcm.depth?.let { " · $it bit" } ?: ""))
+        }
+        rows += stringResource(PlayerR.string.player_pcm_output) to
+            (if (pcm.bits == 32) "PCM Float 32-bit" else "PCM 16-bit")
+        rows += stringResource(PlayerR.string.player_sample_rate) to "${pcm.rate} Hz"
+        rows += stringResource(PlayerR.string.player_channels) to pcm.channels.toString()
+    } else if (audio != null) {
         if (audio.codec.isNotBlank()) rows += stringResource(PlayerR.string.player_codec) to
             listOfNotNull(audio.codec, audio.codecs?.takeIf { it.isNotBlank() && !it.equals(audio.codec, true) }).joinToString(" · ")
         if (audio.sampleRate > 0) rows += stringResource(PlayerR.string.player_sample_rate) to "${audio.sampleRate} Hz"
@@ -904,21 +961,224 @@ private fun ToolsPinCheck(player: PlayerViewModel, source: Source?) {
 
 @Composable
 private fun TimingPanel(
-    player: PlayerViewModel, trackKey: String, background: Color, tint: Color, muted: Color, line: Color,
+    player: PlayerViewModel, trackKey: String, lyrics: Lyrics?, background: Color, tint: Color, muted: Color, line: Color,
 ) {
     val words = androidx.compose.ui.res.stringArrayResource(PlayerR.array.device_timing)
     val offsets by player.lyricOffsets.collectAsStateWithLifecycle()
     val output by AudioOutputTiming.current.collectAsStateWithLifecycle()
+    val playback by player.state.collectAsStateWithLifecycle()
     val songMs = offsets[trackKey] ?: 0L
+    val deviceMs = output?.offsetMs ?: 0L
+    val totalOffsetMs = songMs + deviceMs
+
+    var livePosMs by remember { androidx.compose.runtime.mutableLongStateOf(playback.positionNow()) }
+    LaunchedEffect(playback.isPlaying, playback.positionMs, playback.sampledAt, playback.track?.key) {
+        livePosMs = playback.positionNow()
+        if (!playback.isPlaying) return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(33L)
+            livePosMs = playback.positionNow()
+        }
+    }
+    val effectiveMs = (livePosMs + totalOffsetMs).coerceAtLeast(0L)
+    val lines = lyrics?.lines.orEmpty()
+    val curIdx = remember(lines, effectiveMs) {
+        if (lines.isEmpty()) -1 else lyrics?.leadIndexAt(effectiveMs) ?: -1
+    }
+    val currentLine = lines.getOrNull(curIdx)
+    val nextLine = lines.getOrNull(if (curIdx < 0) 0 else curIdx + 1)
+    val currentText = currentLine?.text?.takeIf { it.isNotBlank() }
+    val nextText = nextLine?.text?.takeIf { it.isNotBlank() }
+    val currentRanges = remember(currentLine) { currentLine?.let(::sungRanges).orEmpty() }
+
+    // 计算本句起止时间与剩余倒计时（与 VocalTimeline 口径一致）
+    val lineWindow = remember(currentLine, nextLine, lines, curIdx) {
+        if (currentLine == null) null else {
+            val start = currentLine.startMs
+            var followIdx = curIdx + 1
+            while (followIdx < lines.size && lines[followIdx].startMs <= start) followIdx++
+            val following = lines.getOrNull(followIdx)?.startMs
+            val wordEnd = currentLine.words.maxOfOrNull { w ->
+                if (w.startMs in start..start + 86_400_000L && w.durationMs in 0..86_400_000L)
+                    w.startMs + w.durationMs else start
+            } ?: start
+            val declared = start + currentLine.durationMs.coerceIn(0L, 86_400_000L)
+            val end = when {
+                wordEnd > start -> wordEnd
+                declared > start -> declared
+                else -> following ?: (start + 5_000L)
+            }.coerceAtLeast(start + 1L)
+            start to end
+        }
+    }
+    val remainingMs: Long? = when {
+        lineWindow != null -> (lineWindow.second - effectiveMs).coerceAtLeast(0L)
+        curIdx < 0 && lines.isNotEmpty() -> (lines.first().startMs - effectiveMs).coerceAtLeast(0L)
+        else -> null
+    }
+    val lineProgress: Float = if (lineWindow != null) {
+        ((effectiveMs - lineWindow.first).toFloat() / (lineWindow.second - lineWindow.first).coerceAtLeast(1L)).coerceIn(0f, 1f)
+    } else 0f
+
+    // 逐字高亮（有逐字时间轴时按真实词/字进度平滑点亮）
+    val previewAnnotated = if (currentText != null && currentRanges.isNotEmpty()) {
+        androidx.compose.ui.text.buildAnnotatedString {
+            append(currentText)
+            val dim = tint.copy(alpha = 0.34f)
+            addStyle(androidx.compose.ui.text.SpanStyle(color = dim), 0, currentText.length)
+            for (r in currentRanges) {
+                val from = r.from.coerceIn(0, currentText.length)
+                val until = r.until.coerceIn(from, currentText.length)
+                if (until <= from) continue
+                val start = r.word.startMs
+                val dur = r.word.durationMs.coerceAtLeast(1L)
+                val end = start + dur
+                when {
+                    effectiveMs >= end -> {
+                        addStyle(androidx.compose.ui.text.SpanStyle(color = tint), from, until)
+                    }
+                    effectiveMs > start -> {
+                        val spanLen = until - from
+                        if (spanLen == 1) {
+                            val f = ((effectiveMs - start).toFloat() / dur).coerceIn(0f, 1f)
+                            addStyle(androidx.compose.ui.text.SpanStyle(color = lerp(dim, tint, f)), from, until)
+                        } else {
+                            val pos = ((effectiveMs - start).toFloat() / dur).coerceIn(0f, 1f) * spanLen
+                            for (k in 0 until spanLen) {
+                                val f = (pos - k).coerceIn(0f, 1f)
+                                if (f > 0f) {
+                                    addStyle(androidx.compose.ui.text.SpanStyle(color = lerp(dim, tint, f)), from + k, from + k + 1)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } else null
+
+    fun fmtClock(ms: Long): String {
+        val total = ms.coerceAtLeast(0L)
+        val min = total / 60_000L
+        val sec = (total % 60_000L) / 1000L
+        val tenth = (total % 1000L) / 100L
+        return "%d:%02d.%d".format(min, sec, tenth)
+    }
+    fun fmtCountdown(ms: Long): String {
+        val sec = ms.coerceAtLeast(0L) / 1000.0
+        return "%.1fs".format(java.util.Locale.US, sec)
+    }
+
+    SheetGroup(background) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    fmtClock(effectiveMs) + if (playback.durationMs > 0L) " / " + fmtClock(playback.durationMs) else "",
+                    color = muted,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (remainingMs != null) {
+                        val prefix = if (lineWindow != null) "本句剩余 " else "即将开始 "
+                        Text(
+                            prefix + fmtCountdown(remainingMs),
+                            color = tint.copy(alpha = 0.88f),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(tint.copy(alpha = 0.09f))
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                    Text(
+                        formatLyricOffset(totalOffsetMs),
+                        color = tint,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(tint.copy(alpha = 0.14f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+            }
+            if (previewAnnotated != null) {
+                androidx.compose.material3.Text(
+                    text = previewAnnotated,
+                    fontSize = 16.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 23.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                Text(
+                    text = currentText ?: if (lines.isEmpty()) UiText.LyricsNotFound() else "···",
+                    color = tint,
+                    fontSize = 16.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 23.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (lineWindow != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(tint.copy(alpha = 0.12f)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(lineProgress)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(50))
+                            .background(tint.copy(alpha = 0.78f)),
+                    )
+                }
+            }
+            if (nextText != null) {
+                Text(
+                    text = nextText,
+                    color = muted,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Normal,
+                    lineHeight = 19.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+
     SheetGroup(background) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text(words[1], Modifier.weight(1f), color = tint, fontSize = 16.sp, fontWeight = FontWeight.Medium)
             Text(formatLyricOffset(songMs), color = tint, fontSize = 15.sp)
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for (delta in listOf(-500L, -100L, 100L, 500L)) {
-                Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp))
+                Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(50))
                     .clickable { player.adjustLyricOffset(trackKey, delta) }, contentAlignment = Alignment.Center) {
                     Text(formatLyricOffset(delta), color = tint, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 }

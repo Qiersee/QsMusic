@@ -19,7 +19,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlin.random.Random
 
-internal enum class Sketch { Notice, Lyrics, Radio, Download, Performance, Repairs, Rocket, Navigation }
+internal enum class Sketch {
+    Notice, Lyrics, Radio, Download, Performance, Repairs, Rocket, Navigation,
+    Soloist, LightHome, Loudness, LyricWrap, UiPolish,
+}
 
 private val sketches = listOf(
     listOf(
@@ -72,6 +75,48 @@ private val sketches = listOf(
         "M29 31 L33 27 L37 31 L33 36 Z",
         "M45 28 C51 26 54 34 47 36 C41 36 40 30 45 28 Z",
         "M10 33 Q10 24 18 24 C29 24 29 41 18 41 Q10 41 10 33 Z",
+    ),
+    // Soloist：手绘圆形声波唱片 + 三道渐变扩散声波（顶部主声波强调色）
+    listOf(
+        "M32 9 C46 9 55 19 55 32 C55 45 45 55 32 55 C19 55 9 45 9 32 C9 19 19 9 32 9 Z",
+        "M21 41 Q31 37 43 42",
+        "M18 32 Q31 27 46 33",
+        "M16 23 Q31 17 48 24",
+    ),
+    // LightHome：手绘极简小屋 + 屋檐上方升起的暖阳（太阳强调色）
+    listOf(
+        "M9 37 L31 18 L53 37",
+        "M16 35 L16 54 L46 54 L46 35",
+        "M26 54 L26 42 Q31 39 36 42 L36 54",
+        "M48 7 L48 11",
+        "M58 14 L54 17",
+        "M59 25 L55 25",
+        "M47 14 C54 14 54 26 47 26 C40 26 40 14 47 14 Z",
+    ),
+    // Loudness：整齐对标上限线的五柱音频电平（顶部最大响度上限线强调色）
+    listOf(
+        "M12 49 L12 31",
+        "M22 49 L22 22",
+        "M32 49 L32 21",
+        "M42 49 L42 22",
+        "M52 49 L52 33",
+        "M8 52 Q32 51 56 52",
+        "M8 14 Q32 13 56 14",
+    ),
+    // LyricWrap：三行整齐歌词线条 + 右侧优雅回折换行箭头（换行箭头强调色）
+    listOf(
+        "M9 17 Q27 16 46 17",
+        "M9 33 Q24 32 37 33",
+        "M9 48 Q22 47 35 48",
+        "M48 17 Q57 25 48 33 L41 33 L46 28 L41 33 L46 38",
+    ),
+    // UiPolish：圆角界面卡片 + 胶囊控件 + 右下角星芒润色（星芒强调色）
+    listOf(
+        "M9 45 L9 18 Q9 11 16 11 L46 11 Q53 11 53 18 L53 36",
+        "M9 45 Q9 51 16 51 L36 51",
+        "M16 21 Q29 20 44 21",
+        "M16 32 L32 32 C37 32 37 40 32 40 L16 40 C11 40 11 32 16 32 Z",
+        "M47 34 Q47 43 39 45 Q47 46 47 55 Q48 46 56 45 Q48 43 47 34",
     ),
 )
 

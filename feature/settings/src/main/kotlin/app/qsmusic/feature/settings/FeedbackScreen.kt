@@ -291,23 +291,28 @@ fun FeedbackScreen(contentPadding: PaddingValues, onBack: () -> Unit) {
             }
         }
     }
-    if (deleting) AlertDialog(onDismissRequest = { deleting = false },
-        title = { Text(if (vm.page == Page.LIST) stringResource(R.string.feedback_erase) else UiText.Delete()) },
-        text = { Text(stringResource(R.string.feedback_confirm)) },
-        dismissButton = { TextButton({ deleting = false }) { Text(UiText.Cancel()) } },
-        confirmButton = { TextButton({
-            deleting = false
-            vm.work {
-                val all = vm.page == Page.LIST
-                val id = vm.ticket?.optLong("id")
-                vm.client.delete(if (all) "/account" else "/tickets/$id")
-                if (all) { vm.clearDraft(); vm.more = false }
-                vm.items = vm.items.filter { !all && it.getLong("id") != id }
-                vm.ticket = null
-                vm.picture = null
-                vm.page = if (all) Page.NEW else Page.LIST
-            }
-        }) { Text(UiText.Delete(), color = Qs.colors.accent) } })
+    if (deleting) {
+        QsConfirmSheet(
+            title = if (vm.page == Page.LIST) stringResource(R.string.feedback_erase) else UiText.Delete(),
+            message = stringResource(R.string.feedback_confirm),
+            confirmLabel = UiText.Delete(),
+            destructive = true,
+            onConfirm = {
+                deleting = false
+                vm.work {
+                    val all = vm.page == Page.LIST
+                    val id = vm.ticket?.optLong("id")
+                    vm.client.delete(if (all) "/account" else "/tickets/$id")
+                    if (all) { vm.clearDraft(); vm.more = false }
+                    vm.items = vm.items.filter { !all && it.getLong("id") != id }
+                    vm.ticket = null
+                    vm.picture = null
+                    vm.page = if (all) Page.NEW else Page.LIST
+                }
+            },
+            onDismissRequest = { deleting = false },
+        )
+    }
 }
 
 @Composable

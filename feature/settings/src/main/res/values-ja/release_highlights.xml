@@ -1,17 +1,14 @@
 <resources>
     <string-array name="release_highlights">
         <item>主な更新内容</item>
-        <item>更新の概要を追加</item>
-        <item>今ご覧の画面です。いつでもオフにできます。</item>
-        <item>歌詞画面を刷新</item>
-        <item>細部を磨き、アニメーションや設定を追加しました。</item>
-        <item>NetEase の再生を改善</item>
-        <item>音源の取得エラーや再生の中断を軽減しました。</item>
-        <item>端末内エンジンを別途配信</item>
-        <item>エンジンとモデルを必要なときに追加でき、アプリが軽くなりました。</item>
-        <item>タブバーをカスタマイズ</item>
-        <item>表示するタブを選べます。マイページは常に表示されます。</item>
-        <item>性能と安定性を向上</item>
+        <item>Spotify Soloist</item>
+        <item>WebView を使わない新しい Spotify 再生方式で、体験を全面刷新。</item>
+        <item>ホーム画面がライトモードに対応</item>
+        <item>ラウドネス均一化の改善</item>
+        <item>以前オンにして気づいた違和感を、ようやく修正しました。</item>
+        <item>歌詞の自動改行を最適化</item>
+        <item>単語の途中で不自然に改行されなくなりました。</item>
+        <item>各所の UI をブラッシュアップ</item>
         <item>細かな不具合を修正</item>
         <item>閉じる</item>
     </string-array>

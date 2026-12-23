@@ -27,10 +27,10 @@ QsMusic is still young. We’re improving it, and some features may feel unfinis
 
 - **Search across services** — Find songs, albums or artists, or narrow results to one service.
 - **Explore one service** — Open the Platforms tab to browse recommendations, charts or personal playlists. This tab is in preview.
-- **Your library** — Browse playlists, favorites and recent plays. Choose what appears on Home and in what order.
-- **Up next** — Reorder the queue or set a custom sleep timer.
-- **Playback and sound** — Queue local tracks, tune the equalizer, enable loudness normalization and choose a separate glass style for the mini player.
-- **Follow the lyrics** — Hold the lyrics button at the bottom of the player to switch sources. Adjust the timing, show floating lyrics or highlight Latin letters in sequence when word timings are available.
+- **Your library** — Browse playlists, favorites and recent plays, pull to refresh, and edit playlist titles and covers (synced to the service or saved locally, with one-tap restore). Choose Light, Dark or Follow app appearance for Home and customize section order.
+- **Up next** — Reorder the queue, tap directly to cycle playback modes, or set a custom sleep timer.
+- **Playback and sound** — Queue local tracks, tune the equalizer, enable peak-aligned loudness normalization and choose a separate glass style for the mini player. Spotify also supports an on-demand Soloist playback engine with audio-reactive backgrounds and roam waveforms.
+- **Follow the lyrics** — Hold the lyrics button at the bottom of the player to switch sources, with word-aware line wrapping. Adjust timing with live word-by-word preview, import lyrics or timelines from manual match, show floating lyrics, or highlight Latin letters in sequence when word timings are available.
 - **Listen offline** — Turn on automatic caching and set a size limit. Where downloads are available, save tracks in batches to a folder you choose.
 - **Discover music** — Identify a song playing nearby and get recommendations based on your local listening history.
 
@@ -69,7 +69,8 @@ On Windows, run `.\gradlew.bat :app:assembleDebug`. The APK is saved to `app/bui
 1. Open **Me → Settings → Accounts → Spotify** and read the warning. [Spotify’s developer policy](https://developer.spotify.com/policy) restricts integration with other music services and lyrics. A personal Client ID does not grant permission to integrate or distribute.
 2. Register `http://127.0.0.1:8989/login` as the redirect URI for your app in the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard).
 3. Only proceed if you have the necessary permissions. Enter your 32-character Client ID, check the confirmation box, enable Spotify and sign in on the authorization page. Never enter a client secret, token or password in the ID field.
-4. To remove the stored ID and tokens, tap the checkbox next to Spotify and confirm. Disable Spotify before changing IDs. Signing out alone keeps the ID.
+4. Once signed in, you can choose between WebView and **Spotify Soloist** (ARM64, Android 10+). The official Soloist archive is downloaded on demand directly from Spotify and never redistributed in this repo or APK; if automatic download fails, import the signed `.qsm` manifest attached to the release. See [soloist/README.md](../../soloist/README.md).
+5. To remove the stored ID and tokens, tap the checkbox next to Spotify and confirm. Disable Spotify before changing IDs. Signing out alone keeps the ID.
 
 ## Data and permissions
 
@@ -91,6 +92,6 @@ The software is provided as is. To the extent permitted by law, the authors and 
 
 ## License
 
-Original QsMusic code is available under the [MIT License](../../LICENSE). Screenshots illustrate the interface. The license excludes third-party artwork, lyrics, artist photos and service logos. Other components and assets retain their own licenses. See [third-party notices](../../THIRD_PARTY_NOTICES.md).
+Original QsMusic code is available under the [MIT License](../../LICENSE). The optional `:soloist` compatibility module uses [Lelonio/Square](https://github.com/Lelonio/Square) (GPL-3.0) and Debian glibc/libgcc (LGPL-2.1-or-later / GPL-3.0 with GCC Runtime Library Exception), so combined binaries built with `:soloist` are distributed under GPL-3.0 (pass `-PqsSoloist=false` to build without it). Screenshots illustrate the interface; the license excludes third-party artwork, lyrics, artist photos and service logos. Other components and assets retain their own licenses. See [third-party notices](../../THIRD_PARTY_NOTICES.md) and [soloist/README.md](../../soloist/README.md).
 
 AI contributed to a substantial part of this project.

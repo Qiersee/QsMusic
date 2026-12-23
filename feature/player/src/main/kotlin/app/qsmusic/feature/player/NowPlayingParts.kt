@@ -96,6 +96,8 @@ import kotlin.math.roundToInt
 internal fun Cover(track: Track, size: Dp, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize().background(Color(0xFF2C2C2E))) {
         track.coverUrl?.let {
+            // 这张封面所在的盒子会从迷你条的 42dp 飞到全尺寸。Coil 默认按第一次布局时的尺寸解码，
+            // 卡片合着的时候只解出约 150px 的图，展开后被放大，所以显得模糊。这里明确按大封面的像素解码。
             val px = with(LocalDensity.current) { size.roundToPx() }.coerceAtLeast(64)
             val context = LocalContext.current
             AsyncImage(
@@ -115,6 +117,7 @@ internal fun GlassCircle(icon: Int, label: String, size: Dp, inner: Modifier = M
     val pressedNow by glassInteraction.collectIsPressedAsState()
     val pressScale by animateFloatAsState(if (pressedNow) 0.86f else 1f, spring(dampingRatio = 0.6f, stiffness = 700f), label = "glassCirclePress")
     Box(
+        // 不要系统按压底色，改成图标轻微缩放；宽 28dp × 高 48dp 并靠右对齐，视觉右缘严格落在 28dp 边距内与左侧一致。
         Modifier
             .size(width = 28.dp, height = 48.dp)
             .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
@@ -123,6 +126,7 @@ internal fun GlassCircle(icon: Int, label: String, size: Dp, inner: Modifier = M
         contentAlignment = Alignment.CenterEnd,
     ) {
         Box(
+            // 只留图标，不要圆形底。
             inner.size(20.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -187,6 +191,7 @@ internal fun ToggleGlyph(
     onClick: () -> Unit,
 ) {
     val bg by animateFloatAsState(if (selected) 1f else 0f, spring(stiffness = 500f), label = "glyph")
+    // 没有歌词时歌词键标灰（点了没有界面反应，后台重新找）。
     val dim by animateFloatAsState(if (dimmed) 0.34f else 1f, tween(280), label = "glyphDim")
     val haptic = LocalHapticFeedback.current
     Box(
@@ -232,7 +237,9 @@ internal fun AppleScrubber(
 ) {
     var dragValue by remember(preview) { mutableStateOf<Float?>(null) }
     var active by remember(preview) { mutableStateOf(false) }
+    // 手势里要读最新的 value（之前 pointerInput 只按 enabled 重建，拖动从很久以前的位置起算，松手就闪到别处）。
     val latestValue by rememberUpdatedState(value)
+    // 松手后先停在松手的位置，等播放器真的跳过去（或 1.5 秒）再跟回实时进度，不会先闪回旧位置。
     var pending by remember(preview) { mutableStateOf<Float?>(null) }
     pending?.let { pv -> if (dragValue == null && abs(value - pv) < 0.015f) SideEffect { pending = null } }
     LaunchedEffect(pending) { if (pending != null) { kotlinx.coroutines.delay(1500); pending = null } }
@@ -345,23 +352,37 @@ internal fun AppleQueue(p: PlaybackState, player: PlayerViewModel) {
     }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 28.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            val modeMenu = app.qsmusic.core.designsystem.component.rememberMorphAnchor()
-            val modeIcon = when {
-                p.shuffle -> R.drawable.ic_shuffle
-                p.repeatMode == PlayRepeat.One -> R.drawable.ic_repeat_one
-                else -> R.drawable.ic_repeat
-            }
             val platformOn = p.context?.kind == app.qsmusic.core.model.PlayContextKind.PlatformQueue
             val heartOn = p.context?.kind == app.qsmusic.core.model.PlayContextKind.HeartMode
             val normal = !heartOn && !platformOn
-            QueuePill(modeIcon, UiText.PlaybackOrder(), normal, Modifier.weight(1f).then(modeMenu.modifier)) {
+            // 单键直接点击循环切换 4 种独立播放方式（顺序播放 → 列表循环 → 单曲循环 → 随机播放）。
+            val modeIndex = when {
+                p.shuffle -> 3
+                p.repeatMode == PlayRepeat.One -> 2
+                p.repeatMode == PlayRepeat.All -> 1
+                else -> 0
+            }
+            val modeIcon = when (modeIndex) {
+                3 -> R.drawable.ic_shuffle
+                2 -> R.drawable.ic_repeat_one
+                1 -> R.drawable.ic_repeat
+                else -> R.drawable.ic_in_order
+            }
+            val modeLabel = when (modeIndex) {
+                3 -> UiText.Shuffle()
+                2 -> UiText.RepeatOne()
+                1 -> UiText.RepeatAll()
+                else -> UiText.InOrder()
+            }
+            QueuePill(modeIcon, modeLabel, normal, Modifier.weight(1f)) {
+                val next = if (!normal) modeIndex else (modeIndex + 1) % 4
+                when (next) {
+                    0 -> player.normalMode(false, PlayRepeat.Off)
+                    1 -> player.normalMode(false, PlayRepeat.All)
+                    2 -> player.normalMode(false, PlayRepeat.One)
+                    else -> player.normalMode(true, PlayRepeat.Off)
+                }
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                modeMenu.open(listOf(
-                    app.qsmusic.core.designsystem.component.MorphMenuItem(UiText.InOrder(), checked = normal && !p.shuffle && p.repeatMode == PlayRepeat.Off) { player.normalMode(false, PlayRepeat.Off) },
-                    app.qsmusic.core.designsystem.component.MorphMenuItem(UiText.Shuffle(), checked = normal && p.shuffle) { player.normalMode(true, PlayRepeat.Off) },
-                    app.qsmusic.core.designsystem.component.MorphMenuItem(UiText.RepeatAll(), checked = normal && !p.shuffle && p.repeatMode == PlayRepeat.All) { player.normalMode(false, PlayRepeat.All) },
-                    app.qsmusic.core.designsystem.component.MorphMenuItem(UiText.RepeatOne(), checked = normal && p.repeatMode == PlayRepeat.One) { player.normalMode(false, PlayRepeat.One) }
-                ), bare = true) { Icon(painterResource(modeIcon), null, tint = Color.White) }
             }
             QueuePill(R.drawable.ic_heart, UiText.HeartMix(), heartOn, Modifier.weight(1f)) {
                 player.toggleHeartMode(); haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -472,6 +493,15 @@ private fun QueuePill(icon: Int, label: String, on: Boolean, modifier: Modifier,
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(icon), null, Modifier.size(20.dp), tint = tint)
+        androidx.compose.animation.AnimatedContent(
+            icon,
+            transitionSpec = {
+                (androidx.compose.animation.fadeIn(tween(150)) + androidx.compose.animation.scaleIn(tween(150), initialScale = 0.78f))
+                    .togetherWith(androidx.compose.animation.fadeOut(tween(110)) + androidx.compose.animation.scaleOut(tween(110), targetScale = 0.78f))
+            },
+            label = "pillIcon",
+        ) { res ->
+            Icon(painterResource(res), null, Modifier.size(20.dp), tint = tint)
+        }
     }
 }

@@ -83,6 +83,7 @@ internal fun LastFmUploadSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (session.connected) {
+                // 已登录状态卡片
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(cardColor)) {
                     SettingsRow(
                         title = "Last.fm 账号",
@@ -116,10 +117,12 @@ internal fun LastFmUploadSheet(
                     }
                 }
 
+                // 状态反馈
                 if (!statusText.isNullOrBlank()) {
                     StatusBanner(statusText, isError, cardColor)
                 }
 
+                // 操作区
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(cardColor)) {
                     SettingsRow(
                         title = "重新上传近 14 天全部记录",
@@ -136,6 +139,7 @@ internal fun LastFmUploadSheet(
                     )
                 }
             } else {
+                // API 申请入口
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(cardColor)) {
                     SettingsRow(
                         title = "申请 Last.fm API Key",
@@ -145,6 +149,7 @@ internal fun LastFmUploadSheet(
                     )
                 }
 
+                // 表单卡片
                 Column(
                     Modifier
                         .fillMaxWidth()
@@ -248,10 +253,10 @@ private fun LastFmField(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 42.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .heightIn(min = 44.dp)
+                .clip(RoundedCornerShape(50))
                 .background(if (Qs.colors.isDark) Qs.colors.background else Color.White)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 18.dp, vertical = 11.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
             if (value.isEmpty()) {

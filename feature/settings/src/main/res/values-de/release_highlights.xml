@@ -1,18 +1,15 @@
 <resources>
     <string-array name="release_highlights">
         <item>Neuerungen</item>
-        <item>Updates im Überblick</item>
-        <item>Diese Übersicht lässt sich jederzeit ausschalten.</item>
-        <item>Neue Liedtextansicht</item>
-        <item>Mehr Details, Animationen und Einstellungen.</item>
-        <item>NetEase-Wiedergabe</item>
-        <item>Weniger Unterbrechungen und Fehler beim Abrufen von Audiolinks.</item>
-        <item>Lokale Engine auf Abruf</item>
-        <item>Engine und Modelle separat laden. Die App ist jetzt kleiner.</item>
-        <item>Tableiste anpassen</item>
-        <item>Wähle die sichtbaren Tabs. Dein Profil bleibt immer dabei.</item>
-        <item>Mehr Leistung und Stabilität</item>
-        <item>Kleine Fehler behoben</item>
+        <item>Spotify Soloist</item>
+        <item>Ein neuer Spotify-Wiedergabemodus ohne WebView für ein rundum besseres Erlebnis.</item>
+        <item>Startseite jetzt auch im Hellmodus</item>
+        <item>Lautstärkeanpassung optimiert</item>
+        <item>Falls du sie früher aktiviert hast, sind dir die Macken sicher aufgefallen – jetzt behoben.</item>
+        <item>Intelligenterer Liedtext-Umbruch</item>
+        <item>Keine unschönen Zeilenumbrüche mehr.</item>
+        <item>Zahlreiche UI-Verbesserungen</item>
+        <item>Viele Detailfehler behoben</item>
         <item>Verstanden</item>
     </string-array>
 </resources>

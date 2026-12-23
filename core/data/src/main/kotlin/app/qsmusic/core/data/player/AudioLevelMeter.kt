@@ -6,21 +6,46 @@ import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import java.nio.ByteBuffer
 import kotlin.math.sqrt
 
+/**
+ * 零权限、极低延迟的实时音频响度监测。
+ * 改用 Media3 官方 [TeeAudioProcessor]（只读旁路，不改动/自管音频缓冲区，
+ * 且完整包裹 runCatching，彻底消除播放闪退风险）。
+ */
 object AudioLevelMeter {
-    @Volatile var level: Float = 0f
-        private set
-    @Volatile var pulse: Float = 0f
-        private set
+    private const val QUEUE_CAPACITY = 64
 
+    private val lock = Any()
+    @Volatile private var externalActive = false
+    private var rawLevel = 0f
+    private var rawPulse = 0f
     private var avgEnergy = 0f
 
-    internal fun feedPcm16(buffer: ByteBuffer) {
+    private val dueAt = LongArray(QUEUE_CAPACITY)
+    private val queuedRms = FloatArray(QUEUE_CAPACITY)
+    private var queueHead = 0
+    private var queueSize = 0
+
+    internal var clock: () -> Long = { System.nanoTime() / 1_000_000L }
+
+    val level: Float
+        get() = synchronized(lock) {
+            drainLocked(clock())
+            rawLevel
+        }
+
+    val pulse: Float
+        get() = synchronized(lock) {
+            drainLocked(clock())
+            rawPulse
+        }
+
+    internal fun computeRmsPcm16(buffer: ByteBuffer): Float? {
         val pos = buffer.position()
         val limit = buffer.limit()
         val bytes = limit - pos
-        if (bytes < 4) return
+        if (bytes < 4) return null
         val step = (bytes / 256).coerceAtLeast(2) and 0x7FFFFFFE
-        if (step <= 0) return
+        if (step <= 0) return null
         var sumSq = 0.0
         var count = 0
         var i = pos
@@ -32,18 +57,17 @@ object AudioLevelMeter {
             count++
             i += step
         }
-        if (count == 0) return
-        val rms = sqrt(sumSq / count).toFloat()
-        updateEnvelope(rms)
+        if (count == 0) return null
+        return sqrt(sumSq / count).toFloat()
     }
 
-    internal fun feedPcmFloat(buffer: ByteBuffer) {
+    internal fun computeRmsPcmFloat(buffer: ByteBuffer): Float? {
         val pos = buffer.position()
         val limit = buffer.limit()
         val bytes = limit - pos
-        if (bytes < 8) return
+        if (bytes < 8) return null
         val step = (bytes / 256).coerceAtLeast(4) and 0x7FFFFFFC
-        if (step <= 0) return
+        if (step <= 0) return null
         var sumSq = 0.0
         var count = 0
         var i = pos
@@ -59,32 +83,103 @@ object AudioLevelMeter {
             }
             i += step
         }
-        if (count == 0) return
-        val rms = sqrt(sumSq / count).toFloat()
-        updateEnvelope(rms)
+        if (count == 0) return null
+        return sqrt(sumSq / count).toFloat()
     }
 
-    private fun updateEnvelope(rms: Float) {
+    internal fun feedPcm16(buffer: ByteBuffer) {
+        if (externalActive) return
+        val rms = computeRmsPcm16(buffer) ?: return
+        synchronized(lock) {
+            if (!externalActive) updateEnvelopeLocked(rms)
+        }
+    }
+
+    internal fun feedPcmFloat(buffer: ByteBuffer) {
+        if (externalActive) return
+        val rms = computeRmsPcmFloat(buffer) ?: return
+        synchronized(lock) {
+            if (!externalActive) updateEnvelopeLocked(rms)
+        }
+    }
+
+    fun feedExternalPcm(buffer: ByteBuffer, floating: Boolean, delayMs: Long = 0L) {
+        runCatching {
+            val rms = if (floating) computeRmsPcmFloat(buffer) else computeRmsPcm16(buffer)
+            if (rms == null) return
+            val clampedDelay = delayMs.coerceIn(0L, 500L)
+            synchronized(lock) {
+                externalActive = true
+                val now = clock()
+                if (clampedDelay <= 0L) {
+                    drainLocked(now)
+                    updateEnvelopeLocked(rms)
+                } else {
+                    if (queueSize == QUEUE_CAPACITY) {
+                        queueHead = (queueHead + 1) % QUEUE_CAPACITY
+                        queueSize--
+                    }
+                    val tail = (queueHead + queueSize) % QUEUE_CAPACITY
+                    dueAt[tail] = now + clampedDelay
+                    queuedRms[tail] = rms
+                    queueSize++
+                    drainLocked(now)
+                }
+            }
+        }
+    }
+
+    fun resetExternal(release: Boolean = false) {
+        synchronized(lock) {
+            clearQueueLocked()
+            rawLevel = 0f
+            rawPulse = 0f
+            avgEnergy = 0f
+            if (release) externalActive = false
+        }
+    }
+
+    private fun drainLocked(now: Long) {
+        while (queueSize > 0 && dueAt[queueHead] <= now) {
+            val rms = queuedRms[queueHead]
+            queueHead = (queueHead + 1) % QUEUE_CAPACITY
+            queueSize--
+            updateEnvelopeLocked(rms)
+        }
+    }
+
+    private fun clearQueueLocked() {
+        queueHead = 0
+        queueSize = 0
+    }
+
+    private fun updateEnvelopeLocked(rms: Float) {
         val instant = ((rms - 0.02f) * 3.2f).coerceIn(0f, 1f)
-        val prevLevel = level
-        level = if (instant > prevLevel) prevLevel * 0.55f + instant * 0.45f else prevLevel * 0.88f + instant * 0.12f
+        val prevLevel = rawLevel
+        rawLevel = if (instant > prevLevel) prevLevel * 0.55f + instant * 0.45f else prevLevel * 0.88f + instant * 0.12f
         val delta = (instant - avgEnergy).coerceAtLeast(0f)
         avgEnergy = avgEnergy * 0.94f + instant * 0.06f
         val instantPulse = (delta * 2.6f).coerceIn(0f, 1f)
-        pulse = if (instantPulse > pulse) pulse * 0.4f + instantPulse * 0.6f else pulse * 0.85f
+        rawPulse = if (instantPulse > rawPulse) rawPulse * 0.4f + instantPulse * 0.6f else rawPulse * 0.85f
     }
 
     fun decay() {
-        level *= 0.90f
-        pulse *= 0.86f
-        if (level < 0.002f) level = 0f
-        if (pulse < 0.002f) pulse = 0f
+        synchronized(lock) {
+            drainLocked(clock())
+            rawLevel *= 0.90f
+            rawPulse *= 0.86f
+            if (rawLevel < 0.002f) rawLevel = 0f
+            if (rawPulse < 0.002f) rawPulse = 0f
+        }
     }
 
     fun reset() {
-        level = 0f
-        pulse = 0f
-        avgEnergy = 0f
+        synchronized(lock) {
+            clearQueueLocked()
+            rawLevel = 0f
+            rawPulse = 0f
+            avgEnergy = 0f
+        }
     }
 
     @UnstableApi
@@ -94,10 +189,11 @@ object AudioLevelMeter {
 
             override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) {
                 this.encoding = encoding
-                reset()
+                if (!externalActive) reset()
             }
 
             override fun handleBuffer(buffer: ByteBuffer) {
+                if (externalActive) return
                 runCatching {
                     when (encoding) {
                         C.ENCODING_PCM_16BIT -> feedPcm16(buffer)

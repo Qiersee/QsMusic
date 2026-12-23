@@ -105,14 +105,32 @@ class LibraryRepository @Inject constructor(
         cache.saveLists("lists:$owner", list)
     }
     private val coverPrefs = context.getSharedPreferences("playlist_covers", Context.MODE_PRIVATE)
+    private val namePrefs = context.getSharedPreferences("playlist_names", Context.MODE_PRIVATE)
+    private val albumPrefs = context.getSharedPreferences("saved_albums_cache", Context.MODE_PRIVATE)
+    private val albumJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+    /** 资料库本地顺序（跨平台），只排非默认收藏的歌单。 */
     private val orderPrefs = context.getSharedPreferences("library_order", Context.MODE_PRIVATE)
     private fun localOrder(): List<String> = orderPrefs.getString("ids", null)?.split("\n")?.filter { it.isNotBlank() }.orEmpty()
     private val coverDir: File by lazy { File(context.filesDir, "covers").apply { mkdirs() } }
+
+    internal fun notifyBackupRestored() { _libraryVersion.value++ }
+
+    private val _savedAlbums = kotlinx.coroutines.flow.MutableStateFlow<List<app.qsmusic.core.model.Album>>(
+        runCatching {
+            albumPrefs.getString("items", null)?.let {
+                albumJson.decodeFromString<List<app.qsmusic.core.model.Album>>(it)
+            }
+        }.getOrNull().orEmpty(),
+    )
+    val savedAlbumsFlow: kotlinx.coroutines.flow.StateFlow<List<app.qsmusic.core.model.Album>> = _savedAlbums
+    private val albumLock = kotlinx.coroutines.sync.Mutex()
+    @Volatile private var albumsLoaded = false
 
     @Volatile private var recommended: Pair<LocalDate, List<Playlist>>? = null
     @Volatile private var recommendationOwners: Map<Source, String> = emptyMap()
     @Volatile private var recommendedByPlatform: Pair<LocalDate, Map<Source, List<Playlist>>>? = null
 
+    /** 网易云原生的每日推荐歌单，一天拉一次。 */
     suspend fun recommendPlaylists(refresh: Boolean = false): List<Playlist> {
         val today = LocalDate.now()
         recommended?.takeIf { !refresh && it.first == today }?.let { return it.second }
@@ -121,9 +139,13 @@ class LibraryRepository @Inject constructor(
 
     fun cachedRecommendPlaylists(): List<Playlist>? = recommended?.takeIf { it.first == LocalDate.now() }?.second
 
+    /**
+     * 拉取各已启用平台的推荐歌单（主页「来自 XX」独立分平台横向滚动）。
+     */
     suspend fun recommendPlaylistsByPlatform(refresh: Boolean = false): Map<Source, List<Playlist>> = kotlinx.coroutines.supervisorScope {
         val today = LocalDate.now()
         val cfg = settings.currentSettings()
+        // 缓存按「当天 + 当时能拉的平台」记；之后新登录 / 新启用的平台只补拉它自己，不再整天只剩第一次的结果。
         val owners = Source.entries.associateWith(::owner)
         val session = spotifyAuth.sessionKey
         val cached = if (refresh) emptyMap() else cachedRecommendPlaylistsByPlatform()
@@ -170,6 +192,7 @@ class LibraryRepository @Inject constructor(
         out
     }
 
+    /** 单平台强制刷新主页「来自 XX」推荐歌单栏，不影响其他平台。 */
     suspend fun refreshPlatformRecommendations(src: Source): List<Playlist> {
         val session = owner(src)
         val online = when (src) {
@@ -230,8 +253,12 @@ class LibraryRepository @Inject constructor(
             it.filterKeys { src -> recommendationOwners[src] == owner(src) }
         }
 
+    /** 返回所有已登录且启用「歌单与收藏」平台的默认喜欢歌单（按平台优先级排序）。 */
     fun allLikedPlaylists(): List<Playlist> = mergedPlaylists().orEmpty().filter { it.isLiked }
 
+    /**
+     * 海库随播——汇总全部已启用平台的喜欢歌单 + 用户长按标记为「作为海库随播的库」的歌单，去重并随机打乱。
+     */
     suspend fun buildSeaLibraryPool(): List<Track> = kotlinx.coroutines.supervisorScope {
         val cfg = settings.currentSettings()
         val all = mergedPlaylists().orEmpty()
@@ -256,6 +283,10 @@ class LibraryRepository @Inject constructor(
         pool.distinctBy { TrackIdentity.canonicalKey(it) }.shuffled()
     }
 
+    /**
+     * 今日「平台推荐」——汇总每个已启用平台今日的默认主要推荐歌单的所有曲目，
+     * 首次打乱并按当日日期存档，同日内保持稳定排序不变（除非曲目内容有变化）。
+     */
     /** Use an actual upcoming queue when available, then the platform's own daily or playlist feed. */
     suspend fun platformQueue(sources: List<Source>, seed: Track?): List<Track> = kotlinx.coroutines.supervisorScope {
         val jobs = sources.map { src -> async {
@@ -307,7 +338,7 @@ class LibraryRepository @Inject constructor(
         val orderedSources = cfg.playbackPriority.filter { it in byPlatform.keys } +
             byPlatform.keys.filter { it !in cfg.playbackPriority }
         for (src in orderedSources) {
-            if (src == Source.Netease) continue
+            if (src == Source.Netease) continue // 网易云主推荐用每日推荐歌曲
             if (!cfg.isFeatureEnabled(src, PlatformFeature.Playback)) continue
             val primary = byPlatform[src]?.firstOrNull() ?: continue
             jobs += async { runCatching { playlistTracks(primary.id, refresh = false).take(30) }.getOrDefault(emptyList()) }
@@ -319,16 +350,22 @@ class LibraryRepository @Inject constructor(
         recommend.getOrUpdateDailyPlatformArchive(merged, today)
     }
 
+    /**
+     * 我们自己的智能每日推荐歌单（持久化 + 增量学习）。
+     */
     suspend fun smartDailyRecommendations(forceRefresh: Boolean = false): List<Track> {
         val cfg = settings.currentSettings()
         val allowed = Source.entries.filter { cfg.isFeatureEnabled(it, PlatformFeature.Playback) }.toSet()
+        // 吸收手头的种子（近期听歌 + 缓存平台日推）
         val seeds = buildList {
             addAll(memory.history.value)
             cachedDailySongs()?.let { addAll(it) }
             recommend.getDailyPlatformArchive(LocalDate.now().toString())?.let { addAll(it) }
         }
+        // 喜欢歌单里的歌按「喜欢」记（以前当普通候选，喜欢信号丢了）；每个歌单取前 80 首。
         val liked = allLikedPlaylists().flatMap { p -> storedPlaylistTracks(p.id).orEmpty().take(80) }
         if (liked.isNotEmpty()) runCatching { recommend.ingestCandidates(liked, baselineBoost = 0.3, markLiked = true) }
+        // 发现——偏好最高的几位艺人，在网易云搜他们的歌补进候选（每天第一次生成时做，失败不影响）。
         if (forceRefresh || recommend.cachedDailySmartPlaylist() == null) {
             val names = runCatching { recommend.topArtistNames(4) }.getOrDefault(emptyList())
             val discovered = kotlinx.coroutines.coroutineScope {
@@ -345,6 +382,7 @@ class LibraryRepository @Inject constructor(
         return result
     }
 
+    /** 本地每一次播放（新的在前）接上网易云的听歌记录。 */
     fun mergeRecent(remote: List<Track>?): List<Track> = (memory.history.value + remote.orEmpty()).distinctBy { it.key }
 
     val localHistory get() = memory.history
@@ -354,11 +392,13 @@ class LibraryRepository @Inject constructor(
     @Volatile private var daily: Pair<LocalDate, List<Track>>? = null
     @Volatile private var recent: List<Track>? = null
 
+    // 资料库可编辑，改动先改本地缓存再提交对应平台；[libraryVersion] 让各页面重新读取。
     private val _libraryVersion = kotlinx.coroutines.flow.MutableStateFlow(0)
     val libraryVersion: kotlinx.coroutines.flow.StateFlow<Int> = _libraryVersion
     @Volatile private var neteaseOrdered: List<Playlist>? = null
     @Volatile private var kugouOrdered: List<Playlist>? = null
     @Volatile private var spotifyOrdered: List<Playlist>? = null
+    // QQ 音乐、Apple Music 的歌单（只读）。
     @Volatile private var qqOrdered: List<Playlist>? = null
     @Volatile private var appleOrdered: List<Playlist>? = null
     @Volatile private var youtubeOrdered: List<Playlist>? = null
@@ -366,12 +406,40 @@ class LibraryRepository @Inject constructor(
     @Volatile private var qishuiOrdered: List<Playlist>? = null
     @Volatile private var localOrdered: List<Playlist>? = null
 
-    private fun applyCustomCover(p: Playlist): Playlist {
+    private fun applyCustomStyle(p: Playlist): Playlist {
         if (p.isLiked) return p
-        val path = coverPrefs.getString(p.id, null) ?: return p
-        return if (File(path).exists()) p.copy(coverUrl = Uri.fromFile(File(path)).toString()) else p
+        var out = p
+        val customName = namePrefs.getString(p.id, null)?.takeIf { it.isNotBlank() }
+        if (customName != null) out = out.copy(name = customName)
+        val path = coverPrefs.getString(p.id, null)
+        if (path != null && File(path).exists()) {
+            out = out.copy(coverUrl = Uri.fromFile(File(path)).toString())
+        }
+        return out
     }
 
+    fun hasCustomStyle(playlistId: String): Boolean {
+        if (namePrefs.contains(playlistId)) return true
+        val path = coverPrefs.getString(playlistId, null)
+        return path != null && File(path).exists()
+    }
+
+    private fun replaceInLists(updated: Playlist) {
+        playlists[updated.id] = updated
+        when (updated.source) {
+            Source.Spotify -> spotifyOrdered = spotifyOrdered?.map { if (it.id == updated.id) updated else it }
+            Source.Netease -> neteaseOrdered = neteaseOrdered?.map { if (it.id == updated.id) updated else it }
+            Source.QQ -> qqOrdered = qqOrdered?.map { if (it.id == updated.id) updated else it }
+            Source.Kugou -> kugouOrdered = kugouOrdered?.map { if (it.id == updated.id) updated else it }
+            Source.AppleMusic -> appleOrdered = appleOrdered?.map { if (it.id == updated.id) updated else it }
+            Source.YouTube -> youtubeOrdered = youtubeOrdered?.map { if (it.id == updated.id) updated else it }
+            Source.Bilibili -> bilibiliOrdered = bilibiliOrdered?.map { if (it.id == updated.id) updated else it }
+            Source.Qishui -> qishuiOrdered = qishuiOrdered?.map { if (it.id == updated.id) updated else it }
+            Source.Local -> localOrdered = localOrdered?.map { if (it.id == updated.id) updated else it }
+        }
+    }
+
+    /** 所有平台的默认收藏歌单（isLiked）始终排在最前面。 */
     private fun mergedPlaylists(): List<Playlist>? {
         val n = neteaseOrdered
         val s = spotifyOrdered
@@ -379,17 +447,19 @@ class LibraryRepository @Inject constructor(
         val a = appleOrdered
         val y = youtubeOrdered
         if (n == null && s == null && q == null && a == null && y == null && kugouOrdered == null && bilibiliOrdered == null && qishuiOrdered == null && localOrdered == null) return null
-        val raw = (localOrdered.orEmpty() + n.orEmpty() + s.orEmpty() + q.orEmpty() + a.orEmpty() + y.orEmpty() + kugouOrdered.orEmpty() + bilibiliOrdered.orEmpty() + qishuiOrdered.orEmpty()).map(::applyCustomCover)
+        val raw = (localOrdered.orEmpty() + n.orEmpty() + s.orEmpty() + q.orEmpty() + a.orEmpty() + y.orEmpty() + kugouOrdered.orEmpty() + bilibiliOrdered.orEmpty() + qishuiOrdered.orEmpty()).map(::applyCustomStyle)
         val likedOrder = orderPrefs.getString("likedIds", null)?.split("\n").orEmpty()
         val liked = raw.filter { it.isLiked }.sortedBy { p -> likedOrder.indexOf(p.id).takeIf { it >= 0 } ?: Int.MAX_VALUE }
         val others = raw.filterNot { it.isLiked }
         val order = localOrder()
         if (order.isEmpty()) return liked + others
         val rank = order.withIndex().associate { it.value to it.index }
+        // 没排过的（新出现的）歌单放在最前，其余按用户排好的顺序。
         val (known, fresh) = others.partition { it.id in rank }
         return liked + fresh + known.sortedBy { rank.getValue(it.id) }
     }
 
+    /** 拉取单平台或双平台歌单；[neteaseUserId] 为 null 时只拉 Spotify（若已登录）。同时遵守「启用内容」开关。 */
     suspend fun allPlaylists(neteaseUserId: Long?, refresh: Boolean = false): List<Playlist> = listLock.withLock {
         val cfg = settings.currentSettings()
         val jobs = mutableListOf<Source>()
@@ -440,25 +510,108 @@ class LibraryRepository @Inject constructor(
         mergedPlaylists().orEmpty()
     }
 
+    /** 兼容旧调用（网易云「我喜欢的音乐」等）。 */
     suspend fun userPlaylists(userId: Long, refresh: Boolean = false): List<Playlist> = allPlaylists(userId, refresh)
 
     fun cachedPlaylists(): List<Playlist>? = mergedPlaylists()
 
-    suspend fun setPlaylistCover(playlist: Playlist, sourceUri: Uri): Playlist = withContext(Dispatchers.IO) {
+    /** 更换歌单封面：支持上传的平台（自建 Spotify 歌单）自动上传云端，其余保存在本地。 */
+    suspend fun setPlaylistCover(playlist: Playlist, sourceUri: Uri): Pair<Playlist, Boolean> = withContext(Dispatchers.IO) {
         val file = File(coverDir, "${safeName(playlist.id)}_${System.currentTimeMillis()}.jpg")
         coverPrefs.getString(playlist.id, null)?.let { old -> runCatching { File(old).delete() } }
-        context.contentResolver.openInputStream(sourceUri)?.use { input ->
-            file.outputStream().use { output -> input.copyTo(output) }
-        } ?: throw java.io.IOException(UiText.CanTReadSelectedImage())
+        val rawBytes = context.contentResolver.openInputStream(sourceUri)?.use { it.readBytes() }
+            ?: throw java.io.IOException(UiText.CanTReadSelectedImage())
+        file.writeBytes(rawBytes)
+
+        var uploaded = false
+        if (playlist.source == Source.Spotify && !playlist.subscribed && !playlist.isLiked) {
+            runCatching {
+                val bmp = android.graphics.BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
+                if (bmp != null) {
+                    val maxDim = 640
+                    val scale = minOf(1f, maxDim.toFloat() / maxOf(bmp.width, bmp.height).coerceAtLeast(1))
+                    val scaled = if (scale < 1f) {
+                        android.graphics.Bitmap.createScaledBitmap(
+                            bmp,
+                            (bmp.width * scale).toInt().coerceAtLeast(1),
+                            (bmp.height * scale).toInt().coerceAtLeast(1),
+                            true,
+                        )
+                    } else bmp
+                    var quality = 85
+                    var jpegBytes: ByteArray
+                    do {
+                        val bos = java.io.ByteArrayOutputStream()
+                        scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, bos)
+                        jpegBytes = bos.toByteArray()
+                        quality -= 10
+                    } while (jpegBytes.size > 180_000 && quality >= 35)
+                    if (scaled !== bmp) scaled.recycle()
+                    bmp.recycle()
+                    val b64 = android.util.Base64.encodeToString(jpegBytes, android.util.Base64.NO_WRAP)
+                    spotify.uploadPlaylistCover(playlist.id, b64)
+                    uploaded = true
+                }
+            }
+        }
+
         coverPrefs.edit().putString(playlist.id, file.absolutePath).apply()
         val updated = playlist.copy(coverUrl = Uri.fromFile(file).toString())
-        playlists[playlist.id] = updated
-        neteaseOrdered = neteaseOrdered?.map { if (it.id == playlist.id) updated else it }
-        spotifyOrdered = spotifyOrdered?.map { if (it.id == playlist.id) updated else it }
+        replaceInLists(updated)
         _libraryVersion.value++
-        updated
+        updated to uploaded
     }
 
+    /** 恢复平台原样式：清除本地自定义名称与封面，重新读取云端平台样式并覆盖。 */
+    suspend fun restorePlaylistStyle(playlist: Playlist, neteaseUserId: Long?): Playlist {
+        namePrefs.edit().remove(playlist.id).apply()
+        coverPrefs.getString(playlist.id, null)?.let { old -> runCatching { File(old).delete() } }
+        coverPrefs.edit().remove(playlist.id).apply()
+        if (playlist.source != Source.Local) {
+            runCatching { allPlaylists(neteaseUserId, refresh = true) }
+        }
+        val restored = playlists[playlist.id]?.let(::applyCustomStyle) ?: playlist
+        _libraryVersion.value++
+        return restored
+    }
+
+    /** 读取各平台已收藏专辑（网易云 + Spotify），并在本地缓存。 */
+    suspend fun loadSavedAlbums(neteaseUserId: Long?, refresh: Boolean = false): List<app.qsmusic.core.model.Album> = albumLock.withLock {
+        if (albumsLoaded && !refresh && _savedAlbums.value.isNotEmpty()) return _savedAlbums.value
+        val cfg = settings.currentSettings()
+        val fetched = coroutineScope {
+            val neteaseJob = if (neteaseUserId != null && cfg.isFeatureEnabled(Source.Netease, PlatformFeature.Library)) {
+                async { runCatching { netease.subscribedAlbums(50) }.getOrNull() }
+            } else null
+            val spotifyJob = if (spotifyAuth.loggedIn.value && cfg.isFeatureEnabled(Source.Spotify, PlatformFeature.Library)) {
+                async { runCatching { spotify.savedAlbums(50) }.getOrNull() }
+            } else null
+            val net = neteaseJob?.await()
+            val sp = spotifyJob?.await()
+            if (net == null && sp == null) null else (net.orEmpty() + sp.orEmpty())
+        }
+        if (fetched != null) {
+            albumsLoaded = true
+            _savedAlbums.value = fetched
+            runCatching { albumPrefs.edit().putString("items", albumJson.encodeToString(fetched)).apply() }
+            _libraryVersion.value++
+        }
+        _savedAlbums.value
+    }
+
+    fun onAlbumSubscribedChanged(album: app.qsmusic.core.model.Album, subscribed: Boolean) {
+        val current = _savedAlbums.value
+        val next = if (subscribed) {
+            listOf(album) + current.filterNot { it.id == album.id && it.source == album.source }
+        } else {
+            current.filterNot { it.id == album.id && it.source == album.source }
+        }
+        _savedAlbums.value = next
+        runCatching { albumPrefs.edit().putString("items", albumJson.encodeToString(next)).apply() }
+        _libraryVersion.value++
+    }
+
+    /** 新建歌单（支持本地歌单、网易云、Spotify、哔哩哔哩）。 */
     suspend fun createPlaylist(source: Source, name: String, neteaseCreator: String? = null, neteaseUserId: Long? = null): Playlist {
         val created = when (source) {
             Source.Local -> localPlaylists.create(name)
@@ -496,6 +649,7 @@ class LibraryRepository @Inject constructor(
         return created
     }
 
+    /** 添加到歌单（支持本地歌单、网易云、Spotify）。 */
     suspend fun addToPlaylist(playlistId: String, track: Track) {
         if (app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(playlistId)) {
             localPlaylists.addTrack(playlistId, track)
@@ -549,8 +703,10 @@ class LibraryRepository @Inject constructor(
         _libraryVersion.value++
     }
 
+    /** 歌单是否已在资料库里。 */
     fun inLibrary(id: String): Boolean = mergedPlaylists()?.any { it.id == id } == true
 
+    /** 能否把这个歌单加进资料库（网易云收藏 / Spotify 关注）。 */
     fun canAddToLibrary(playlist: Playlist): Boolean = when (playlist.source) {
         Source.Netease -> account.profile.value != null && playlist.creatorId != account.profile.value?.userId
         Source.Spotify -> spotifyAuth.loggedIn.value
@@ -592,37 +748,48 @@ class LibraryRepository @Inject constructor(
         _libraryVersion.value++
     }
 
-    suspend fun renamePlaylist(playlist: Playlist, name: String) {
-        when (playlist.source) {
-            Source.Spotify -> {
-                spotify.renamePlaylist(playlist.id, name)
-                val renamed = playlist.copy(name = name)
-                playlists[playlist.id] = renamed
-                spotifyOrdered = spotifyOrdered?.map { if (it.id == playlist.id) renamed else it }
-            }
-            Source.Netease -> {
-                netease.renamePlaylist(playlist.id, name)
-                val renamed = playlist.copy(name = name)
-                playlists[playlist.id] = renamed
-                neteaseOrdered = neteaseOrdered?.map { if (it.id == playlist.id) renamed else it }
-            }
-            Source.Local -> {
-                if (app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(playlist.id)) {
-                    localPlaylists.rename(playlist.id, name)?.let { renamed ->
-                        playlists[playlist.id] = renamed
-                        localOrdered = localPlaylists.playlists() + listOfNotNull(localMusic.playlistOrNull())
-                    }
+    /** 修改歌单名称：支持上传平台的自建歌单同步到云端，其余保存在本地。返回是否已同步至云端。 */
+    suspend fun renamePlaylist(playlist: Playlist, name: String): Boolean {
+        var uploaded = false
+        when {
+            playlist.source == Source.Local && app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(playlist.id) -> {
+                localPlaylists.rename(playlist.id, name)?.let { renamed ->
+                    playlists[playlist.id] = renamed
+                    localOrdered = localPlaylists.playlists() + listOfNotNull(localMusic.playlistOrNull())
                 }
             }
-            Source.Kugou, Source.QQ, Source.AppleMusic, Source.YouTube, Source.Bilibili, Source.Qishui -> Unit
+            playlist.source == Source.Spotify && !playlist.subscribed && !playlist.isLiked -> {
+                val ok = runCatching { spotify.renamePlaylist(playlist.id, name) }.isSuccess
+                if (ok) {
+                    namePrefs.edit().remove(playlist.id).apply()
+                    uploaded = true
+                } else {
+                    namePrefs.edit().putString(playlist.id, name).apply()
+                }
+                replaceInLists(playlist.copy(name = name))
+            }
+            playlist.source == Source.Netease && !playlist.subscribed && !playlist.isLiked -> {
+                val ok = runCatching { netease.renamePlaylist(playlist.id, name) }.isSuccess
+                if (ok) {
+                    namePrefs.edit().remove(playlist.id).apply()
+                    uploaded = true
+                } else {
+                    namePrefs.edit().putString(playlist.id, name).apply()
+                }
+                replaceInLists(playlist.copy(name = name))
+            }
+            else -> {
+                namePrefs.edit().putString(playlist.id, name).apply()
+                replaceInLists(playlist.copy(name = name))
+            }
         }
         persist(playlist.source)
         _libraryVersion.value++
+        return uploaded
     }
 
     /** Saves a new order for NetEase own playlists. */
-    internal fun notifyBackupRestored() { _libraryVersion.value++ }
-
+    /** 任何平台的歌单都能排；顺序存在本地，网易云自己创建的歌单同时同步到云端。 */
     fun orderLocally(items: List<Playlist>, liked: Boolean) {
         val key = if (liked) "likedIds" else "ids"
         val old = orderPrefs.getString(key, null)?.split("\n").orEmpty()
@@ -640,6 +807,9 @@ class LibraryRepository @Inject constructor(
         }
     }
 
+    // —— 首页「时下流行」。大陆榜（网易云 / QQ / 酷狗）在前，全球榜（Spotify / Apple Music / YouTube）在后；
+    // 只列启用了「播放」的平台；Spotify、Apple Music 的榜单是公开的，未登录也读，播放时换成能播的平台。
+    // network = false 时只读本地缓存，首页先秒开，再联网更新。——
     suspend fun charts(network: Boolean): List<Pair<Playlist, List<Track>>> = kotlinx.coroutines.supervisorScope {
         val cfg = settings.currentSettings()
         val defs = CHARTS.filter { p -> cfg.isFeatureEnabled(p.source, PlatformFeature.Playback) }
@@ -659,7 +829,7 @@ class LibraryRepository @Inject constructor(
     }
 
     /** A playlist seen earlier in this session. */
-    fun cachedPlaylist(id: String): Playlist? = playlists[id]?.let(::applyCustomCover)
+    fun cachedPlaylist(id: String): Playlist? = playlists[id]?.let(::applyCustomStyle)
 
     fun cachedPlaylistTracks(id: String) = tracks[bucket(id)]
 
@@ -676,6 +846,7 @@ class LibraryRepository @Inject constructor(
 
     private val detailJobs = ConcurrentHashMap<String, kotlinx.coroutines.Job>()
 
+    /** Spotify 歌单拿到的曲目常常只有歌名（嵌入页回退），后台逐首补齐封面与艺人，播放队列和迷你条也能用上。 */
     private fun fillSpotifyDetails(id: String, list: List<Track>) {
         val missing = list.filter { it.coverUrl == null || it.artists.none { a -> a.id.isNotBlank() } }
         if (missing.isEmpty()) return
@@ -722,6 +893,7 @@ class LibraryRepository @Inject constructor(
         _libraryVersion.value++
     }
 
+    /** 拉取最新歌单曲目并刷新本地缓存。 */
     suspend fun playlistTracks(id: String, refresh: Boolean = true): List<Track> {
         val key = bucket(id)
         if (!refresh) storedPlaylistTracks(id)?.let { return it }
@@ -757,6 +929,7 @@ class LibraryRepository @Inject constructor(
     }
 
     private companion object {
+        /** 首页「时下流行」的榜单。名称用各平台自己的叫法。 */
         val CHARTS = listOf(
             Playlist(Source.Netease, "19723756", "飙升榜", null, 0, null),
             Playlist(Source.QQ, "qq:top:26", "热歌榜", null, 0, null),
@@ -773,6 +946,7 @@ class LibraryRepository @Inject constructor(
 
     private fun safeName(id: String): String = id.replace(Regex("[^a-zA-Z0-9_-]"), "_")
 
+    /** The NetEase account's "我喜欢的音乐" playlist. */
     suspend fun likedPlaylist(userId: Long): Playlist? {
         val list = neteaseOrdered ?: allPlaylists(userId).filter { it.source == Source.Netease }
         return list.firstOrNull { it.isLiked } ?: list.firstOrNull()

@@ -1,18 +1,15 @@
 <resources>
     <string-array name="release_highlights">
         <item>Nouveautés</item>
-        <item>Un aperçu des nouveautés</item>
-        <item>Vous le voyez ici. Désactivez-le à tout moment.</item>
-        <item>Paroles repensées</item>
-        <item>Plus de détails, d’animations et de réglages.</item>
-        <item>Lecture NetEase améliorée</item>
-        <item>Moins de coupures et d’erreurs de liens audio.</item>
-        <item>Moteur local à la demande</item>
-        <item>Installez le moteur et les modèles séparément pour alléger l’application.</item>
-        <item>Barre de navigation personnalisable</item>
-        <item>Choisissez les onglets à afficher. Votre profil reste accessible.</item>
-        <item>Performances et stabilité améliorées</item>
-        <item>Corrections mineures</item>
+        <item>Spotify Soloist</item>
+        <item>Un nouveau mode de lecture Spotify sans WebView, entièrement amélioré.</item>
+        <item>L’accueil prend désormais en charge le mode clair</item>
+        <item>Normalisation du volume optimisée</item>
+        <item>Si vous l’aviez activée avant, ses défauts sont enfin corrigés.</item>
+        <item>Retour à la ligne amélioré pour les paroles</item>
+        <item>Fini les coupures maladroites en plein mot.</item>
+        <item>Nombreuses améliorations d’interface</item>
+        <item>Corrections de divers détails</item>
         <item>Compris</item>
     </string-array>
 </resources>

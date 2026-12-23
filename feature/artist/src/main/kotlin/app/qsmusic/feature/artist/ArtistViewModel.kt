@@ -32,7 +32,7 @@ import javax.inject.Inject
 data class ArtistUiState(
     val profile: ArtistProfile? = null,
     val order: ArtistSongOrder = ArtistSongOrder.Hot,
-
+    /** null until the first page arrives. */
     val tracks: List<Track>? = null,
     val total: Int = 0,
     val hasMore: Boolean = false,
@@ -41,6 +41,10 @@ data class ArtistUiState(
     val currentKey: String? = null,
 )
 
+/**
+ * The full catalogue of one artist (QsMusic pain point: Spotify only lists the top 10).
+ * Songs arrive 100 at a time; the list asks for the next page when it scrolls to the end.
+ */
 @HiltViewModel
 class ArtistViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
@@ -87,7 +91,7 @@ class ArtistViewModel @Inject constructor(
                     content.update { s ->
                         if (s.order != order) return@update s
                         val merged = (if (reset) emptyList() else s.tracks.orEmpty()) + page.tracks
-
+                        // The same song can show up on two pages when the ranking shifts; keep the first.
                         s.copy(tracks = merged.distinctBy { it.key }, total = page.total, hasMore = page.hasMore, loadingMore = false)
                     }
                 }
@@ -110,25 +114,33 @@ class ArtistViewModel @Inject constructor(
 
 data class ArtistOverviewState(
     val profile: ArtistProfile? = null,
+    /** 歌曲排行（第一页的前 20 首）；null 表示还在加载。 */
     val topSongs: List<Track>? = null,
     val albums: List<Album>? = null,
     val error: String? = null,
     val currentKey: String? = null,
+    /** 是否已收藏这位艺人；null 表示还不知道（未登录或没查到）。 */
     val followed: Boolean? = null,
     val message: String? = null,
     val artistArt: MotionArtworkRepository.ArtistArt? = null,
     val animatedArtwork: Boolean = true,
 ) {
+    /** 最新发行：所有专辑和单曲里发行日期最近的一张。 */
     val latest: Album? get() = albums?.maxByOrNull { it.publishTime }?.takeIf { it.publishTime > 0 }
     val fullAlbums: List<Album> get() = albums.orEmpty().filterNot { it.isSingleOrEp }.sortedByDescending { it.publishTime }
     val singles: List<Album> get() = albums.orEmpty().filter { it.isSingleOrEp }.sortedByDescending { it.publishTime }
 
+    /** 歌曲排行每行的小字「专辑 · 年份」：年份从艺人的专辑列表里按专辑 id 查。 */
     fun caption(track: Track): String {
         val year = albums?.firstOrNull { it.id == track.albumId }?.publishTime?.takeIf { it > 0 }?.let { UiText.Year(releaseYearOf(it)) }
         return listOfNotNull(track.album.takeIf { it.isNotBlank() }, year).joinToString(" · ")
     }
 }
 
+/**
+ * 艺人页：通栏头图 → 名字 → 关于 · 播放 · 收藏 →
+ * 歌曲排行 → 最新发行 → 专辑 → 单曲和 EP → 关于。
+ */
 @HiltViewModel
 class ArtistOverviewViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
@@ -206,11 +218,13 @@ class ArtistOverviewViewModel @Inject constructor(
 
     fun enqueue(track: Track) { player.enqueue(listOf(track).withLx(lxId)); content.update { it.copy(message = UiText.AddedToQueue()) } }
 
+    /** 「切换源」能去的其它平台。 */
     fun switchTargets(): List<app.qsmusic.core.model.Source> {
         val here = artists.source(artistId)
         return artists.infoSources() - here
     }
 
+    /** 在 [target] 上找同名艺人，找到就交给 [open]。 */
     fun switchSource(target: app.qsmusic.core.model.Source, open: (String) -> Unit) {
         val name = content.value.profile?.name ?: return
         viewModelScope.launch {
@@ -220,6 +234,7 @@ class ArtistOverviewViewModel @Inject constructor(
         }
     }
 
+    /** 星标：收藏 / 取消收藏艺人（先改界面，失败再改回来）。 */
     fun toggleFollow() {
         val now = content.value.followed ?: false
         content.update { it.copy(followed = !now) }
@@ -238,16 +253,19 @@ data class AlbumUiState(
     val tracks: List<Track>? = null,
     val error: String? = null,
     val currentKey: String? = null,
+    /** 同一位艺人的其它专辑（「更多 xx 的作品」）。 */
     val more: List<Album> = emptyList(),
     val subscribed: Boolean? = null,
     val message: String? = null,
 )
 
+/** 专辑页。 */
 @HiltViewModel
 class AlbumViewModel @Inject constructor(
     private val saver: app.qsmusic.core.data.artwork.CoverSaver,
     savedStateHandle: SavedStateHandle,
     private val artists: ArtistRepository,
+    private val library: app.qsmusic.core.data.library.LibraryRepository,
     private val player: PlayerController,
 ) : ViewModel() {
     private val lxId: String? = savedStateHandle["lxId"]
@@ -303,11 +321,13 @@ class AlbumViewModel @Inject constructor(
 
     fun enqueue(track: Track) { player.enqueue(listOf(track).withLx(lxId)); content.update { it.copy(message = UiText.AddedToQueue()) } }
 
+    /** 「切换源」能去的其它平台。 */
     fun switchTargets(): List<app.qsmusic.core.model.Source> {
         val here = artists.source(albumId)
         return artists.infoSources() - here
     }
 
+    /** 在 [target] 上找同一张专辑，找到就交给 [open]。 */
     fun switchSource(target: app.qsmusic.core.model.Source, open: (String) -> Unit) {
         val album = content.value.album ?: return
         viewModelScope.launch {
@@ -317,12 +337,17 @@ class AlbumViewModel @Inject constructor(
         }
     }
 
+    /** 「+」：把专辑加入（或移出）资料库。 */
     fun toggleSubscribe() {
         val now = content.value.subscribed ?: false
+        val album = content.value.album
         content.update { it.copy(subscribed = !now) }
         viewModelScope.launch {
             runCatching { artists.setAlbumSubscribed(albumId, !now) }
-                .onSuccess { content.update { it.copy(message = if (!now) UiText.AddedToLibrary() else UiText.RemovedFromLibrary()) } }
+                .onSuccess {
+                    if (album != null) library.onAlbumSubscribedChanged(album, !now)
+                    content.update { it.copy(message = if (!now) UiText.AddedToLibrary() else UiText.RemovedFromLibrary()) }
+                }
                 .onFailure { e -> content.update { it.copy(subscribed = now, message = UiText.ActionFailed() + ": " + (e.message ?: UiText.SignInTo(UiText.NetEaseMusic()))) } }
         }
     }

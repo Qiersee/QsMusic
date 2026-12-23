@@ -55,13 +55,17 @@ internal fun ManualLyricsContent(
     track: Track,
     player: PlayerViewModel,
     onDismiss: () -> Unit,
+    importTimedLabel: String? = null,
+    onImportTimed: (() -> Unit)? = null,
+    importLyricsLabel: String? = null,
+    onImportLyrics: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val words = androidx.compose.ui.res.stringArrayResource(app.qsmusic.feature.player.R.array.player_lyrics_menu)
     val scope = rememberCoroutineScope()
     val fieldBg = foreground.copy(alpha = .09f)
 
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by remember { mutableIntStateOf(0) } // 0 = 搜索匹配, 1 = 粘贴 LRC
     val hasCustom = remember(track.key) { player.hasCustomLyrics(track.key) }
 
     var query by remember(track.key) {
@@ -96,10 +100,11 @@ internal fun ManualLyricsContent(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // 顶部两段切换
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(50))
                     .background(fieldBg)
                     .padding(3.dp),
             ) {
@@ -108,7 +113,7 @@ internal fun ManualLyricsContent(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(50))
                             .background(if (selected) foreground.copy(alpha = .16f) else Color.Transparent)
                             .clickable { tab = idx }
                             .padding(vertical = 8.dp),
@@ -121,6 +126,54 @@ internal fun ManualLyricsContent(
                             ),
                             color = if (selected) foreground else foreground.copy(alpha = .72f),
                         )
+                    }
+                }
+            }
+
+            if (onImportTimed != null || onImportLyrics != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (onImportTimed != null && !importTimedLabel.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(fieldBg)
+                                .clickable(onClick = onImportTimed)
+                                .padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                importTimedLabel,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                                color = foreground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (onImportLyrics != null && !importLyricsLabel.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(fieldBg)
+                                .clickable(onClick = onImportLyrics)
+                                .padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                importLyricsLabel,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                                color = foreground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -153,6 +206,7 @@ internal fun ManualLyricsContent(
             }
 
             if (tab == 0) {
+                // 搜索框
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -162,9 +216,9 @@ internal fun ManualLyricsContent(
                         modifier = Modifier
                             .weight(1f)
                             .height(42.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(50))
                             .background(fieldBg)
-                            .padding(horizontal = 12.dp),
+                            .padding(horizontal = 16.dp),
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         BasicTextField(
@@ -188,74 +242,81 @@ internal fun ManualLyricsContent(
                     Box(
                         modifier = Modifier
                             .height(42.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(50))
                             .background(Qs.colors.accent)
                             .clickable { runSearch() }
-                            .padding(horizontal = 16.dp),
+                            .padding(horizontal = 18.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(app.qsmusic.core.model.UiText.Search(), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
                     }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 160.dp, max = 320.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    when {
-                        searching -> CircularProgressIndicator(color = Qs.colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
-                        candidates.isEmpty() && searchedOnce -> Text(words[5], style = MaterialTheme.typography.bodyMedium, color = foreground.copy(alpha = .72f))
-                        else -> LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                            items(candidates, key = { "${it.source.name}:${it.id}" }) { item ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable {
-                                            player.applyLyricCandidate(track.key, item)
-                                            onDismiss()
-                                        }
-                                        .padding(horizontal = 6.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    PlatformLogo(item.source, size = 18.dp, color = foreground.copy(alpha = .72f))
-                                    Spacer(Modifier.width(10.dp))
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                // 候选列表（直接随外层 Sheet 滚动，避免嵌套 LazyColumn 被截断）
+                when {
+                    searching -> Box(
+                        modifier = Modifier.fillMaxWidth().height(120.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(color = Qs.colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+                    }
+                    candidates.isEmpty() && searchedOnce -> Box(
+                        modifier = Modifier.fillMaxWidth().height(100.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(words[5], style = MaterialTheme.typography.bodyMedium, color = foreground.copy(alpha = .72f))
+                    }
+                    else -> Column(modifier = Modifier.fillMaxWidth()) {
+                        candidates.forEachIndexed { idx, item ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        player.applyLyricCandidate(track.key, item)
+                                        onDismiss()
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                PlatformLogo(item.source, size = 18.dp, color = foreground.copy(alpha = .72f))
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        item.title,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                        color = foreground,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    val meta = listOf(item.artist, item.album).filter { it.isNotBlank() }.joinToString(" · ")
+                                    if (meta.isNotEmpty()) {
                                         Text(
-                                            item.title,
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                            color = foreground,
+                                            meta,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = foreground.copy(alpha = .72f),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
-                                        val meta = listOf(item.artist, item.album).filter { it.isNotBlank() }.joinToString(" · ")
-                                        if (meta.isNotEmpty()) {
-                                            Text(
-                                                meta,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = foreground.copy(alpha = .72f),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                    if (item.durationMs > 0L) {
-                                        val sec = (item.durationMs / 1000L).toInt()
-                                        Text(
-                                            "%d:%02d".format(sec / 60, sec % 60),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = foreground.copy(alpha = .55f),
-                                        )
                                     }
                                 }
+                                if (item.durationMs > 0L) {
+                                    val sec = (item.durationMs / 1000L).toInt()
+                                    Text(
+                                        "%d:%02d".format(sec / 60, sec % 60),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = foreground.copy(alpha = .55f),
+                                    )
+                                }
+                            }
+                            if (idx < candidates.lastIndex) {
                                 HorizontalDivider(color = foreground.copy(alpha = .11f))
                             }
                         }
                     }
                 }
             } else {
+                // 粘贴 LRC 编辑区
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

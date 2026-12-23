@@ -2,6 +2,9 @@
     <string name="player_audio_info">오디오 정보</string>
     <string name="player_quality">음질 선택</string>
     <string name="player_source">음원</string>
+    <string name="player_playback_method">재생 방식</string>
+    <string name="player_pcm_output">오디오 출력</string>
+    <string name="player_stream_quality">스트리밍 음질</string>
     <string name="player_codec">코덱</string>
     <string name="player_sample_rate">샘플 레이트</string>
     <string name="player_bitrate">비트레이트</string>

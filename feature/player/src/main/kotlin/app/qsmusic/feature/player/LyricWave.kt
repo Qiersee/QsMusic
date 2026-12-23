@@ -118,8 +118,8 @@ internal fun Modifier.lyricWave(
     return drawWithContent {
         val curve = wave()
         val t = if (curve == null) 1f else progress()
-        val w = size.width.roundToInt()
-        val h = size.height.roundToInt()
+        val w = kotlin.math.ceil(size.width).toInt()
+        val h = kotlin.math.ceil(size.height).toInt()
         val rows = bounds.rows
         if (curve == null || t <= 0f || t >= 1f || w < 2 || h < 2 || h > 480.dp.toPx() || rows.isEmpty()) {
             drawContent()

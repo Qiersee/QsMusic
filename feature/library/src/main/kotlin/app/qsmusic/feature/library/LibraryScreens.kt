@@ -93,6 +93,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -129,25 +130,31 @@ import app.qsmusic.core.model.Source
 import coil3.compose.AsyncImage
 import kotlin.math.roundToInt
 
+/**
+ * 资料库：
+ * - 收藏歌单默认排第一位，网易云用红底爱心、Spotify 用绿底爱心（强制替换原封面）。
+ * - 筛选顺序：全部 → 网易云 → Spotify → 创建的 → 收藏的。
+ * - 网易云与 Spotify 歌单均支持长按菜单（重命名、更换本地封面、调整顺序、删除 / 移除）。
+ * - 排序保留原宫格 / 列表布局直接拖动，不再割裂跳转。
+ */
 @Composable
 fun LibraryScreen(
     contentPadding: PaddingValues,
     onOpenPlaylist: (Playlist) -> Unit,
     onLogin: () -> Unit,
+    onOpenAlbum: (String) -> Unit = {},
     onOpenRecent: () -> Unit = {},
     onOpenDailyArchives: () -> Unit = {},
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var renaming by remember { mutableStateOf<Playlist?>(null) }
+    var editing by remember { mutableStateOf<Pair<Playlist, Rect?>?>(null) }
     var deleting by remember { mutableStateOf<Playlist?>(null) }
     var creating by remember { mutableStateOf(false) }
-    var coverTarget by remember { mutableStateOf<Playlist?>(null) }
 
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        val target = coverTarget
-        coverTarget = null
+        val target = editing?.first
         if (uri != null && target != null) viewModel.setCover(target, uri)
     }
     val audioPermission = if (android.os.Build.VERSION.SDK_INT >= 33) {
@@ -175,12 +182,13 @@ fun LibraryScreen(
         state = state,
         contentPadding = contentPadding,
         onOpenPlaylist = onOpenPlaylist,
+        onOpenAlbum = onOpenAlbum,
         onLogin = onLogin,
         onFilter = viewModel::setFilter,
         onLayout = viewModel::setLayout,
         onRetry = viewModel::retry,
-        onRename = { renaming = it },
-        onChangeCover = { p -> coverTarget = p; pickImage.launch("image/*") },
+        onRefreshAll = viewModel::refreshAll,
+        onEdit = { p, bounds -> editing = p to bounds },
         onDelete = { deleting = it },
         onReorder = viewModel::startReorder,
         onMoveDraft = viewModel::moveDraft,
@@ -196,7 +204,7 @@ fun LibraryScreen(
     )
 
     if (creating) {
-        CreatePlaylistDialog(
+        CreatePlaylistSheet(
             availableSources = buildList {
                 add(Source.Local)
                 if (state.profile != null) add(Source.Netease)
@@ -210,39 +218,47 @@ fun LibraryScreen(
             creating = false
         }
     }
-    renaming?.let { p ->
-        RenameDialog(p, onDismiss = { renaming = null }) { name ->
-            viewModel.rename(p, name)
-            renaming = null
-        }
+    editing?.let { (initial, sourceBounds) ->
+        val livePlaylist = state.playlists?.firstOrNull { it.id == initial.id } ?: initial
+        PlaylistEditSheet(
+            playlist = livePlaylist,
+            sourceBounds = sourceBounds,
+            onDismiss = { editing = null },
+            onPickCover = { pickImage.launch("image/*") },
+            onRestoreStyle = if (livePlaylist.source != Source.Local) ({
+                viewModel.restoreStyle(livePlaylist)
+            }) else null,
+            onSaveName = { newName ->
+                viewModel.rename(livePlaylist, newName)
+                editing = null
+            },
+        )
     }
     deleting?.let { p ->
-        AlertDialog(
+        app.qsmusic.core.designsystem.component.QsConfirmSheet(
+            title = if (p.subscribed) UiText.RemoveLibraryConfirm() else UiText.DeletePlaylistConfirm(),
+            message = "「${p.name}」",
+            confirmLabel = if (p.subscribed) UiText.Remove() else UiText.Delete(),
+            destructive = true,
+            onConfirm = { viewModel.remove(p); deleting = null },
             onDismissRequest = { deleting = null },
-            title = { Text(if (p.subscribed) UiText.RemoveLibraryConfirm() else UiText.DeletePlaylistConfirm()) },
-            text = { Text("「${p.name}」") },
-            confirmButton = {
-                TextButton({ viewModel.remove(p); deleting = null }) {
-                    Text(if (p.subscribed) UiText.Remove() else UiText.Delete(), color = Color(0xFFFF3B30))
-                }
-            },
-            dismissButton = { TextButton({ deleting = null }) { Text(UiText.Cancel(), color = Qs.colors.accent) } },
-            containerColor = if (Qs.colors.isDark) Color(0xFF2C2C2E) else Color.White,
         )
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun LibraryContent(
     state: LibraryUiState,
     contentPadding: PaddingValues,
     onOpenPlaylist: (Playlist) -> Unit,
+    onOpenAlbum: (String) -> Unit,
     onLogin: () -> Unit,
     onFilter: (LibraryFilter) -> Unit,
     onLayout: (LibraryLayout) -> Unit,
     onRetry: () -> Unit,
-    onRename: (Playlist) -> Unit,
-    onChangeCover: (Playlist) -> Unit,
+    onRefreshAll: () -> Unit,
+    onEdit: (Playlist, Rect) -> Unit,
     onDelete: (Playlist) -> Unit,
     onReorder: () -> Unit,
     onMoveDraft: (Int, Int) -> Unit,
@@ -258,6 +274,7 @@ private fun LibraryContent(
 ) {
     val menu = LocalContextMenu.current
     val haptic = LocalHapticFeedback.current
+    // 网格 / 列表切换先淡出、换排版、再淡入回弹，不再整页瞬间跳变。
     val wantGrid = state.layout == LibraryLayout.Grid
     var grid by remember { mutableStateOf(wantGrid) }
     val swap = remember { Animatable(1f) }
@@ -271,6 +288,37 @@ private fun LibraryContent(
     val reordering = state.reorderDraft != null
     val gridState = rememberLazyGridState()
     OnScrollToTop { gridState.animateScrollToItem(0) }
+
+    fun previewFor(p: Playlist): @Composable () -> Unit = {
+        val inSea = p.id in state.seaLibraryIds
+        val shape = RoundedCornerShape(14.dp)
+        if (grid) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clip(shape)
+                    .background(Qs.colors.secondaryBackground)
+                    .padding(4.dp),
+            ) {
+                PlaylistTile(p, onClick = {}, onLongPress = {}, inSeaShuffle = inSea)
+            }
+        } else {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clip(shape)
+                    .background(Qs.colors.secondaryBackground),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                PlaylistListRow(p, onClick = {}, onLongPress = {}, inSeaShuffle = inSea)
+            }
+        }
+    }
+
+    fun startPeek(p: Playlist, bounds: Rect) {
+        if (reordering) return
+        menu.beginPeek(bounds, previewFor(p))
+    }
 
     fun openMenu(p: Playlist, bounds: Rect) {
         if (reordering) return
@@ -288,26 +336,40 @@ private fun LibraryContent(
                         R.drawable.ic_shuffle,
                     ) { onToggleSeaLibrary(p) },
                 )
+                add(MenuAction("编辑", R.drawable.ic_edit) { onEdit(p, bounds) })
             }
-            if (editableSource) {
-                if (!p.subscribed && !p.isLiked) add(MenuAction(UiText.Rename(), R.drawable.ic_edit) { onRename(p) })
-                if (!p.isLiked) add(MenuAction(UiText.ChangeCover(), R.drawable.ic_palette) { onChangeCover(p) })
-                if (!p.isLiked) {
-                    add(
-                        if (p.subscribed) MenuAction(UiText.RemoveFromLibrary(), R.drawable.ic_trash, destructive = true) { onDelete(p) }
-                        else MenuAction(UiText.DeletePlaylist(), R.drawable.ic_trash, destructive = true) { onDelete(p) },
-                    )
-                }
+            if (editableSource && !p.isLiked) {
+                add(
+                    if (p.subscribed) MenuAction(UiText.RemoveFromLibrary(), R.drawable.ic_trash, destructive = true) { onDelete(p) }
+                    else MenuAction(UiText.DeletePlaylist(), R.drawable.ic_trash, destructive = true) { onDelete(p) },
+                )
             }
             if (!p.isLiked) add(MenuAction(UiText.Reorder(), R.drawable.ic_reorder, onClick = onReorder))
             add(MenuAction(UiText.Hide(), R.drawable.ic_eye_off) { onHide(p) })
         }
         if (actions.isNotEmpty()) {
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            menu.show(bounds, actions, title = p.name)
+            menu.commitMenu(bounds, actions, title = p.name, preview = previewFor(p))
         }
     }
 
+    val pullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
+    androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+        isRefreshing = state.refreshing,
+        onRefresh = onRefreshAll,
+        state = pullState,
+        modifier = Modifier.fillMaxSize(),
+        indicator = {
+            androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
+                state = pullState,
+                isRefreshing = state.refreshing,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = contentPadding.calculateTopPadding() + 6.dp),
+                containerColor = Qs.colors.secondaryBackground,
+                color = Qs.colors.accent,
+            )
+        },
+    ) {
     LazyVerticalGrid(
         state = gridState,
         columns = if (grid) GridCells.Fixed(3) else GridCells.Fixed(1),
@@ -402,6 +464,7 @@ private fun LibraryContent(
             visible == null -> item(key = "loading", span = full) { Loading() }
             else -> Unit
         }
+        // 所有平台的默认收藏歌单（isLiked）一律排在资料库最前面，随后是「每日平台推荐」存档入口与「最近播放」，最后是其余歌单。
         val recent = state.recent
         val likedItems = if (reordering) emptyList() else visible.orEmpty().filter { it.isLiked }
         val nonLikedItems = if (reordering) visible.orEmpty() else visible.orEmpty().filterNot { it.isLiked }
@@ -410,13 +473,13 @@ private fun LibraryContent(
             if (grid) {
                 itemsIndexed(likedItems, key = { _, p -> p.id }) { _, p ->
                     Box(Modifier.animateItem()) {
-                        PlaylistTile(p, onClick = { onOpenPlaylist(p) }, onLongPress = { openMenu(p, it) })
+                        PlaylistTile(p, onClick = { onOpenPlaylist(p) }, onLongPress = { openMenu(p, it) }, onPeek = { startPeek(p, it) }, onCancelPeek = menu::cancelPeek)
                     }
                 }
             } else {
                 itemsIndexed(likedItems, key = { _, p -> p.id }) { _, p ->
                     Box(Modifier.animateItem()) {
-                        PlaylistListRow(p, onClick = { onOpenPlaylist(p) }, onLongPress = { openMenu(p, it) })
+                        PlaylistListRow(p, onClick = { onOpenPlaylist(p) }, onLongPress = { openMenu(p, it) }, onPeek = { startPeek(p, it) }, onCancelPeek = menu::cancelPeek)
                     }
                 }
             }
@@ -462,6 +525,8 @@ private fun LibraryContent(
                         p,
                         onClick = { if (!reordering) onOpenPlaylist(p) },
                         onLongPress = { openMenu(p, it) },
+                        onPeek = if (!reordering) ({ startPeek(p, it) }) else null,
+                        onCancelPeek = menu::cancelPeek,
                         inSeaShuffle = p.id in state.seaLibraryIds,
                     )
                 }
@@ -480,14 +545,60 @@ private fun LibraryContent(
                         showDragHandle = reordering,
                         onClick = { if (!reordering) onOpenPlaylist(p) },
                         onLongPress = { openMenu(p, it) },
+                        onPeek = if (!reordering) ({ startPeek(p, it) }) else null,
+                        onCancelPeek = menu::cancelPeek,
                         inSeaShuffle = p.id in state.seaLibraryIds,
                     )
                 }
             }
         }
+        val albums = state.visibleAlbums
+        if (albums.isNotEmpty() && !reordering) {
+            if (state.filter != LibraryFilter.Albums) {
+                item(key = "albumsHeader", span = full) {
+                    Text(
+                        UiText.Albums(),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = Qs.colors.label,
+                        modifier = Modifier.padding(
+                            start = if (grid) 6.dp else 20.dp,
+                            top = 8.dp,
+                            bottom = if (grid) 0.dp else 4.dp,
+                        ),
+                    )
+                }
+            }
+            if (grid) {
+                itemsIndexed(albums, key = { _, a -> "album:${a.source.name}:${a.id}" }) { _, a ->
+                    val asPlaylist = Playlist(a.source, a.id, a.name, a.coverUrl, a.trackCount, a.artistText)
+                    Box(Modifier.animateItem()) {
+                        PlaylistTile(
+                            asPlaylist,
+                            onClick = { onOpenAlbum(a.id) },
+                            onLongPress = {},
+                            customSubtitle = a.artistText.ifBlank { UiText.Album() },
+                        )
+                    }
+                }
+            } else {
+                itemsIndexed(albums, key = { _, a -> "album:${a.source.name}:${a.id}" }) { _, a ->
+                    val asPlaylist = Playlist(a.source, a.id, a.name, a.coverUrl, a.trackCount, a.artistText)
+                    Box(Modifier.animateItem()) {
+                        PlaylistListRow(
+                            asPlaylist,
+                            onClick = { onOpenAlbum(a.id) },
+                            onLongPress = {},
+                            customSubtitle = a.artistText.ifBlank { UiText.Album() },
+                        )
+                    }
+                }
+            }
+        }
+    }
     }
 }
 
+/** 在原布局（宫格或列表）里直接拖动换位，不切布局、无割裂感。 */
 @Composable
 private fun DraggableWrapper(
     enabled: Boolean,
@@ -498,6 +609,8 @@ private fun DraggableWrapper(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    // 排序模式下按住立刻拿起（不等滑动阈值）。手势只以「是否在排序」为 key：
+    // 以前以 index 为 key，换位一次手势就被重启，拖动会断、会抽一下。
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     var dragging by remember { mutableStateOf(false) }
@@ -558,6 +671,7 @@ private fun DraggableWrapper(
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
                         }
+                        // 松手：从手指所在处弹回格子，不瞬移。
                         val from = Offset(dx, dy)
                         dragging = false
                         scope.launch {
@@ -595,19 +709,85 @@ private fun Playlist.subtitle(): String = when {
     else -> UiText.Playlist() + " · " + UiText.SongCount(trackCount)
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Modifier.pressAndHold(onClick: () -> Unit, onLongPress: (Rect) -> Unit): Modifier {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.96f else 1f, spring(dampingRatio = 0.6f, stiffness = 500f), label = "tilePress")
+private fun Modifier.pressAndHold(
+    onClick: () -> Unit,
+    onLongPress: (Rect) -> Unit,
+    onPeek: ((Rect) -> Unit)? = null,
+    onCancelPeek: (() -> Unit)? = null,
+): Modifier {
+    val latestClick by rememberUpdatedState(onClick)
+    val latestLong by rememberUpdatedState(onLongPress)
+    val latestPeek by rememberUpdatedState(onPeek)
+    val latestCancel by rememberUpdatedState(onCancelPeek)
+    val view = androidx.compose.ui.platform.LocalView.current
+    val scope = rememberCoroutineScope()
+    var pressed by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (pressed) 0.97f else 1f, spring(dampingRatio = 0.65f, stiffness = 520f), label = "tilePress")
     var bounds by remember { mutableStateOf(Rect.Zero) }
     return this
         .onGloballyPositioned { bounds = it.boundsInRoot() }
         .graphicsLayer { scaleX = scale; scaleY = scale }
-        .combinedClickable(interactionSource = interaction, indication = null, onClick = onClick, onLongClick = { onLongPress(bounds) })
+        .pointerInput(onPeek != null) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                pressed = true
+                var committed = false
+                var moved = false
+                val startPos = down.position
+                val slop = viewConfiguration.touchSlop
+                val holdJob = if (latestPeek != null) scope.launch {
+                    kotlinx.coroutines.delay(75L)
+                    if (!moved && !committed) {
+                        pressed = false
+                        latestPeek?.invoke(bounds)
+                    }
+                    kotlinx.coroutines.delay(215L)
+                    if (!moved && !committed) {
+                        committed = true
+                        val hapticCode = if (android.os.Build.VERSION.SDK_INT >= 30) {
+                            android.view.HapticFeedbackConstants.CONFIRM
+                        } else {
+                            android.view.HapticFeedbackConstants.LONG_PRESS
+                        }
+                        view.performHapticFeedback(hapticCode)
+                        latestLong(bounds)
+                    }
+                } else null
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            if (!moved && !committed) {
+                                holdJob?.cancel()
+                                latestCancel?.invoke()
+                                latestClick()
+                            }
+                            break
+                        }
+                        if ((change.position - startPos).getDistance() > slop) {
+                            moved = true
+                            holdJob?.cancel()
+                            if (!committed) latestCancel?.invoke()
+                            break
+                        }
+                        if (committed) change.consume()
+                    }
+                } finally {
+                    pressed = false
+                    if (!committed) {
+                        holdJob?.cancel()
+                        latestCancel?.invoke()
+                    }
+                }
+            }
+        }
 }
 
+/**
+ * 收藏歌单强制使用平台专属预设封面（网易云红 / Spotify 绿），直接替换原封面。
+ */
 @Composable
 fun PlaylistCover(p: Playlist, modifier: Modifier, corner: Dp) {
     if (p.isLiked) {
@@ -650,12 +830,14 @@ private fun PlaylistTile(
     p: Playlist,
     onClick: () -> Unit,
     onLongPress: (Rect) -> Unit,
+    onPeek: ((Rect) -> Unit)? = null,
+    onCancelPeek: (() -> Unit)? = null,
     local: Boolean = false,
     inSeaShuffle: Boolean = false,
     customSubtitle: String? = null,
     archiveIcon: Boolean = false,
 ) {
-    Column(Modifier.pressAndHold(onClick, onLongPress)) {
+    Column(Modifier.pressAndHold(onClick, onLongPress, onPeek, onCancelPeek)) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
             if (archiveIcon && p.coverUrl == null) {
                 Box(
@@ -711,6 +893,8 @@ private fun PlaylistListRow(
     showDragHandle: Boolean = false,
     onClick: () -> Unit,
     onLongPress: (Rect) -> Unit,
+    onPeek: ((Rect) -> Unit)? = null,
+    onCancelPeek: (() -> Unit)? = null,
     local: Boolean = false,
     inSeaShuffle: Boolean = false,
     customSubtitle: String? = null,
@@ -719,7 +903,7 @@ private fun PlaylistListRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .pressAndHold(onClick, onLongPress)
+            .pressAndHold(onClick, onLongPress, onPeek, onCancelPeek)
             .padding(horizontal = 20.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -758,8 +942,9 @@ private fun PlaylistListRow(
     }
 }
 
+/** 新建歌单改为统一底部弹出面板（QsGlasmioSheet + 长胶囊输入与按钮）。 */
 @Composable
-private fun CreatePlaylistDialog(
+private fun CreatePlaylistSheet(
     availableSources: List<Source>,
     onDismiss: () -> Unit,
     onConfirm: (Source, String) -> Unit,
@@ -767,129 +952,102 @@ private fun CreatePlaylistDialog(
     var text by remember { mutableStateOf("") }
     var source by remember(availableSources) { mutableStateOf(availableSources.firstOrNull() ?: Source.Local) }
     var menuOpen by remember { mutableStateOf(false) }
-    val dark = Qs.colors.isDark
-    val cardShape = RoundedCornerShape(26.dp)
-    val dialogBackdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
-    val enterAnim = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        enterAnim.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 420f))
-    }
     val chevronRot by animateFloatAsState(
         targetValue = if (menuOpen) 180f else 0f,
         animationSpec = spring(dampingRatio = 0.82f, stiffness = 460f),
         label = "createPlaylistChevron",
     )
     fun sourceDisplayName(s: Source): String = if (s == Source.Local) "本地歌单" else s.label
-    Dialog(onDismissRequest = onDismiss) {
-        Box(
+    app.qsmusic.core.designsystem.component.QsGlasmioSheet(
+        title = UiText.NewPlaylist(),
+        onDismissRequest = onDismiss,
+    ) {
+        Column(
             Modifier
                 .fillMaxWidth()
-                .graphicsLayer {
-                    val v = enterAnim.value
-                    alpha = v.coerceIn(0f, 1f)
-                    val s = 0.90f + 0.10f * v
-                    scaleX = s; scaleY = s
-                }
-                .shadow(28.dp, cardShape, clip = false)
-                .clip(cardShape),
+                .padding(horizontal = 20.dp)
+                .padding(top = 4.dp, bottom = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .qsBackdropSource(dialogBackdrop)
-                    .background(if (dark) Color(0xFF1F1F22) else Color.White),
-            )
-            Column(
+            Row(
                 Modifier
                     .fillMaxWidth()
-                    .border(0.6.dp, if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.06f), cardShape)
-                    .padding(22.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .clip(RoundedCornerShape(50))
+                    .background(Qs.colors.fill)
+                    .clickable { menuOpen = !menuOpen }
+                    .padding(horizontal = 18.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                PlatformLogo(source, size = 16.dp, color = Qs.colors.label)
+                Spacer(Modifier.width(10.dp))
                 Text(
-                    UiText.NewPlaylist(),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 18.sp),
+                    sourceDisplayName(source),
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                     color = Qs.colors.label,
+                    modifier = Modifier.weight(1f),
                 )
-                Row(
+                Icon(
+                    painterResource(R.drawable.ic_chevron_down),
+                    contentDescription = null,
+                    tint = Qs.colors.secondaryLabel,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .graphicsLayer { rotationZ = chevronRot },
+                )
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = menuOpen,
+                enter = androidx.compose.animation.fadeIn(tween(180)) + androidx.compose.animation.expandVertically(spring(dampingRatio = 0.84f, stiffness = 440f)),
+                exit = androidx.compose.animation.fadeOut(tween(130)) + androidx.compose.animation.shrinkVertically(spring(dampingRatio = 0.96f, stiffness = 520f)),
+            ) {
+                Column(
                     Modifier
                         .fillMaxWidth()
-                        .liquidGlass(dialogBackdrop)
-                        .clip(RoundedCornerShape(50))
-                        .clickable { menuOpen = !menuOpen }
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Qs.colors.fill.copy(alpha = 0.72f))
+                        .border(0.5.dp, Qs.colors.separator.copy(alpha = 0.4f), RoundedCornerShape(18.dp)),
                 ) {
-                    PlatformLogo(source, size = 16.dp, color = Qs.colors.label)
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        sourceDisplayName(source),
-                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                        color = Qs.colors.label,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Icon(
-                        painterResource(R.drawable.ic_chevron_down),
-                        contentDescription = null,
-                        tint = Qs.colors.secondaryLabel,
-                        modifier = Modifier
-                            .size(16.dp)
-                            .graphicsLayer { rotationZ = chevronRot },
-                    )
-                }
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = menuOpen,
-                    enter = androidx.compose.animation.fadeIn(tween(180)) + androidx.compose.animation.expandVertically(spring(dampingRatio = 0.84f, stiffness = 440f)),
-                    exit = androidx.compose.animation.fadeOut(tween(130)) + androidx.compose.animation.shrinkVertically(spring(dampingRatio = 0.96f, stiffness = 520f)),
-                ) {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Qs.colors.fill.copy(alpha = 0.72f))
-                            .border(0.5.dp, Qs.colors.separator.copy(alpha = 0.4f), RoundedCornerShape(16.dp)),
-                    ) {
-                        availableSources.forEachIndexed { idx, s ->
-                            if (idx > 0) {
-                                androidx.compose.material3.HorizontalDivider(
-                                    thickness = 0.5.dp,
-                                    color = Qs.colors.separator.copy(alpha = 0.45f),
-                                    modifier = Modifier.padding(start = 42.dp),
-                                )
-                            }
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        source = s
-                                        menuOpen = false
-                                    }
-                                    .padding(horizontal = 14.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                PlatformLogo(s, size = 16.dp, color = Qs.colors.label)
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    sourceDisplayName(s),
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontWeight = if (s == source) FontWeight.SemiBold else FontWeight.Normal,
-                                    ),
-                                    color = Qs.colors.label,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (s == source) {
-                                    Icon(painterResource(R.drawable.ic_check), null, tint = Qs.colors.accent, modifier = Modifier.size(16.dp))
+                    availableSources.forEachIndexed { idx, s ->
+                        if (idx > 0) {
+                            androidx.compose.material3.HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = Qs.colors.separator.copy(alpha = 0.45f),
+                                modifier = Modifier.padding(start = 42.dp),
+                            )
+                        }
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    source = s
+                                    menuOpen = false
                                 }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            PlatformLogo(s, size = 16.dp, color = Qs.colors.label)
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                sourceDisplayName(s),
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = if (s == source) FontWeight.SemiBold else FontWeight.Normal,
+                                ),
+                                color = Qs.colors.label,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (s == source) {
+                                Icon(painterResource(R.drawable.ic_check), null, tint = Qs.colors.accent, modifier = Modifier.size(16.dp))
                             }
                         }
                     }
                 }
+            }
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(50))
                     .background(Qs.colors.fill)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
             ) {
                 if (text.isEmpty()) {
                     Text(UiText.PlaylistName(), color = Qs.colors.secondaryLabel, style = MaterialTheme.typography.bodyLarge)
@@ -908,52 +1066,243 @@ private fun CreatePlaylistDialog(
                 Box(
                     Modifier
                         .weight(1f)
+                        .height(48.dp)
                         .clip(RoundedCornerShape(50))
                         .background(Qs.colors.fill)
-                        .clickable(onClick = onDismiss)
-                        .padding(vertical = 12.dp),
+                        .clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(UiText.Cancel(), color = Qs.colors.label, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+                    Text(UiText.Cancel(), color = Qs.colors.label, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium))
                 }
                 val canSave = text.isNotBlank()
                 Box(
                     Modifier
                         .weight(1f)
+                        .height(48.dp)
                         .clip(RoundedCornerShape(50))
                         .background(if (canSave) Qs.colors.accent else Qs.colors.accent.copy(alpha = 0.35f))
-                        .clickable(enabled = canSave) { onConfirm(source, text) }
-                        .padding(vertical = 12.dp),
+                        .clickable(enabled = canSave) { onConfirm(source, text) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(UiText.Create(), color = Color.White, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                    Text(UiText.Create(), color = Color.White, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
                 }
-            }
             }
         }
     }
 }
 
+/**
+ * 统一歌单「编辑」底部面板——整合封面选择、名称编辑与「恢复平台原样式」，
+ * 打开时封面从原位置平滑飞入底部编辑页封面槽位。
+ */
 @Composable
-private fun RenameDialog(p: Playlist, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
-    var text by remember { mutableStateOf(p.name) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(UiText.RenamePlaylist()) },
-        text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it.take(40) },
-                singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Qs.colors.accent, cursorColor = Qs.colors.accent),
+private fun PlaylistEditSheet(
+    playlist: Playlist,
+    sourceBounds: Rect?,
+    onDismiss: () -> Unit,
+    onPickCover: () -> Unit,
+    onRestoreStyle: (() -> Unit)?,
+    onSaveName: (String) -> Unit,
+) {
+    var name by remember(playlist.id) { mutableStateOf(playlist.name) }
+    LaunchedEffect(playlist.name) { name = playlist.name }
+    val validSource = remember(sourceBounds) { sourceBounds?.takeIf { it.width > 1f && it.height > 1f } }
+    val hostView = androidx.compose.ui.platform.LocalView.current
+    // 将来源 boundsInRoot 换算到屏幕坐标，以便跨 Dialog 窗口精确对齐
+    val sourceOnScreen = remember(validSource, hostView) {
+        if (validSource == null) null else {
+            val loc = IntArray(2)
+            hostView.getLocationOnScreen(loc)
+            val s = minOf(validSource.width, validSource.height)
+            Rect(
+                validSource.left + loc[0],
+                validSource.top + loc[1],
+                validSource.left + loc[0] + s,
+                validSource.top + loc[1] + s,
             )
-        },
-        confirmButton = { TextButton({ onConfirm(text) }, enabled = text.isNotBlank()) { Text(UiText.Save(), color = Qs.colors.accent) } },
-        dismissButton = { TextButton(onDismiss) { Text(UiText.Cancel(), color = Qs.colors.accent) } },
-        containerColor = if (Qs.colors.isDark) Color(0xFF2C2C2E) else Color.White,
-    )
+        }
+    }
+    var targetOnScreen by remember(playlist.id) { mutableStateOf<Rect?>(null) }
+    val latestTarget by rememberUpdatedState(targetOnScreen)
+    val hasTarget = targetOnScreen != null
+    val fly = remember(playlist.id) { Animatable(if (sourceOnScreen != null) 0f else 1f) }
+    var flyDone by remember(playlist.id) { mutableStateOf(sourceOnScreen == null) }
+
+    // 仅以布尔 hasTarget 作为 key，避免 Sheet 上滑过程中 targetOnScreen 逐帧更新把飞行动画取消导致封面永久透明！
+    LaunchedEffect(playlist.id, hasTarget) {
+        if (!flyDone && hasTarget && sourceOnScreen != null) {
+            try {
+                fly.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 460f))
+            } finally {
+                fly.snapTo(1f)
+                flyDone = true
+            }
+        }
+    }
+    val flying = !flyDone && sourceOnScreen != null && latestTarget != null && fly.value < 0.995f
+    val density = LocalDensity.current
+
+    app.qsmusic.core.designsystem.component.QsGlasmioSheet(
+        title = "编辑歌单",
+        onDismissRequest = onDismiss,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(top = 6.dp, bottom = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            // 封面槽位（点击更换封面）
+            Box(
+                Modifier
+                    .size(136.dp)
+                    .onGloballyPositioned { coords ->
+                        val sz = coords.size
+                        if (sz.width > 1 && sz.height > 1) {
+                            val topLeft = coords.localToScreen(Offset.Zero)
+                            targetOnScreen = Rect(topLeft.x, topLeft.y, topLeft.x + sz.width, topLeft.y + sz.height)
+                        }
+                    }
+                    .graphicsLayer { alpha = if (flying) 0f else 1f }
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable(onClick = onPickCover),
+                contentAlignment = Alignment.Center,
+            ) {
+                PlaylistCover(playlist, Modifier.fillMaxSize(), corner = 18.dp)
+                Row(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 8.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.Black.copy(alpha = 0.62f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(painterResource(R.drawable.ic_palette), null, tint = Color.White, modifier = Modifier.size(13.dp))
+                    Text(UiText.ChangeCover(), color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+
+            // 名称长胶囊输入框
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(50))
+                    .background(Qs.colors.fill)
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+            ) {
+                if (name.isEmpty()) {
+                    Text(UiText.PlaylistName(), color = Qs.colors.secondaryLabel, style = MaterialTheme.typography.bodyLarge)
+                }
+                BasicTextField(
+                    value = name,
+                    onValueChange = { name = it.take(40) },
+                    singleLine = true,
+                    visualTransformation = app.qsmusic.core.designsystem.theme.inputFonts(),
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = Qs.colors.label),
+                    cursorBrush = SolidColor(Qs.colors.accent),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            // 恢复平台原样式（非本地歌单显示）
+            if (onRestoreStyle != null) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Qs.colors.fill.copy(alpha = 0.72f))
+                        .clickable(onClick = onRestoreStyle)
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(painterResource(R.drawable.ic_repeat), null, tint = Qs.colors.secondaryLabel, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(7.dp))
+                    Text("恢复平台原样式", color = Qs.colors.label, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+                }
+            }
+
+            // 底部双长胶囊按钮
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Qs.colors.fill)
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(UiText.Cancel(), color = Qs.colors.label, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium))
+                }
+                val canSave = name.isNotBlank()
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (canSave) Qs.colors.accent else Qs.colors.accent.copy(alpha = 0.35f))
+                        .clickable(enabled = canSave) {
+                            if (name.trim() != playlist.name) onSaveName(name) else onDismiss()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(UiText.Save(), color = Color.White, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                }
+            }
+        }
+
+        // 在 Sheet 窗口之上渲染飞行封面，从原歌单封面平滑飞到底部编辑页封面槽位
+        if (flying) {
+            val from = sourceOnScreen
+            val to = latestTarget
+            if (from != null && to != null) {
+                val p = fly.value.coerceIn(0f, 1f)
+                val curL = from.left + (to.left - from.left) * p
+                val curT = from.top + (to.top - from.top) * p
+                val curW = from.width + (to.width - from.width) * p
+                val curH = from.height + (to.height - from.height) * p
+                val curCorner = (8f + 10f * p).dp
+                var popupOrigin by remember { mutableStateOf(Offset.Zero) }
+                androidx.compose.ui.window.Popup(
+                    properties = androidx.compose.ui.window.PopupProperties(focusable = false, clippingEnabled = false),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .onGloballyPositioned { popupOrigin = it.localToScreen(Offset.Zero) },
+                    ) {
+                        Box(
+                            Modifier
+                                .offset {
+                                    IntOffset(
+                                        (curL - popupOrigin.x).roundToInt(),
+                                        (curT - popupOrigin.y).roundToInt(),
+                                    )
+                                }
+                                .size(with(density) { curW.toDp() }, with(density) { curH.toDp() })
+                                .shadow((12f * (1f - p) + 4f).dp, RoundedCornerShape(curCorner), clip = false),
+                        ) {
+                            PlaylistCover(playlist, Modifier.fillMaxSize(), corner = curCorner)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
+/**
+ * 歌单页：
+ * - 背景从封面取主色并压暗（收藏歌单取红/绿主题压暗），观感与播放页统一。
+ * - 右上角常驻液态玻璃搜索键，点击向左灵动回弹展开至返回键边缘。
+ * - 本地缓存秒开，刷新差分通过 animateItem 平滑位移新增/删除歌曲。
+ */
 @Composable
 fun PlaylistScreen(
     onOpenArtist: (String) -> Unit,
@@ -968,11 +1317,17 @@ fun PlaylistScreen(
     val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 700 } }
     var searchExpanded by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf(false) }
+    var headerCoverBounds by remember { mutableStateOf<Rect?>(null) }
+    val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) viewModel.setPlaylistCover(uri)
+    }
 
     OnScrollToTop { listState.animateScrollToItem(0) }
     val trackActions = app.qsmusic.core.designsystem.component.LocalTrackActions.current
     val sheet = app.qsmusic.core.designsystem.component.LocalSheet.current
     val toastContext = androidx.compose.ui.platform.LocalContext.current
+    val density = LocalDensity.current
     LaunchedEffect(state.message) {
         state.message?.let { android.widget.Toast.makeText(toastContext, it, android.widget.Toast.LENGTH_SHORT).show(); viewModel.messageShown() }
     }
@@ -1000,6 +1355,7 @@ fun PlaylistScreen(
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        // 返回键宽 44dp + 左右各 16dp 边距 + 间距 10dp = 86dp
         val searchMaxWidth = (maxWidth - 86.dp).coerceAtLeast(160.dp)
         GlassPage(
             onBack = onBack,
@@ -1010,6 +1366,7 @@ fun PlaylistScreen(
             backTint = Color.White,
             titleColor = Color.White,
             actions = { backdrop ->
+                // 歌单右上角双键胶囊与展开搜索栏之间使用平滑弹性过渡动画。
                 androidx.compose.animation.AnimatedContent(
                     targetState = searchExpanded,
                     transitionSpec = {
@@ -1051,6 +1408,9 @@ fun PlaylistScreen(
                                     menu = {
                                         buildList {
                                             if (viewModel.canAddToLibrary()) add(app.qsmusic.core.designsystem.component.MorphMenuItem(UiText.AddToLibrary(), R.drawable.ic_plus) { viewModel.addToLibrary() })
+                                            if (viewModel.canEditStyle()) {
+                                                add(app.qsmusic.core.designsystem.component.MorphMenuItem("编辑", R.drawable.ic_edit) { editing = true })
+                                            }
                                             if (trackActions != null) addAll(app.qsmusic.core.designsystem.component.batchMenuItems(trackActions, sheet, playlist?.name.orEmpty(), allTracks.orEmpty()))
                                             if (viewModel.canRemovePlaylist()) add(app.qsmusic.core.designsystem.component.MorphMenuItem("移除", R.drawable.ic_trash, destructive = true) { viewModel.removePlaylist(onBack) })
                                         }
@@ -1071,7 +1431,19 @@ fun PlaylistScreen(
                 LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = padding) {
                     if (!searchExpanded || searchQuery.isBlank()) {
                         item(key = "header") {
-                            Box(Modifier.animateItem()) {
+                            Box(
+                                Modifier
+                                    .animateItem()
+                                    .onGloballyPositioned { coords ->
+                                        val b = coords.boundsInRoot()
+                                        if (b.width > 1f) {
+                                            val coverSide = with(density) { 250.dp.toPx() }.coerceAtMost(b.width)
+                                            val left = b.center.x - coverSide / 2f
+                                            val top = b.top + with(density) { 12.dp.toPx() }
+                                            headerCoverBounds = Rect(left, top, left + coverSide, top + coverSide)
+                                        }
+                                    },
+                            ) {
                                 CollectionHeader(
                                     coverUrl = if (playlist?.isLiked == true) null else playlist?.coverUrl,
                                     title = playlist?.name.orEmpty(),
@@ -1127,6 +1499,19 @@ fun PlaylistScreen(
                 }
             }
         }
+    }
+    if (editing && playlist != null) {
+        PlaylistEditSheet(
+            playlist = playlist,
+            sourceBounds = headerCoverBounds,
+            onDismiss = { editing = false },
+            onPickCover = { pickCover.launch("image/*") },
+            onRestoreStyle = if (viewModel.canRestorePlatformStyle()) ({ viewModel.restorePlatformStyle() }) else null,
+            onSaveName = { name ->
+                viewModel.renamePlaylist(name)
+                editing = false
+            },
+        )
     }
 }
 internal const val LOCAL_RECENT_ID = "local:recent"

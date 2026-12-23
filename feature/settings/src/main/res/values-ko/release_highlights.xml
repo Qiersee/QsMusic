@@ -1,18 +1,15 @@
 <resources>
     <string-array name="release_highlights">
         <item>주요 업데이트</item>
-        <item>업데이트 요약 추가</item>
-        <item>지금 보고 계신 화면입니다. 언제든 끌 수 있어요.</item>
-        <item>새로운 가사 화면</item>
-        <item>세부 표현과 애니메이션, 설정을 추가했어요.</item>
-        <item>NetEase 재생 개선</item>
-        <item>음원 링크 오류와 재생 중단을 줄였어요.</item>
-        <item>기기 내 엔진 별도 다운로드</item>
-        <item>엔진과 모델을 필요할 때 설치해 앱 크기를 줄였어요.</item>
-        <item>하단 탭 맞춤 설정</item>
-        <item>표시할 탭을 고를 수 있어요. 내 페이지는 항상 표시돼요.</item>
-        <item>성능과 안정성 개선</item>
-        <item>기타 문제 수정</item>
+        <item>Spotify Soloist</item>
+        <item>WebView 없이 재생하는 새로운 Spotify 방식으로 전반적인 경험을 업그레이드했어요.</item>
+        <item>홈 화면 라이트 모드 지원</item>
+        <item>음량 평준화 기능 개선</item>
+        <item>이전에 켜 보셨다면 느꼈을 여러 문제들을 드디어 고쳤어요.</item>
+        <item>가사 자동 줄바꿈 최적화</item>
+        <item>더 이상 단어가 어색하게 끊기지 않아요.</item>
+        <item>다양한 UI 개선</item>
+        <item>여러 세부 문제 수정</item>
         <item>확인</item>
     </string-array>
 </resources>

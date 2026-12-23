@@ -93,6 +93,7 @@ import app.qsmusic.core.designsystem.component.SettingsReorderList
 import app.qsmusic.core.designsystem.component.SettingsGroup
 import app.qsmusic.core.designsystem.component.SettingsGroupGap
 import app.qsmusic.core.designsystem.component.SettingsRow
+import app.qsmusic.core.data.spotify.SoloistSettings
 import app.qsmusic.core.designsystem.component.SettingsSwitchRow
 import app.qsmusic.core.designsystem.theme.Qs
 import app.qsmusic.core.model.AppSettings
@@ -106,6 +107,9 @@ import coil3.compose.AsyncImage
 import com.kyant.backdrop.Backdrop
 import kotlinx.coroutines.launch
 
+// 「我的」做成底栏的一个入口（账号门户），设置收在里面；
+// 设置各页的版式照 MelaChat：二级页左上角圆形返回键（这里是液态玻璃）、标题居中、
+// 浅灰分组底色上一组组圆角卡片，行带彩色图标、当前值和箭头。
 
 private val NeteaseRed = Color(0xFFE60026)
 private val KugouBlue = Color(0xFF0091FF)
@@ -125,6 +129,10 @@ private fun AppSettings.checkStateFor(source: Source): PlatformCheckState = when
     else -> PlatformCheckState.Unchecked
 }
 
+/**
+ * 三态动画勾选框（全选打勾 / 部分启用横线 / 未启用空框）。
+ * 切换时带轻弹缩放与触觉反馈，勾线/横线由 Canvas 路径平滑绘制。
+ */
 @Composable
 private fun PlatformCheckBox(
     state: PlatformCheckState,
@@ -227,6 +235,7 @@ private fun PlatformCheckBox(
     }
 }
 
+/** 平台账号行——左侧可点击三态勾选框，右侧整行进入登录/账号页。 */
 @Composable
 private fun PlatformAccountRow(
     title: String,
@@ -272,6 +281,7 @@ private fun PlatformAccountRow(
     }
 }
 
+/** 「我的」：本周听歌时长柱状图 → 下载 → 设置与关于。 */
 @Composable
 fun MeScreen(
     contentPadding: PaddingValues,
@@ -345,6 +355,7 @@ private fun ProfileCard(profile: NeteaseProfile?, onClick: () -> Unit) {
     }
 }
 
+/** 设置页共用骨架：分组底色、液态玻璃返回键、标题居中，自动响应「回到顶部」。 */
 @Composable
 internal fun SettingsPage(
     title: String,
@@ -370,6 +381,7 @@ internal fun SettingsPage(
     }
 }
 
+/** 设置首页。 */
 @Composable
 fun SettingsScreen(
     contentPadding: PaddingValues,
@@ -427,17 +439,16 @@ fun SettingsScreen(
             if (spotifyLoggedIn && spotifyId == id) onOpenSpotify() else onSpotifyLogin()
         }
     }
-    if (removing) AlertDialog(
-        onDismissRequest = { removing = false },
-        title = { Text(UiText.SpotifyDisable()) },
-        text = { Text(UiText.SpotifyRemove()) },
-        confirmButton = {
-            TextButton(onClick = { removing = false; viewModel.disconnectSpotify() }) {
-                Text(UiText.SpotifyDisable(), color = MaterialTheme.colorScheme.error)
-            }
-        },
-        dismissButton = { TextButton(onClick = { removing = false }) { Text(UiText.Cancel()) } },
-    )
+    if (removing) {
+        app.qsmusic.core.designsystem.component.QsConfirmSheet(
+            title = UiText.SpotifyDisable(),
+            message = UiText.SpotifyRemove(),
+            confirmLabel = UiText.SpotifyDisable(),
+            destructive = true,
+            onConfirm = { removing = false; viewModel.disconnectSpotify() },
+            onDismissRequest = { removing = false },
+        )
+    }
     val words = androidx.compose.ui.res.stringArrayResource(app.qsmusic.feature.settings.R.array.display_options)
     val style = androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.personalize_title)
     val full = androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.player_style_title)
@@ -595,10 +606,12 @@ fun PlaybackSettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val eqValue = if (!settings.eqEnabled) "关闭" else {
+    val zh = LocalContext.current.resources.configuration.locales[0].language == "zh"
+    val eqValue = if (!settings.eqEnabled) UiText.Off() else {
         app.qsmusic.core.data.player.EqPresets.ALL.firstOrNull { it.id.equals(settings.eqPreset, ignoreCase = true) }?.label ?: "自定义"
     }
     val fadeOptions = listOf(0, 1, 2, 3, 4, 6)
+    val formatSeconds: (Int) -> String = { if (it == 0) UiText.Off() else if (zh) "${it} 秒" else "${it}s" }
     SettingsPage(androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.audio_settings), contentPadding, onBack) {
         SettingsGroup {
             SettingsRow(
@@ -630,14 +643,14 @@ fun PlaybackSettingsScreen(
                 "播放与切歌淡入淡出",
                 settings.fadeDurationSec.let { cur -> fadeOptions.minByOrNull { kotlin.math.abs(it - cur) } ?: 0 },
                 fadeOptions,
-                { if (it == 0) "关闭" else "${it} 秒" },
+                formatSeconds,
                 viewModel::setFadeDurationSec,
             )
             SettingsDivider(withIcon = false)
             SettingsMenuRow(
                 androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.crossfade),
                 settings.crossfadeSec, (0..8).toList(),
-                { if (it == 0) UiText.Off() else "$it s" },
+                formatSeconds,
                 viewModel::setCrossfade,
             )
             val options = androidx.compose.ui.res.stringArrayResource(app.qsmusic.feature.settings.R.array.listening_options)
@@ -652,6 +665,7 @@ fun PlaybackSettingsScreen(
     }
 }
 
+/** 平台优先级——搜索结果的先后与同一首歌默认从哪个平台播放，分开排。 */
 @Composable
 fun PrioritySettingsScreen(contentPadding: PaddingValues, onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -672,6 +686,7 @@ fun PrioritySettingsScreen(contentPadding: PaddingValues, onBack: () -> Unit, vi
     }
 }
 
+/** 平台二级页「启用内容」子页，按功能项单独开关。 */
 @Composable
 fun PlatformFeaturesScreen(
     source: Source,
@@ -718,23 +733,25 @@ fun NeteaseAccountScreen(
         }
     }
     if (confirm) {
-        AlertDialog(
+        app.qsmusic.core.designsystem.component.QsConfirmSheet(
+            title = UiText.SignOutConfirm(UiText.NetEaseMusic()),
+            confirmLabel = UiText.SignOut(),
+            destructive = true,
+            onConfirm = { viewModel.logoutNetease(); confirm = false; onBack() },
             onDismissRequest = { confirm = false },
-            title = { Text(UiText.SignOutConfirm(UiText.NetEaseMusic())) },
-            confirmButton = {
-                TextButton({ viewModel.logoutNetease(); confirm = false; onBack() }) { Text(UiText.SignOut(), color = Color(0xFFFF3B30)) }
-            },
-            dismissButton = { TextButton({ confirm = false }) { Text(UiText.Cancel(), color = Qs.colors.accent) } },
-            containerColor = if (Qs.colors.isDark) Color(0xFF2C2C2E) else Color.White,
         )
     }
 }
 
+// 关于页——App 图标、App 名、版本号、署名与使用的开源项目列表。
 private data class OpenSourceCredit(val name: String, val license: String, val url: String)
 
 private val OpenSourceCredits = listOf(
     OpenSourceCredit("AndroidLiquidGlass (Backdrop)", "Apache-2.0", "https://github.com/Kyant0/AndroidLiquidGlass"),
     OpenSourceCredit("Glasmio", "Apache-2.0", "https://github.com/NEORUAA/Glasmio"),
+    OpenSourceCredit("Lelonio / Square (Soloist Runtime)", "GPL-3.0", "https://github.com/Lelonio/Square"),
+    OpenSourceCredit("sherpa-onnx", "Apache-2.0", "https://github.com/k2-fsa/sherpa-onnx"),
+    OpenSourceCredit("jump3r", "LGPL-2.1-or-later", "https://git.iem.at/sciss/jump3r"),
     OpenSourceCredit("Jetpack Compose & AndroidX", "Apache-2.0", "https://developer.android.com/jetpack/compose"),
     OpenSourceCredit("AndroidX Media3 (ExoPlayer)", "Apache-2.0", "https://github.com/androidx/media"),
     OpenSourceCredit("Coil 3", "Apache-2.0", "https://github.com/coil-kt/coil"),
@@ -744,14 +761,78 @@ private val OpenSourceCredits = listOf(
     OpenSourceCredit("ZXing", "Apache-2.0", "https://github.com/zxing/zxing"),
     OpenSourceCredit("LRCLIB", "MIT", "https://lrclib.net"),
     OpenSourceCredit("L-1124 / QQMusicApi", "GPL-3.0", "https://github.com/L-1124/QQMusicApi"),
+    OpenSourceCredit("margbug01 / MySpotify", "AGPL-3.0", "https://github.com/margbug01/MySpotify"),
     OpenSourceCredit("mytv-android / myMusic", "AGPL-3.0", "https://github.com/mytv-android/myMusic"),
     OpenSourceCredit("KuGouMusicApi", "MIT", "https://github.com/MakcRe/KuGouMusicApi"),
     OpenSourceCredit("MoeKoeMusic", "GPL-2.0", "https://github.com/MoeKoeMusic/MoeKoeMusic"),
     OpenSourceCredit("NeteaseCloudMusicApiEnhanced", "MIT", "https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced"),
     OpenSourceCredit("Metrolist", "GPL-3.0", "https://github.com/MetrolistGroup/Metrolist"),
+    OpenSourceCredit("BBPlayer", "GPL-3.0", "https://github.com/bbplayer-app/BBPlayer"),
+    OpenSourceCredit("NeriPlayer", "GPL-3.0", "https://github.com/cwuom/NeriPlayer"),
+    OpenSourceCredit("shiaho777 / qsyy", "Reference", "https://github.com/shiaho777/qsyy"),
 )
 
 private const val GITHUB_REPO_URL = "https://github.com/Qiersee/QsMusic"
+private const val GITHUB_RELEASES_API = "https://api.github.com/repos/Qiersee/QsMusic/releases?per_page=10"
+
+private data class ReleaseInfo(val tag: String, val title: String, val notes: String, val url: String, val prerelease: Boolean = false)
+
+private suspend fun fetchLatestRelease(): ReleaseInfo? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    // 改用 /releases?per_page=10（/releases/latest 会忽略 pre-release 并直接返回 404），兼容正式版与预发布版（如 0.1.0.b2）。
+    val conn = (java.net.URL(GITHUB_RELEASES_API).openConnection() as java.net.HttpURLConnection).apply {
+        connectTimeout = 10_000
+        readTimeout = 10_000
+        setRequestProperty("Accept", "application/vnd.github+json")
+        setRequestProperty("User-Agent", "QsMusic-Android")
+    }
+    try {
+        if (conn.responseCode !in 200..299) return@withContext null
+        val text = conn.inputStream.bufferedReader().use { it.readText() }
+        val arr = org.json.JSONArray(text)
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            if (obj.optBoolean("draft", false)) continue
+            val tag = obj.optString("tag_name").trim()
+            if (tag.isEmpty()) continue
+            val title = obj.optString("name").trim().ifEmpty { tag }
+            val body = obj.optString("body").trim()
+            val url = obj.optString("html_url").trim().ifEmpty { "$GITHUB_REPO_URL/releases" }
+            val pre = obj.optBoolean("prerelease", false)
+            return@withContext ReleaseInfo(tag = tag, title = title, notes = body, url = url, prerelease = pre)
+        }
+        null
+    } finally {
+        conn.disconnect()
+    }
+}
+
+private fun isNewerRelease(remoteTag: String, currentVersion: String): Boolean {
+    val r = remoteTag.removePrefix("v").removePrefix("V").trim()
+    val c = currentVersion.removePrefix("v").removePrefix("V").trim()
+    if (r.isEmpty() || r.equals(c, ignoreCase = true)) return false
+    // 剥离尾部 -pre/-devNN 后比较主版本号段，再比较 beta/dev 序号
+    fun parseParts(v: String): Pair<List<Int>, Int> {
+        val main = v.substringBefore('-').substringBefore(".b").substringBefore("b")
+        val nums = Regex("\\d+").findAll(main).map { it.value.toIntOrNull() ?: 0 }.toList()
+        val betaNum = Regex("(?:\\.b|beta|b)(\\d+)", RegexOption.IGNORE_CASE).find(v)?.groupValues?.get(1)?.toIntOrNull()
+        val devNum = Regex("dev(\\d+)", RegexOption.IGNORE_CASE).find(v)?.groupValues?.get(1)?.toIntOrNull()
+        val rank = when {
+            betaNum != null -> betaNum          // 预发布版 b1/b2/...
+            devNum != null -> -10000 + devNum   // 内部开发体验包 devNN 低于公开预发布版
+            else -> Int.MAX_VALUE               // 正式版最高
+        }
+        return nums to rank
+    }
+    val (rNums, rRank) = parseParts(r)
+    val (cNums, cRank) = parseParts(c)
+    val len = maxOf(rNums.size, cNums.size)
+    for (i in 0 until len) {
+        val rv = rNums.getOrElse(i) { 0 }
+        val cv = cNums.getOrElse(i) { 0 }
+        if (rv != cv) return rv > cv
+    }
+    return rRank > cRank
+}
 
 @Composable
 fun AboutScreen(
@@ -862,6 +943,7 @@ fun AboutScreen(
                 )
             }
         }
+        // 个人签名置于整个关于页面所有元素下方，适配深浅色模式，适度上抬并保留底部安全距离。
         Box(
             Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 28.dp),
             contentAlignment = Alignment.Center,
@@ -884,39 +966,25 @@ fun AboutScreen(
         }
     }
     availableRelease?.let { rel ->
-        AlertDialog(
+        app.qsmusic.core.designsystem.component.QsConfirmSheet(
+            title = "发现新版本 ${rel.tag}",
+            message = rel.notes.take(400).ifBlank { rel.title },
+            confirmLabel = "前往下载",
+            onConfirm = {
+                availableRelease = null
+                runCatching {
+                    context.startActivity(
+                        android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(rel.url))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            },
             onDismissRequest = { availableRelease = null },
-            title = { Text("发现新版本 ${rel.tag}", fontWeight = FontWeight.SemiBold, color = Qs.colors.label) },
-            text = {
-                val summary = rel.notes.take(400).ifBlank { rel.title }
-                Text(
-                    summary,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Qs.colors.secondaryLabel,
-                    modifier = Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        availableRelease = null
-                        runCatching {
-                            context.startActivity(
-                                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(rel.url))
-                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                            )
-                        }
-                    },
-                ) { Text("前往下载", color = Qs.colors.accent) }
-            },
-            dismissButton = {
-                TextButton(onClick = { availableRelease = null }) { Text(UiText.Cancel(), color = Qs.colors.secondaryLabel) }
-            },
-            containerColor = if (Qs.colors.isDark) Color(0xFF2C2C2E) else Color.White,
         )
     }
 }
 
+/** 开源免责声明页。 */
 @Composable
 fun DisclaimerScreen(contentPadding: PaddingValues, onBack: () -> Unit) {
     val clauses = remember {
@@ -962,6 +1030,7 @@ private fun versionName(): String {
     }
 }
 
+/** Spotify 账号页。 */
 @Composable
 fun SpotifyAccountScreen(
     contentPadding: PaddingValues,
@@ -985,26 +1054,30 @@ fun SpotifyAccountScreen(
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(profile?.name ?: "Spotify", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), color = Qs.colors.label)
-                Text(if (profile?.premium == false) "Spotify Free" else "Spotify Premium", style = MaterialTheme.typography.bodySmall, color = Qs.colors.secondaryLabel)
+                Text(when (profile?.premium) {
+                    true -> "Spotify Premium"
+                    false -> "Spotify Free"
+                    null -> "Spotify"
+                }, style = MaterialTheme.typography.bodySmall, color = Qs.colors.secondaryLabel)
             }
         }
+        SoloistRow(profile?.id)
         SettingsGroup {
             SettingsRow(UiText.SignOut(), icon = R.drawable.ic_logout, iconColor = SystemGreen, destructive = true, onClick = { confirm = true })
         }
     }
     if (confirm) {
-        AlertDialog(
+        app.qsmusic.core.designsystem.component.QsConfirmSheet(
+            title = UiText.SignOutConfirm("Spotify"),
+            confirmLabel = UiText.SignOut(),
+            destructive = true,
+            onConfirm = { viewModel.logoutSpotify(); confirm = false; onBack() },
             onDismissRequest = { confirm = false },
-            title = { Text(UiText.SignOutConfirm("Spotify")) },
-            confirmButton = {
-                TextButton({ viewModel.logoutSpotify(); confirm = false; onBack() }) { Text(UiText.SignOut(), color = Color(0xFFFF3B30)) }
-            },
-            dismissButton = { TextButton({ confirm = false }) { Text(UiText.Cancel(), color = Qs.colors.accent) } },
-            containerColor = if (Qs.colors.isDark) Color(0xFF2C2C2E) else Color.White,
         )
     }
 }
 
+/** 酷狗音乐（概念版）账号页。 */
 @Composable
 fun KugouAccountScreen(
     contentPadding: PaddingValues,
@@ -1078,18 +1151,17 @@ fun KugouAccountScreen(
         }
     }
     if (confirm) {
-        AlertDialog(
+        app.qsmusic.core.designsystem.component.QsConfirmSheet(
+            title = UiText.SignOutConfirm(UiText.KugouMusic()),
+            confirmLabel = UiText.SignOut(),
+            destructive = true,
+            onConfirm = { viewModel.logoutKugou(); confirm = false; onBack() },
             onDismissRequest = { confirm = false },
-            title = { Text(UiText.SignOutConfirm(UiText.KugouMusic())) },
-            confirmButton = {
-                TextButton({ viewModel.logoutKugou(); confirm = false; onBack() }) { Text(UiText.SignOut(), color = Color(0xFFFF3B30)) }
-            },
-            dismissButton = { TextButton({ confirm = false }) { Text(UiText.Cancel(), color = Qs.colors.accent) } },
-            containerColor = if (Qs.colors.isDark) Color(0xFF2C2C2E) else Color.White,
         )
     }
 }
 
+/** QQ 音乐账号页。 */
 @Composable
 fun QqAccountScreen(
     contentPadding: PaddingValues,
@@ -1120,18 +1192,20 @@ fun QqAccountScreen(
         }
     }
     if (confirm) {
-        AlertDialog(
+        app.qsmusic.core.designsystem.component.QsConfirmSheet(
+            title = UiText.SignOutConfirm(UiText.QqMusic()),
+            confirmLabel = UiText.SignOut(),
+            destructive = true,
+            onConfirm = { viewModel.logoutQq(); confirm = false; onBack() },
             onDismissRequest = { confirm = false },
-            title = { Text(UiText.SignOutConfirm(UiText.QqMusic())) },
-            confirmButton = {
-                TextButton({ viewModel.logoutQq(); confirm = false; onBack() }) { Text(UiText.SignOut(), color = Color(0xFFFF3B30)) }
-            },
-            dismissButton = { TextButton({ confirm = false }) { Text(UiText.Cancel(), color = Qs.colors.accent) } },
-            containerColor = if (Qs.colors.isDark) Color(0xFF2C2C2E) else Color.White,
         )
     }
 }
 
+/**
+ * Apple Music 登录。music.apple.com 网页版在独立的 [AppleMusicLoginActivity] 里打开（WebView 不放进玻璃离屏层），
+ * 用户自己登录 Apple ID；查到网页的登录 Cookie 后回到这里。
+ */
 @Composable
 fun AppleMusicLoginScreen(
     contentPadding: PaddingValues,
@@ -1203,18 +1277,17 @@ fun AppleMusicAccountScreen(
         }
     }
     if (confirm) {
-        AlertDialog(
+        app.qsmusic.core.designsystem.component.QsConfirmSheet(
+            title = UiText.SignOutConfirm("Apple Music"),
+            confirmLabel = UiText.SignOut(),
+            destructive = true,
+            onConfirm = { viewModel.logoutApple(); confirm = false; onBack() },
             onDismissRequest = { confirm = false },
-            title = { Text(UiText.SignOutConfirm("Apple Music")) },
-            confirmButton = {
-                TextButton({ viewModel.logoutApple(); confirm = false; onBack() }) { Text(UiText.SignOut(), color = Color(0xFFFF3B30)) }
-            },
-            dismissButton = { TextButton({ confirm = false }) { Text(UiText.Cancel(), color = Qs.colors.accent) } },
-            containerColor = if (Qs.colors.isDark) Color(0xFF2C2C2E) else Color.White,
         )
     }
 }
 
+/** YouTube Music 登录（Google 账号），在独立的 [AppleMusicLoginActivity] 里打开 Google 登录页。 */
 @Composable
 fun YouTubeLoginScreen(
     contentPadding: PaddingValues,
@@ -1282,18 +1355,17 @@ fun YouTubeAccountScreen(
         }
     }
     if (confirm) {
-        AlertDialog(
+        app.qsmusic.core.designsystem.component.QsConfirmSheet(
+            title = UiText.SignOutConfirm("YouTube Music"),
+            confirmLabel = UiText.SignOut(),
+            destructive = true,
+            onConfirm = { viewModel.logoutYouTube(); confirm = false; onBack() },
             onDismissRequest = { confirm = false },
-            title = { Text(UiText.SignOutConfirm("YouTube Music")) },
-            confirmButton = {
-                TextButton({ viewModel.logoutYouTube(); confirm = false; onBack() }) { Text(UiText.SignOut(), color = Color(0xFFFF3B30)) }
-            },
-            dismissButton = { TextButton({ confirm = false }) { Text(UiText.Cancel(), color = Qs.colors.accent) } },
-            containerColor = if (Qs.colors.isDark) Color(0xFF2C2C2E) else Color.White,
         )
     }
 }
 
+/** 长按隐藏的歌单，在这里恢复。 */
 @Composable
 fun HiddenPlaylistsScreen(contentPadding: PaddingValues, onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -1313,6 +1385,7 @@ fun HiddenPlaylistsScreen(contentPadding: PaddingValues, onBack: () -> Unit, vie
                         modifier = Modifier.clickable { viewModel.toggleRecommendation(src) }.padding(8.dp))
                 })
         }
+        // 「时下流行」榜单的平台顺序与显隐。
         SettingsGroup(title = UiText.TrendingNow()) {
             SettingsReorderList(settings.chartOrder, { it.label }, viewModel::setChartOrder,
                 leading = { PlatformLogo(it, size = 20.dp, color = Qs.colors.label) },

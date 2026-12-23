@@ -1,5 +1,6 @@
 package app.qsmusic.core.data.player
 
+import app.qsmusic.core.data.spotify.SoloistTimeline
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingSimpleBasePlayer
@@ -98,6 +99,9 @@ internal class PlaybackTransition(
     fun start(scope: CoroutineScope) {
         val playing = MutableStateFlow(active.isPlaying)
         addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                SoloistTimeline.transitioned(mediaItem?.mediaId, reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
+            }
             override fun onPositionDiscontinuity(
                 oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int,
             ) {
@@ -163,6 +167,7 @@ internal class PlaybackTransition(
         } else null
         val index = nextIndex()
         val next = if (index == C.INDEX_UNSET) null else active.getMediaItemAt(index).mediaId
+        SoloistTimeline.update(id, next, PlaybackDetails.stopAfterTrack || !active.playWhenReady)
         // The second decoder prepares its own stream for overlaps.
         val overlap = duration > 0 && mixable(id) && mixable(next) && active.duration > 12_000L
         val target = if (canPreload(next) && !overlap)
@@ -263,6 +268,7 @@ internal class PlaybackTransition(
         ticker?.cancel()
         reset()
         AudioOutputTiming.stop()
+        SoloistTimeline.clear()
         PlaybackDetails.current.value = null
     }
 }

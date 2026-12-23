@@ -2,6 +2,9 @@
     <string name="player_audio_info">Información de audio</string>
     <string name="player_quality">Calidad de audio</string>
     <string name="player_source">Fuente</string>
+    <string name="player_playback_method">Método de reproducción</string>
+    <string name="player_pcm_output">Salida de audio</string>
+    <string name="player_stream_quality">Calidad de audio</string>
     <string name="player_codec">Códec</string>
     <string name="player_sample_rate">Frecuencia de muestreo</string>
     <string name="player_bitrate">Tasa de bits</string>

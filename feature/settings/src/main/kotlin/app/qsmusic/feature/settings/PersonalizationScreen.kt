@@ -114,7 +114,7 @@ fun PersonalizationScreen(
             }
             SettingsDivider(false)
             TextButton(onClick = { viewModel.customize { it.copy(mini = MiniControls()) } },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) {
                 Text(stringResource(R.string.personalize_reset), color = Qs.colors.accent)
             }
         }
@@ -154,16 +154,32 @@ fun PersonalizationScreen(
             }
             SettingsDivider(false)
             TextButton(onClick = { viewModel.customize { it.copy(tabs = NavigationTab.entries, hiddenTabs = emptySet(), startup = NavigationTab.Home) } },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) {
                 Text(stringResource(R.string.personalize_reset), color = Qs.colors.accent)
             }
         }
-        if (tab == 3) SettingsGroup(title = stringResource(R.string.personalize_layout)) {
-            SectionEditor(prefs, viewModel::customize)
-            SettingsDivider(false)
-            TextButton(onClick = { viewModel.customize { it.copy(order = HomeSection.entries, hidden = emptySet()) } },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.personalize_reset), color = Qs.colors.accent)
+        if (tab == 3) {
+            val zh = androidx.compose.ui.platform.LocalContext.current.resources.configuration.locales[0].language == "zh"
+            SettingsGroup(title = if (zh) "首页外观" else "Home appearance") {
+                val options = listOf(
+                    app.qsmusic.core.model.HomeTheme.System to (if (zh) "跟随全局" else "Follow app"),
+                    app.qsmusic.core.model.HomeTheme.Light to (if (zh) "浅色" else "Light"),
+                    app.qsmusic.core.model.HomeTheme.Dark to (if (zh) "深色" else "Dark"),
+                )
+                options.forEachIndexed { idx, (mode, label) ->
+                    if (idx > 0) SettingsDivider(false)
+                    SettingsChoiceRow(label, prefs.homeTheme == mode, onClick = {
+                        viewModel.customize { it.copy(homeTheme = mode) }
+                    })
+                }
+            }
+            SettingsGroup(title = stringResource(R.string.personalize_layout)) {
+                SectionEditor(prefs, viewModel::customize)
+                SettingsDivider(false)
+                TextButton(onClick = { viewModel.customize { it.copy(order = HomeSection.entries, hidden = emptySet()) } },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) {
+                    Text(stringResource(R.string.personalize_reset), color = Qs.colors.accent)
+                }
             }
         }
     }
@@ -272,9 +288,9 @@ private fun SectionEditor(prefs: Personalization, change: ((Personalization) -> 
             QsSwitch(visible, Modifier.graphicsLayer { alpha = if (enabled) 1f else .5f })
         }
     }
-    Row(Modifier.fillMaxWidth().height(62.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(54.dp), verticalAlignment = Alignment.CenterVertically) {
         row(HomeSection.Today)
-        Spacer(Modifier.width(52.dp))
+        Spacer(Modifier.width(48.dp))
     }
     SortableRows(prefs.order.drop(1), { section, shift -> change { it.move(section, shift) } }, row)
 }
@@ -283,7 +299,7 @@ private fun SectionEditor(prefs: Personalization, change: ((Personalization) -> 
 private fun <T : Any> SortableRows(rows: List<T>, move: (T, Int) -> Unit, content: @Composable RowScope.(T) -> Unit) {
     val up = stringResource(R.string.personalize_up)
     val down = stringResource(R.string.personalize_down)
-    val height = 62.dp
+    val height = 54.dp
     var dragging by remember { mutableStateOf<T?>(null) }
     var offset by remember { mutableFloatStateOf(0f) }
     val step = with(androidx.compose.ui.platform.LocalDensity.current) { height.toPx() }
@@ -309,7 +325,7 @@ private fun <T : Any> SortableRows(rows: List<T>, move: (T, Int) -> Unit, conten
             ) {
                 content(section)
                 Icon(painterResource(Icons.drawable.ic_drag), null,
-                    Modifier.size(52.dp).pointerInput(rows, step) {
+                    Modifier.size(48.dp).pointerInput(rows, step) {
                         detectDragGestures(
                             onDragStart = { offset = 0f; dragging = section },
                             onDragCancel = { dragging = null },
@@ -322,7 +338,7 @@ private fun <T : Any> SortableRows(rows: List<T>, move: (T, Int) -> Unit, conten
                             event.consume()
                             offset = (offset + distance.y).coerceIn(-index * step, (rows.lastIndex - index) * step)
                         }
-                    }.padding(15.dp), tint = Qs.colors.secondaryLabel)
+                    }.padding(13.dp), tint = Qs.colors.secondaryLabel)
             }
         }
     }
@@ -403,7 +419,7 @@ fun PlayerStyleScreen(
             }
             SettingsDivider(false)
             TextButton(onClick = { update { it.copy(actions = PlayerAction.entries, volume = true) } },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) {
                 Text(stringResource(R.string.personalize_reset), color = Qs.colors.accent)
             }
         }

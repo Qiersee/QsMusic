@@ -2,6 +2,9 @@
     <string name="player_audio_info">音频信息</string>
     <string name="player_quality">音质选择</string>
     <string name="player_source">音源</string>
+    <string name="player_playback_method">播放方式</string>
+    <string name="player_pcm_output">音频输出</string>
+    <string name="player_stream_quality">音源音质</string>
     <string name="player_codec">编码格式</string>
     <string name="player_sample_rate">采样率</string>
     <string name="player_bitrate">码率</string>

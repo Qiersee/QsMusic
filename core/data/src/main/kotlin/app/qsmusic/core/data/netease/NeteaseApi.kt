@@ -63,6 +63,7 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
+    // 网易云必须直连：用户为 Spotify 开的代理会让请求从海外出口发出，触发风控或区域限制。
     private val client = OkHttpClient.Builder().eventListenerFactory { NetworkTrace(Engine.NeteaseApi) }
         .cookieJar(cookieJar)
         .proxy(Proxy.NO_PROXY)
@@ -119,6 +120,10 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
         }
     }
 
+    /**
+     * 仿照社区 NeteaseCloudMusicApi（api-enhanced）伪装成网易云 PC 客户端。
+     * weapi 的扫码检查会被风控拒绝（8821），PC 客户端的 eapi 请求带全套设备 Cookie 则不会。
+     */
     private val deviceId: String = randomHex(32).uppercase()
     private val ntesNuid: String = randomHex(32)
     private val wnmcid: String = buildString {
@@ -174,6 +179,11 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
         }
     }
 
+    /**
+     * 用户手机上 music.163.com 的 TLS 握手会被掐断（SSLHandshakeException: connection closed）。
+     * 每类接口准备几条线路：HTTPS、备用域名、明文 HTTP（参数本身已加密）。连接层失败就换下一条，
+     * 并记住最后成功的那条，下次直接从它开始。
+     */
     private inner class Route(private val bases: List<String>) {
         @Volatile private var preferred = 0
 
@@ -251,6 +261,7 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
     // ---------------------------------------------------------------- content
 
     suspend fun searchSongs(keyword: String, limit: Int = 30, offset: Int = 0): List<Track> {
+        // 网页端 cloudsearch/get/web 对未登录用户返回 50000005，改走桌面客户端的 eapi 接口。
         val res = eapi("/api/cloudsearch/pc", buildJsonObject {
             put("s", keyword); put("type", 1); put("limit", limit); put("offset", offset); put("total", true)
         })
@@ -353,6 +364,7 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
         )
     }
 
+    // ---------------------------------------------------------------- home 
 
     /** Today's 30 recommended songs. Needs a login. */
     suspend fun dailySongs(): List<Track> {
@@ -366,6 +378,7 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
         return res.obj("data")?.arr("list")?.mapNotNull { (it as? JsonObject)?.get("data")?.toTrack() }.orEmpty()
     }
 
+    // ---------------------------------------------------------------- artists 
 
     suspend fun searchArtists(keyword: String, limit: Int = 3): List<ArtistProfile> {
         val res = eapi("/api/cloudsearch/pc", buildJsonObject {
@@ -385,6 +398,7 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
         }.orEmpty()
     }
 
+    /** 搜专辑（艺人 / 专辑页「切换源」用）。 */
     suspend fun searchAlbums(keyword: String, limit: Int = 5): List<Album> {
         val res = eapi("/api/cloudsearch/pc", buildJsonObject {
             put("s", keyword); put("type", 10); put("limit", limit); put("offset", 0); put("total", true)
@@ -418,12 +432,15 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
         return TrackPage(tracks, total = res.int("total") ?: tracks.size, hasMore = res.bool("more") ?: false)
     }
 
+    // ---------------------------------------------------------------- library editing 
 
     /** Deletes a playlist the account created. */
     suspend fun deletePlaylist(id: String) {
         weapi("playlist/remove", buildJsonObject { put("ids", "[$id]") })
     }
 
+    // 艺人页的星标（收藏艺人）和专辑页的「+」（收藏专辑）。写法照社区 api-enhanced 的
+    // artist_sub / album_sub（weapi）和 *_detail_dynamic（eapi，返回当前是否已收藏）。
     suspend fun artistFollowed(id: String): Boolean =
         eapi("/api/artist/detail/dynamic", buildJsonObject { put("id", id) }).bool("followed") ?: false
 
@@ -438,6 +455,31 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
         weapi(if (subscribe) "album/sub" else "album/unsub", buildJsonObject { put("id", id) })
     }
 
+    suspend fun subscribedAlbums(limit: Int = 50): List<Album> = runCatching {
+        eapi("/api/album/sublist", buildJsonObject { put("limit", limit); put("offset", 0) })
+            .arr("data")
+            ?.mapNotNull { el ->
+                val o = el as? JsonObject ?: return@mapNotNull null
+                val id = o.long("id")?.toString() ?: o.str("id") ?: return@mapNotNull null
+                val name = o.str("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val artists = o.arr("artists")?.mapNotNull { a ->
+                    val ao = a as? JsonObject ?: return@mapNotNull null
+                    val an = ao.str("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    Artist(id = ao.long("id")?.toString().orEmpty(), name = an)
+                }.orEmpty()
+                Album(
+                    id = id,
+                    name = name,
+                    artists = artists,
+                    coverUrl = o.str("picUrl"),
+                    trackCount = o.int("size") ?: 0,
+                    publishTime = o.long("subTime") ?: 0L,
+                    source = Source.Netease,
+                )
+            }.orEmpty()
+    }.getOrDefault(emptyList())
+
+    /** 收藏别人的歌单。 */
     suspend fun subscribePlaylist(id: String) {
         eapi("/api/playlist/subscribe", buildJsonObject { put("id", id) })
     }
@@ -474,11 +516,18 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
         weapi("playlist/order/update", buildJsonObject { put("ids", ids.joinToString(",", "[", "]")) })
     }
 
+    // ---------------------------------------------------------------- 收藏歌曲、听歌上报、推荐歌单、歌单增删歌曲
 
+    /** Ids of every song in the account's 我喜欢的音乐. */
     suspend fun likedSongIds(userId: Long): Set<String> =
         eapi("/api/song/like/get", buildJsonObject { put("uid", userId) }).arr("ids")
             ?.mapNotNull { (it as? JsonPrimitive)?.content }?.toSet().orEmpty()
 
+    /**
+     * 收藏/取消收藏到「我喜欢的音乐」。
+     * 优先走 PC 端 eapi `/api/radio/like`（比 weapi 更不易风控）；若仍被风控或失败且已知喜欢歌单 ID，
+     * 自动兜底直接操作「我喜欢的音乐」歌单（`/api/playlist/manipulate/tracks`）。
+     */
     suspend fun likeSong(id: String, like: Boolean, likedPlaylistId: String? = null) {
         val primary = runCatching {
             eapi("/api/radio/like", buildJsonObject {
@@ -493,6 +542,7 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
         throw primary.exceptionOrNull()!!
     }
 
+    /** Reports a play so it shows up in NetEase's 最近播放 and 听歌排行 (community api-enhanced scrobble). */
     suspend fun scrobble(id: String, sourceId: String?, seconds: Long) {
         val log = buildJsonObject {
             put("action", "play")
@@ -505,6 +555,7 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
         weapi("feedback/weblog", buildJsonObject { put("logs", JsonArray(listOf(log)).toString()) })
     }
 
+    /** NetEase's own daily recommended playlists (首页「推荐歌单」). Needs a login. */
     suspend fun morePlaylists(page: Int): List<Playlist> {
         val result = weapi("playlist/list", buildJsonObject {
             put("cat", "全部"); put("order", "hot"); put("limit", 30); put("offset", (page - 1) * 30)
@@ -540,6 +591,7 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
         })
     }
 
+    // ---------------------------------------------------------------- albums 
 
     suspend fun artistAlbums(artistId: String, limit: Int = 100): List<Album> {
         val res = weapi("artist/albums/$artistId", buildJsonObject { put("limit", limit); put("offset", 0); put("total", true) })
@@ -658,6 +710,10 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
         }
     }
 
+    /**
+     * 听歌识曲（社区 api-enhanced 的 `audio_match`）。[fingerprint] 是 afp 生成的 3 秒指纹。
+     * 返回匹配到的歌和它在原曲里的起点（毫秒）。
+     */
     suspend fun audioMatch(fingerprint: String, durationSec: Int): List<Pair<Track, Long>> = withContext(Dispatchers.IO) {
         var last: Exception? = null
         for (scheme in listOf("https", "http")) {

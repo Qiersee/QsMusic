@@ -47,18 +47,22 @@ class PlayerViewModel @Inject constructor(
     private val saver: app.qsmusic.core.data.artwork.CoverSaver,
     private val motionArtwork: MotionArtworkRepository,
     private val appleMusic: app.qsmusic.core.data.applemusic.AppleMusicApi,
+    youtubeStreams: app.qsmusic.core.data.youtube.YouTubeStreams,
     private val youtubeMusic: app.qsmusic.core.data.youtube.YouTubeMusicApi,
     private val catalog: app.qsmusic.core.data.player.AudioCatalog,
     val alignment: app.qsmusic.core.data.alignment.LyricAlignment,
     private val offlineCache: app.qsmusic.core.data.offline.OfflineCache,
 ) : ViewModel() {
+    internal val youtubeModes = youtubeStreams.modes
     val state: StateFlow<PlaybackState> = player.state
     val settings: StateFlow<AppSettings> = settingsRepository.settings
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
     val sessionQuality: StateFlow<AudioQuality?> = settingsRepository.sessionQuality
     val sleepTimer: StateFlow<Int?> = player.sleepTimer
     val liked: StateFlow<Set<String>> = likes.liked
+    /** 按音源 + 歌曲 ID 持久化的歌词时间偏移表（ms）。 */
     val lyricOffsets: StateFlow<Map<String, Long>> = lyrics.offsets
+    /** 按曲目持久化的手动歌词源选择。 */
     val lyricProviders: StateFlow<Map<String, LyricsRepository.LyricProvider>> = lyrics.preferredProviders
     val customLyricsVersion: StateFlow<Int> = lyrics.customVersion
 
@@ -154,6 +158,7 @@ class PlayerViewModel @Inject constructor(
             } catch (_: Exception) { Lyrics.Empty }
         }
 
+    /** Apple Music 动态封面（没有就是 null）。 */
     suspend fun motionArtFor(track: Track): MotionArtworkRepository.MotionArt? = motionArtwork.find(track)
 
     suspend fun catalogTrack(t: Track): Track {
@@ -161,6 +166,7 @@ class PlayerViewModel @Inject constructor(
         if (t.source != Source.AppleMusic || (t.albumId != null && t.artists.any { it.id.isNotBlank() })) return t
         return runCatching { appleMusic.details(t.id) }.getOrNull() ?: t
     }
+    // 边听边存 / 立即缓存。
     val cacheProgress: StateFlow<Map<String, Float>> = offlineCache.caching
     val cacheVersion: StateFlow<Int> = offlineCache.version
     fun canCache(t: Track) = t.source.supportsCache
@@ -228,6 +234,7 @@ class PlayerViewModel @Inject constructor(
     }
     fun clearError() = player.clearError()
 
+    // —— 音质切换与睡眠定时 ——
     fun effectiveQuality(s: AppSettings, override: AudioQuality?): AudioQuality =
         override ?: settingsRepository.effectiveQuality(s)
 
@@ -257,6 +264,7 @@ class PlayerViewModel @Inject constructor(
         return if (body.isBlank()) shareText(track) else "${track.title} - ${track.artistText}\n\n$body"
     }
 
+    // —— 固定音源（可多选；多个时按默认播放优先级取第一个找得到的） ——
     fun togglePinnedSource(source: Source) = viewModelScope.launch {
         val cur = settings.value.pinnedSources
         settingsRepository.setPinnedSources(if (source in cur) cur - source else cur + source)
@@ -266,6 +274,7 @@ class PlayerViewModel @Inject constructor(
 
     fun pinnableSources(): List<Source> = settings.value.playbackPriority.filter { it in player.allowedPlaybackSources() }
 
+    // —— 4 平台换源 & 长按收藏同步 ——
     fun otherSourceOf(source: Source): Source = if (source == Source.Netease) Source.Spotify else Source.Netease
 
     fun otherSourcesOf(source: Source): List<Source> = Source.entries.filter { it != source && it != Source.Local }
@@ -345,6 +354,7 @@ class PlayerViewModel @Inject constructor(
         return result.hits.flatMap { it.all }.firstOrNull { it.source == target }
     }
 
+    // —— 双平台星标收藏与「…」菜单 ——
     fun toggleLike(track: Track) {
         when (track.source) {
             Source.Netease -> if (account.profile.value == null) { _message.value = UiText.SignInTo(UiText.NetEaseMusic()); return }
@@ -357,7 +367,9 @@ class PlayerViewModel @Inject constructor(
         likes.toggle(track)
     }
 
+    // —— 长按星标，逐个平台收藏 / 取消收藏 ——
 
+    /** 每个可收藏平台上对应的那首：不在 map 里 = 还在找，值为 null = 没找到。 */
     private val _likeTargets = MutableStateFlow<Map<Source, Track?>>(emptyMap())
     val readingLikes = likes.reading
     val likeTargets: StateFlow<Map<Source, Track?>> = _likeTargets.asStateFlow()
@@ -402,12 +414,14 @@ class PlayerViewModel @Inject constructor(
         likes.toggle(t)
     }
 
+    /** 自己创建的同平台歌单 + 全部本地自定义歌单（本地歌单支持混排任意平台歌曲）。 */
     fun ownPlaylists(source: Source): List<Playlist> =
         library.cachedPlaylists().orEmpty().filter {
             !it.subscribed && !it.isLiked &&
                 (it.source == source || app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(it.id))
         }
 
+    /** 正在播放的歌单是自己创建的同平台歌单、平台喜欢歌单或本地自定义歌单，才能「从歌单中移除」。 */
     fun removablePlaylist(track: Track): Playlist? {
         val ctx = state.value.context ?: return null
         if (ctx.kind != PlayContextKind.Playlist && ctx.kind != PlayContextKind.Liked) return null

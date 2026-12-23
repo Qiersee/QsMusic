@@ -51,6 +51,7 @@ class SettingsRepository @Inject constructor(
     private val miniControlsKey = stringPreferencesKey("mini_controls")
     private val startKey = stringPreferencesKey("startup_tab")
     private val homeLayoutKey = stringPreferencesKey("home_sections")
+    private val homeThemeKey = stringPreferencesKey("home_theme")
     private val themeKey = stringPreferencesKey("theme_mode")
     private val lyricsKey = booleanPreferencesKey("show_lyrics_by_default")
     private val translationKey = booleanPreferencesKey("show_translation")
@@ -127,6 +128,7 @@ class SettingsRepository @Inject constructor(
     private fun platformKey(source: Source) = stringPreferencesKey("platform_features_${source.name}")
     private fun seenKey(source: Source) = stringPreferencesKey("platform_features_seen_${source.name}")
 
+    /** 播放页手动切换的临时音质覆盖；null 时按当前网络类型取默认音质。 */
     private val previewGain = MutableStateFlow<Int?>(null)
     internal val volumePreview = previewGain.asStateFlow()
     fun previewAppVolume(value: Int?) { previewGain.value = value?.coerceIn(0, 100) }
@@ -143,6 +145,7 @@ class SettingsRepository @Inject constructor(
                 raw == null -> source.supportedFeatures().toSet()
                 raw == "NONE" || raw.isBlank() -> emptySet()
                 else -> {
+                    // 存设置之后才新支持的功能默认打开（例如 QQ / Apple / YouTube 的「歌单与收藏」）。
                     val seen = prefs[seenKey(source)]?.split(",")?.mapNotNull { runCatching { PlatformFeature.valueOf(it) }.getOrNull() }?.toSet()
                         ?: if (source == Source.Netease || source == Source.Spotify) PlatformFeature.entries.toSet()
                         else setOf(PlatformFeature.Search, PlatformFeature.Playback, PlatformFeature.Lyrics)
@@ -152,7 +155,7 @@ class SettingsRepository @Inject constructor(
             }
         }
         AppSettings(
-            personalization = Personalization.decode(prefs[accentKey], prefs[homeLayoutKey], prefs[tabsKey], prefs[startKey], prefs[miniControlsKey], prefs[playerStyleKey]).copy(display = readDisplay(prefs[displayKey])),
+            personalization = Personalization.decode(prefs[accentKey], prefs[homeLayoutKey], prefs[tabsKey], prefs[startKey], prefs[miniControlsKey], prefs[playerStyleKey], prefs[homeThemeKey]).copy(display = readDisplay(prefs[displayKey])),
             themeMode = prefs[themeKey]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.System,
             showLyricsByDefault = prefs[lyricsKey] ?: true,
             showTranslation = prefs[translationKey] ?: true,
@@ -262,6 +265,7 @@ class SettingsRepository @Inject constructor(
 
     suspend fun currentQuality(): AudioQuality = effectiveQuality(settings.first())
 
+    /** 播放页切换音质直接持久化记忆到当前网络类型（Wi-Fi / 移动网络），重开 App 无需再选。 */
     suspend fun rememberQualityForCurrentNetwork(quality: AudioQuality) {
         _sessionQuality.value = quality
         val key = if (isWifi()) wifiQualityKey else cellularQualityKey
@@ -282,9 +286,10 @@ class SettingsRepository @Inject constructor(
 
     suspend fun customize(change: (Personalization) -> Personalization) {
         context.dataStore.edit { prefs ->
-            val next = change(Personalization.decode(prefs[accentKey], prefs[homeLayoutKey], prefs[tabsKey], prefs[startKey], prefs[miniControlsKey], prefs[playerStyleKey]).copy(display = readDisplay(prefs[displayKey])))
+            val next = change(Personalization.decode(prefs[accentKey], prefs[homeLayoutKey], prefs[tabsKey], prefs[startKey], prefs[miniControlsKey], prefs[playerStyleKey], prefs[homeThemeKey]).copy(display = readDisplay(prefs[displayKey])))
             prefs[accentKey] = next.accent
             prefs[homeLayoutKey] = next.encode()
+            prefs[homeThemeKey] = next.homeTheme.name
             prefs[tabsKey] = next.encodeTabs()
             prefs[startKey] = next.startup.name
             prefs[miniControlsKey] = next.mini.encode()
@@ -439,12 +444,14 @@ class SettingsRepository @Inject constructor(
         context.dataStore.edit { it[pinnedSourcesKey] = sources.joinToString(",") { s -> s.name } }
     }
 
+    /** 勾选框一键切换平台全部启用 / 全部停用。 */
     suspend fun togglePlatformEnabled(source: Source) {
         val current = currentSettings()
         val next = if (current.isPlatformAllEnabled(source)) emptySet() else source.supportedFeatures().toSet()
         writePlatformFeatures(source, next)
     }
 
+    /** 在「启用内容」页单独开关某个平台的某项功能。 */
     suspend fun setPlatformFeature(source: Source, feature: PlatformFeature, enabled: Boolean) {
         val current = currentSettings().enabledFeatures(source).toMutableSet()
         if (enabled) current.add(feature) else current.remove(feature)

@@ -27,7 +27,7 @@ abstract class LicenseAssets : DefaultTask() {
 
 val licenseAssets = tasks.register<LicenseAssets>("collectLicenseAssets") {
     documents.from(rootProject.fileTree(rootProject.projectDir) {
-        include("LICENSE", "THIRD_PARTY_NOTICES.md", "third-party/*.txt", "third-party/*.md", "third-party/runtime.csv")
+        include("LICENSE", "THIRD_PARTY_NOTICES.md", "soloist/README.md", "third-party/*.txt", "third-party/*.md", "third-party/runtime.csv")
     })
     output.set(layout.buildDirectory.dir("generated/licenseAssets"))
 }
@@ -43,15 +43,16 @@ android {
     }
 
     packaging.jniLibs.useLegacyPackaging = true
+    packaging.jniLibs.keepDebugSymbols.add("**/libsq*.so")
     defaultConfig {
         providers.gradleProperty("qsAbi").orNull?.let { ndk.abiFilters.add(it) }
         applicationId = "app.qsmusic"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
 
-        val beta = 17
+        val beta = 18
         versionCode = 54 + beta
-        versionName = "0.1.7.b$beta"
+        versionName = "0.1.8.b$beta"
     }
 
     androidResources {

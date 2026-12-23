@@ -57,16 +57,78 @@ import app.qsmusic.core.designsystem.R
 import app.qsmusic.core.model.UiText
 import kotlinx.coroutines.delay
 
+/**
+ * 首页「在所有平台的收藏中漫游」入口。没有卡片边框：一条左右铺满、上下羽化的动态背景，文字直接压在上面；
+ * 背景在六种风格（等高线 / 星轨 / 摩尔纹 / 几何构成 / 液态金属 / 声波）之间轮换——每次回到首页换一种，停留时约 40 秒换一种，
+ * 旧的模糊淡出、新的从模糊中淡入。
+ */
 @Composable
 internal fun RoamRow(
     songCount: Int,
     loading: Boolean,
     onClick: () -> Unit,
+    dark: Boolean = true,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val glow by animateFloatAsState(if (pressed) 1f else 0f, tween(if (pressed) 90 else 320), label = "roamPress")
     val spin by animateFloatAsState(if (loading) 1f else 0f, tween(260), label = "roamLoading")
+    if (!dark) {
+        val accent = app.qsmusic.core.designsystem.theme.Qs.colors.accent
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(60.dp)
+                .graphicsLayer {
+                    alpha = 1f - 0.3f * glow
+                }
+                .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+                .padding(start = 22.dp, end = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                UiText.RoamAllFavorites(),
+                color = Color(0xFF111318),
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = (-0.2).sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                val count = if (songCount > 0) UiText.RoamSongCount(songCount) else ""
+                androidx.compose.animation.Crossfade(count, animationSpec = tween(320), label = "roamCountLight") { text ->
+                    if (text.isNotEmpty()) Text(
+                        text,
+                        color = Color(0xFF6B7280),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Normal,
+                        maxLines = 1,
+                        modifier = Modifier.padding(end = 6.dp),
+                    )
+                }
+                Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+                    if (spin > 0.01f) {
+                        CircularProgressIndicator(
+                            color = accent,
+                            strokeWidth = 1.8.dp,
+                            modifier = Modifier.size(14.dp).graphicsLayer { alpha = spin },
+                        )
+                    }
+                    if (spin < 0.99f) {
+                        Icon(
+                            painterResource(R.drawable.ic_chevron_right),
+                            contentDescription = null,
+                            tint = Color(0xFF9CA3AF),
+                            modifier = Modifier.size(16.dp).graphicsLayer { alpha = 1f - spin },
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
     Box(
         Modifier
             .fillMaxWidth()
@@ -74,6 +136,7 @@ internal fun RoamRow(
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
+        // 背景比整条高出上下各 24dp、整体只留约四成浓度，边缘羽化更宽，融进页面而不是一块色带。
         RoamBackdrop(Modifier.fillMaxWidth().requiredHeight(124.dp).graphicsLayer { alpha = 0.42f })
         Box(
             Modifier
@@ -100,6 +163,7 @@ internal fun RoamRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            // 右侧是「N 首歌」加一个简单的右箭头；加载时箭头淡成转圈，按下时箭头往右轻推。
             Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 val count = if (songCount > 0) UiText.RoamSongCount(songCount) else ""
                 androidx.compose.animation.Crossfade(count, animationSpec = tween(320), label = "roamCount") { text ->
@@ -140,6 +204,7 @@ internal fun RoamRow(
     }
 }
 
+/** 轮换的起点。每次组合（回到首页、滚回来）前进一格，所以每次看到的都不一样。 */
 private object RoamStyleClock {
     var next = (System.currentTimeMillis() / 1000 % RoamShaders.size).toInt()
     fun take(): Int = next.also { next = (next + 1) % RoamShaders.size }
@@ -200,6 +265,7 @@ private fun ShaderBackdrop(modifier: Modifier) {
     var current by remember { mutableIntStateOf(RoamStyleClock.take()) }
     var previous by remember { mutableStateOf<Int?>(null) }
     val progress = remember { Animatable(0f) }
+    // 用首页共用时钟（约 30fps，播放页盖住时停走），不再自己每帧重绘。
     val time = ambientTime()
     val level = remember { LevelSmoother() }
     val paused = app.qsmusic.core.designsystem.component.LocalAmbientMotionPaused.current
@@ -258,6 +324,7 @@ private fun ShaderLayer(
     )
 }
 
+/** 共用的 AGSL 函数：噪声、上下与左右羽化遮罩、冷色调色板。 */
 private const val COMMON = """
 uniform float2 res;
 uniform float time;
@@ -302,6 +369,7 @@ half4 tint(float3 c, float a) {
 }
 """
 
+/** 等高线：缓慢起伏的地形噪声取等值线。 */
 private const val CONTOUR = COMMON + """
 half4 main(float2 fc) {
     float2 uv = fc / res;
@@ -315,6 +383,7 @@ half4 main(float2 fc) {
 }
 """
 
+/** 星轨：细小光点沿缓慢弯曲的轨道划过，带渐隐尾迹。 */
 private const val STAR_TRAILS = COMMON + """
 half4 main(float2 fc) {
     float2 uv = fc / res;
@@ -343,6 +412,7 @@ half4 main(float2 fc) {
 }
 """
 
+/** 摩尔纹：两组缓慢移动的同心圆相互错位，在交叠处浮出干涉条纹。 */
 private const val MOIRE = COMMON + """
 half4 main(float2 fc) {
     float2 uv = fc / res;
@@ -358,6 +428,7 @@ half4 main(float2 fc) {
 }
 """
 
+/** 几何构成：圆、方、三角的细描边缓慢漂移与旋转。 */
 private const val GEOMETRY = COMMON + """
 float sdBox(float2 p, float b) {
     float2 d = abs(p) - float2(b);
@@ -404,6 +475,7 @@ half4 main(float2 fc) {
 }
 """
 
+/** 液态金属：几团银色流体相互融合，带简单的光泽。 */
 private const val LIQUID_METAL = COMMON + """
 half4 main(float2 fc) {
     float2 uv = fc / res;
@@ -434,6 +506,7 @@ half4 main(float2 fc) {
 }
 """
 
+/** 声波：几层细波形，振幅跟随正在播放的音量。 */
 private const val SOUND_WAVE = COMMON + """
 half4 main(float2 fc) {
     float2 uv = fc / res;
@@ -459,6 +532,7 @@ half4 main(float2 fc) {
 
 private val RoamShaders = arrayOf(CONTOUR, STAR_TRAILS, MOIRE, GEOMETRY, LIQUID_METAL, SOUND_WAVE)
 
+/** 声波用的音量：跟实际播放音量，没声音时自己衰减；每个时钟拍只前进一次（转场时两层共用）。 */
 private class LevelSmoother {
     private var value = 0f
     private var lastTime = -1f

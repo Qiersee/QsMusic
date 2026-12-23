@@ -75,6 +75,8 @@ enum class NavigationTab(val title: UiText) {
     Home(UiText.Home), Platforms(UiText.Platforms), Library(UiText.Library), Search(UiText.Search), Me(UiText.Me),
 }
 
+enum class HomeTheme { System, Light, Dark }
+
 enum class HomeSection(val title: UiText) {
     Today(UiText.PicksForYouToday),
     Roam(UiText.RoamAllFavorites),
@@ -93,6 +95,7 @@ data class Personalization(
     val player: PlayerStyle = PlayerStyle(),
     val display: DisplayOptions = DisplayOptions(),
     val hiddenTabs: Set<NavigationTab> = emptySet(),
+    val homeTheme: HomeTheme = HomeTheme.Dark,
 ) {
     val visibleTabs get() = tabs.filter { it == NavigationTab.Me || it !in hiddenTabs }
 
@@ -135,7 +138,7 @@ data class Personalization(
 
     companion object {
         const val COVER = "cover"
-        fun decode(color: String?, layout: String?, navigation: String? = null, start: String? = null, mini: String? = null, player: String? = null): Personalization {
+        fun decode(color: String?, layout: String?, navigation: String? = null, start: String? = null, mini: String? = null, player: String? = null, homeTheme: String? = null): Personalization {
             val accent = color?.takeIf { it == COVER || it.matches(Regex("[0-9a-fA-F]{6}")) }.orEmpty()
             val known = layout.orEmpty().split(',').mapNotNull { token ->
                 HomeSection.entries.find { it.name == token.removePrefix("-") }?.let { it to token.startsWith("-") }
@@ -148,9 +151,10 @@ data class Personalization(
             }.distinctBy { it.first }
             val tabs = (configured.map { it.first } + NavigationTab.entries).distinct()
             val hiddenTabs = configured.filter { it.second && it.first != NavigationTab.Me }.map { it.first }.toSet()
+            val resolvedHomeTheme = HomeTheme.entries.find { it.name == homeTheme } ?: HomeTheme.Dark
             return Personalization(accent, order, if (hidden.size == order.size) emptySet() else hidden,
                 tabs, MiniControls.decode(mini), byName[start] ?: NavigationTab.Home, PlayerStyle.decode(player),
-                hiddenTabs = hiddenTabs).withVisibleStartup()
+                hiddenTabs = hiddenTabs, homeTheme = resolvedHomeTheme).withVisibleStartup()
         }
     }
 }

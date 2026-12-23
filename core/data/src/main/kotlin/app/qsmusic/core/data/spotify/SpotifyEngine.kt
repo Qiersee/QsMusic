@@ -29,12 +29,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
+import app.qsmusic.core.data.spotify.nativeplayback.NativePlayback
+import app.qsmusic.core.data.spotify.nativeplayback.NativeGrantProvider
+
 data class SpotifyPlayback(
     val trackId: String? = null,
     val paused: Boolean = true,
     val positionMs: Long = 0,
     val durationMs: Long = 0,
-
     val at: Long = 0,
     val failed: Boolean = false,
 )
@@ -44,6 +46,7 @@ class SpotifyEngine @Inject constructor(
     @ApplicationContext private val context: Context,
     private val auth: SpotifyAuth,
     private val api: SpotifyApi,
+    private val nativeProvider: NativeGrantProvider,
     @AppScope private val scope: CoroutineScope,
 ) {
     private val main = Handler(Looper.getMainLooper())
@@ -65,7 +68,127 @@ class SpotifyEngine @Inject constructor(
     @Volatile var wantedTrackId: String? = null
         private set
 
+    private var native: NativePlayback? = null
+    private var soloist: SoloistLink? = null
+    private var avoidSoloistUntil = 0L
+
+    private fun leaveAlternative(handoff: Boolean = false, continuous: Boolean = false) {
+        native?.close()
+        native = null
+        soloist?.close(handoff, continuous)
+        soloist = null
+    }
+
+    @Volatile var blockRecovery = false
+        private set
+
+    private fun fallbackToWeb(id: String, position: Long, cause: SoloistSettings.Fallback, detail: String) {
+        SoloistSettings.diagnostic.value = detail
+        if (blockRecovery) {
+            SoloistSettings.fallback.value = null
+            fail("Spotify · $detail")
+            return
+        }
+        SoloistSettings.fallback.value = cause
+        playWeb(id, position, if (cause == SoloistSettings.Fallback.SOLOIST) "Soloist"
+            else SoloistSettings.route.value.label.substringBefore(" …").takeIf { it == "Soloist" || it == "Media3" })
+    }
+
     fun play(trackId: String, positionMs: Long) {
+        val natural = SoloistTimeline.consume(wantedTrackId, trackId)
+        leaveAlternative(handoff = true, continuous = natural && positionMs < 500 && SoloistSettings.enabled(context))
+        val account = auth.profile.value?.id
+        blockRecovery = SoloistSettings.strict(context)
+        val paired = SoloistSettings.pairedWith(context, account)
+        val useSoloist = SoloistSettings.enabled(context) && (paired || blockRecovery)
+        SoloistSettings.diagnostic.value = ""
+        playJob?.cancel()
+        wantsSound = true
+        wantedTrackId = trackId
+        wantedPositionMs = positionMs.coerceAtLeast(0)
+        _error.value = null
+        if (useSoloist && web != null) reset()
+        SoloistSettings.fallback.value = null
+        if (useSoloist && paired &&
+            (blockRecovery || android.os.SystemClock.elapsedRealtime() >= avoidSoloistUntil) &&
+            SoloistSettings.available(context)) {
+            _playback.value = SpotifyPlayback()
+            SoloistSettings.route.value = SoloistSettings.Route(wantedTrackId, "Soloist …")
+            val link = SoloistLink(context, trackId, wantedPositionMs, appGain, { current, output ->
+                wantedPositionMs = current.positionMs
+                _playback.value = current
+                SoloistSettings.route.value = SoloistSettings.Route(trackId, "Soloist", output = output)
+            }) { position, reason ->
+                soloist = null
+                avoidSoloistUntil = android.os.SystemClock.elapsedRealtime() + 60_000L
+                if (wantsSound && wantedTrackId == trackId) {
+                    fallbackToWeb(trackId, position, SoloistSettings.Fallback.SOLOIST, "Soloist · $reason")
+                }
+            }
+            soloist = link
+            if (link.open()) return
+            leaveAlternative()
+        }
+        if (useSoloist) {
+            fallbackToWeb(trackId, positionMs, SoloistSettings.Fallback.SOLOIST, "Soloist · UNAVAILABLE")
+        } else {
+            playWeb(trackId, positionMs)
+        }
+    }
+
+    // Retained for the separate native streaming experiment. No production route selects it.
+    @Suppress("unused")
+    private fun playNative(id: String, account: String) {
+        _playback.value = SpotifyPlayback()
+        trace = PlaybackTrace(Engine.Spotify)
+        trace.mark(Step.RESOLVE, ResultCode.BEGIN)
+        SoloistSettings.route.value = SoloistSettings.Route(wantedTrackId, "Media3 …")
+        val session = NativePlayback(context, nativeProvider, id, account, wantedPositionMs, appGain,
+            report = { pos, duration ->
+                if (auth.profile.value?.id != account || !auth.loggedIn.value) {
+                    stop()
+                } else {
+                    if (_playback.value.trackId == null) trace.mark(Step.FIRST_STATE)
+                    SoloistSettings.route.value = SoloistSettings.Route(wantedTrackId, "Media3")
+                    wantedPositionMs = pos
+                    _playback.value = SpotifyPlayback(id, false, pos, duration, android.os.SystemClock.elapsedRealtime())
+                }
+            },
+            fallback = { pos, reason, code ->
+                native = null
+                val result = when (reason) {
+                    NativePlayback.Failure.DRM -> ResultCode.DRM
+                    NativePlayback.Failure.UNSUPPORTED -> ResultCode.UNSUPPORTED
+                    NativePlayback.Failure.TIMEOUT -> ResultCode.TIMEOUT
+                    NativePlayback.Failure.UNAVAILABLE -> ResultCode.UNAVAILABLE
+                    NativePlayback.Failure.ACCOUNT -> ResultCode.ACCOUNT
+                    else -> SpotifyMediaError.result(reason, code)
+                }
+                val stage = when (reason) {
+                    NativePlayback.Failure.ACCOUNT -> Step.AUTH
+                    NativePlayback.Failure.MEDIA, NativePlayback.Failure.SCOPE,
+                    NativePlayback.Failure.SUBSCRIPTION, NativePlayback.Failure.MARKET,
+                    NativePlayback.Failure.INVALID_TOKEN -> Step.RESOLVE
+                    else -> Step.STREAM
+                }
+                trace.mark(stage, result, code)
+                if (wantsSound && wantedTrackId == id && auth.profile.value?.id == account && auth.loggedIn.value) {
+                    val cause = when (reason) {
+                        NativePlayback.Failure.ACCOUNT -> SoloistSettings.Fallback.ACCOUNT
+                        NativePlayback.Failure.TIMEOUT -> SoloistSettings.Fallback.TIMEOUT
+                        else -> SoloistSettings.Fallback.PLAYBACK
+                    }
+                    val status = if (code == 0) "" else " · $code"
+                    val label = if (reason == NativePlayback.Failure.MEDIA && code == 403) "DENIED" else reason.name
+                    fallbackToWeb(id, pos, cause, "Media3 · $label$status")
+                } else stop()
+            })
+        native = session
+        session.start()
+    }
+
+    private fun playWeb(trackId: String, positionMs: Long, previous: String? = null) {
+        SoloistSettings.route.value = SoloistSettings.Route(trackId, "WebView …", previous)
         trace = PlaybackTrace(Engine.Spotify)
         trace.mark(Step.START)
         firstState = false
@@ -112,12 +235,14 @@ class SpotifyEngine @Inject constructor(
 
     private fun fail(message: String) {
         wantsSound = false
-        _error.value = message
+        SoloistSettings.route.value = SoloistSettings.Route(wantedTrackId, "×")
         startedTrackId = null
         _playback.value = SpotifyPlayback(failed = true)
+        _error.value = message
     }
 
     fun stalled() {
+        leaveAlternative()
         trace.mark(Step.WATCHDOG, ResultCode.TIMEOUT)
         playJob?.cancel()
         reset()
@@ -125,11 +250,19 @@ class SpotifyEngine @Inject constructor(
     }
 
     fun recover(id: String, position: Long) {
+        if (wantedTrackId != id || !wantsSound) return
+        val engine = SoloistSettings.route.value.label.substringBefore(" …")
+        val switching = native != null || soloist != null
+        leaveAlternative()
         reset()
-        play(id, position)
+        if (switching || blockRecovery) {
+            fallbackToWeb(id, position, SoloistSettings.Fallback.TIMEOUT, "$engine · TIMEOUT")
+        } else playWeb(id, position)
     }
 
     fun pause() {
+        native?.let { wantsSound = false; it.pause(); return }
+        soloist?.let { wantsSound = false; it.pause(); return }
         trace.mark(Step.PAUSE)
         wantsSound = false
         playJob?.cancel()
@@ -138,11 +271,25 @@ class SpotifyEngine @Inject constructor(
     }
 
     fun wake() {
+        if (native != null) return
+        soloist?.let { it.wake(); return }
         web?.apply { resumeTimers(); onResume() }
         js("window.qsRefresh && qsRefresh()")
     }
 
     fun resume(trackId: String? = wantedTrackId, positionMs: Long = wantedPositionMs) {
+        native?.let {
+            if (trackId != null && trackId != wantedTrackId) return play(trackId, positionMs)
+            wantsSound = true
+            it.resume()
+            return
+        }
+        soloist?.let {
+            if (trackId != null && trackId != wantedTrackId) return play(trackId, positionMs)
+            wantsSound = true
+            it.resume()
+            return
+        }
         wake()
         trace.mark(Step.RESUME)
         if (trackId != null && (startedTrackId != trackId || web == null || failure != null)) {
@@ -150,19 +297,24 @@ class SpotifyEngine @Inject constructor(
             return
         }
         wantsSound = true
-        js("window.qs && qs.resume()")
+        js("window.qs && qs.resume().then(function(){ if (window.qsForceRefresh) qsForceRefresh(); }).catch(function(){})")
     }
 
     fun seek(positionMs: Long) {
         trace.mark(Step.SEEK)
         val pos = positionMs.coerceAtLeast(0)
         wantedPositionMs = pos
+        native?.let { it.seek(pos); return }
+        soloist?.let { it.seek(pos); return }
         if (startedTrackId != null) {
-            js("window.qs && qs.seek($pos)")
+            js("window.qs && qs.seek($pos).then(function(){ if (window.qsForceRefresh) qsForceRefresh(); }).catch(function(){})")
         }
     }
 
     fun stop() {
+        leaveAlternative()
+        SoloistSettings.route.value = SoloistSettings.Route()
+        SoloistSettings.fallback.value = null
         trace.mark(Step.STOP)
         wantsSound = false
         wantedTrackId = null
@@ -174,6 +326,9 @@ class SpotifyEngine @Inject constructor(
     }
 
     fun release() = main.post {
+        leaveAlternative()
+        SoloistSettings.route.value = SoloistSettings.Route()
+        SoloistSettings.fallback.value = null
         playJob?.cancel()
         playJob = null
         trace.mark(Step.RELEASE)
@@ -388,6 +543,8 @@ class SpotifyEngine @Inject constructor(
     fun setAppGain(value: Float) {
         if (appGain == value) return
         appGain = value.coerceIn(0f, 1f)
+        native?.gain(appGain)
+        soloist?.gain(appGain)
         js("window.qsGain = $appGain; if (window.qs) qs.setVolume($appGain).catch(function(){});")
     }
 
@@ -456,6 +613,7 @@ class SpotifyEngine @Inject constructor(
             }
             if (!firstState && !paused && trackId == wantedTrackId) {
                 firstState = true
+                SoloistSettings.route.value = SoloistSettings.Route(trackId, "WebView", SoloistSettings.route.value.previous)
                 trace.mark(Step.FIRST_STATE)
             }
             _playback.value = SpotifyPlayback(trackId.ifBlank { null }, paused, position.toLong(), duration.toLong(), android.os.SystemClock.elapsedRealtime())
@@ -510,20 +668,23 @@ class SpotifyEngine @Inject constructor(
               function report(s) {
                 if (!s) return;
                 var t = s.track_window && s.track_window.current_track;
-                send("onState", s.paused, s.position, s.duration, (t && (t.linked_from && t.linked_from.id || t.id)) || '');
+                var lag = (!s.paused && s.timestamp) ? Math.max(0, Math.min(2000, Date.now() - s.timestamp)) : 0;
+                var pos = Math.min(s.duration || 1e12, (s.position || 0) + lag);
+                send("onState", s.paused, pos, s.duration, (t && (t.linked_from && t.linked_from.id || t.id)) || '');
               }
               player.addListener('player_state_changed', report);
               var poll = 0, since = 0;
               window.qsRefresh = function () {
                 var now = Date.now();
-                if (since && now - since < 4000) return;
+                if (since && now - since < 1500) return;
                 since = now;
                 var ticket = ++poll;
                 player.getCurrentState().then(function (state) {
                   if (ticket === poll) report(state);
                 }).catch(function () {}).finally(function () { if (ticket === poll) since = 0; });
               };
-              setInterval(window.qsRefresh, 1500);
+              window.qsForceRefresh = function () { since = 0; window.qsRefresh(); };
+              setInterval(window.qsRefresh, 750);
               player.activateElement && player.activateElement();
               send('stage', 'CONNECT');
               player.connect().then(function (ok) {

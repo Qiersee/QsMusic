@@ -32,7 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-enum class HighlightTarget { Preference, Lyrics, Navigation }
+enum class HighlightTarget { Preference, Spotify, HomeSettings, Playback }
 
 @Composable
 internal fun HighlightPreference(focus: Boolean) {
@@ -162,19 +162,18 @@ internal fun WhatsNewDialog(onClose: (HighlightTarget?) -> Unit) {
                 lineHeight = 30.sp, fontWeight = FontWeight.Bold)
             Text(version, Modifier.padding(top = 2.dp, bottom = 10.dp), color = ink.copy(alpha = .58f),
                 fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium)
-            HighlightRow(Sketch.Notice, pencil, copy[1], copy[2]) { close(HighlightTarget.Preference) }
-            HighlightRow(Sketch.Lyrics, pencil, copy[3], copy[4]) { close(HighlightTarget.Lyrics) }
-            HighlightRow(Sketch.Radio, pencil, copy[5], copy[6])
-            HighlightRow(Sketch.Download, pencil, copy[7], copy[8])
-            HighlightRow(Sketch.Navigation, pencil, copy[9], copy[10]) { close(HighlightTarget.Navigation) }
-            HighlightRow(Sketch.Performance, pencil, copy[11])
-            HighlightRow(Sketch.Repairs, pencil, copy[12])
+            HighlightRow(Sketch.Soloist, pencil, copy[1], copy[2]) { close(HighlightTarget.Spotify) }
+            HighlightRow(Sketch.LightHome, pencil, copy[3]) { close(HighlightTarget.HomeSettings) }
+            HighlightRow(Sketch.Loudness, pencil, copy[4], copy[5]) { close(HighlightTarget.Playback) }
+            HighlightRow(Sketch.LyricWrap, pencil, copy[6], copy[7])
+            HighlightRow(Sketch.UiPolish, pencil, copy[8])
+            HighlightRow(Sketch.Repairs, pencil, copy[9])
         }
         Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 8.dp, bottom = 14.dp)
             .clip(CircleShape).background(ink)
             .clickable(role = Role.Button) { close() }.heightIn(min = 48.dp).padding(10.dp),
             contentAlignment = Alignment.Center) {
-            Text(copy[13], color = paper, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(copy[10], color = paper, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }

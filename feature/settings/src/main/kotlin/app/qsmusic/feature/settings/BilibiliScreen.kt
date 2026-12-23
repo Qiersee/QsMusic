@@ -271,7 +271,7 @@ fun BilibiliSettingsScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 56.dp)
+                                .heightIn(min = 54.dp)
                                 .clickable { viewModel.toggleFolder(folder.mediaId) }
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -383,9 +383,9 @@ private fun UidInputRow(
             modifier = Modifier
                 .weight(1f)
                 .height(42.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(50))
                 .background(fieldBg)
-                .padding(horizontal = 14.dp),
+                .padding(horizontal = 18.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
             if (value.isEmpty()) {

@@ -472,8 +472,9 @@ fun GlasmioBottomSheet(
                         if (controllerTop != null) IosSheetPresentationMotion else IosSheetMotion.materialSpringSpec(),
                     )
                 }
+                val keyboardVisible = lowerInset > safeBottom + 4f
                 val systemInsets = view.rootWindowInsets
-                val shapeState = remember(frame, systemInsets, density, layoutDirection, fullScreen, floating, compactEdge) {
+                val shapeState = remember(frame, systemInsets, density, layoutDirection, fullScreen, floating, compactEdge, keyboardVisible) {
                     val floatingShape = ContinuousRoundedRectangle(32.dp)
                     val compactEdgeShape = ContinuousRoundedRectangle(topStart = 38.dp, topEnd = 38.dp)
                     val minimumBottom = with(density) { 20.dp.toPx() }
@@ -486,6 +487,7 @@ fun GlasmioBottomSheet(
                         val geometry = frame.value
                         when {
                             fullScreen -> RectangleShape
+                            keyboardVisible -> compactEdgeShape
                             geometry.capsularProgress > 0f -> {
                                 val halfPx = geometry.naturalHeight.roundToInt().coerceAtLeast(0)
                                 val key = -(halfPx.toLong() + 1L)

@@ -1,18 +1,15 @@
 <resources>
     <string-array name="release_highlights">
         <item>Update highlights</item>
-        <item>Meet update highlights</item>
-        <item>You’re looking at them. Turn them off anytime.</item>
-        <item>A fresh look for lyrics</item>
-        <item>Finer details, new animations and more controls.</item>
-        <item>Smoother NetEase playback</item>
-        <item>Fewer interruptions and failed requests for audio links.</item>
-        <item>On-device engine on demand</item>
-        <item>Install the engine and models separately for a smaller app.</item>
-        <item>Customize your tab bar</item>
-        <item>Choose which tabs to show. Me always stays.</item>
-        <item>Better performance and stability</item>
-        <item>Other minor fixes</item>
+        <item>Spotify Soloist</item>
+        <item>A brand-new WebView-free playback mode for Spotify with an all-around upgrade.</item>
+        <item>Light mode is now available for Home</item>
+        <item>Loudness normalization refined</item>
+        <item>If you tried it before, you probably noticed plenty of quirks — they’re finally fixed.</item>
+        <item>Smarter lyric line wrapping</item>
+        <item>No more awkward mid-word line breaks.</item>
+        <item>Various UI refinements</item>
+        <item>Multiple detail fixes</item>
         <item>Got it</item>
     </string-array>
 </resources>
