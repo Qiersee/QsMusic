@@ -6,19 +6,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 
-data class ReleaseInfo(val tag: String, val title: String, val notes: String, val url: String)
+data class ReleaseInfo(val tag: String, val title: String, val notes: String, val url: String, val prerelease: Boolean = false)
 
 object UpdateChecker {
+    const val CLOUDFLARE_SITE_URL = "https://qsmusic.qiersee.com"
     private const val MIRROR = "https://qsmusic.qiersee.com/latest.json"
 
     suspend fun fetchLatestRelease(): ReleaseInfo? = withContext(Dispatchers.IO) {
-        val latest = attempt { AppUpdates.select(AppUpdates.fetch(AppUpdates.ENDPOINT, "application/vnd.github+json")) }
-            ?: attempt { AppUpdates.selectFeed(AppUpdates.fetch("${AppUpdates.PROJECT}/releases.atom", "application/atom+xml")) }
-            ?: attempt { mirror(AppUpdates.fetch(MIRROR, "application/json")) }
-        latest?.let { ReleaseInfo(it.tag, "QsMusic ${it.tag}", it.notes, it.link) }
+        val releases = attempt { AppUpdates.published(AppUpdates.fetch(AppUpdates.ENDPOINT, "application/vnd.github+json")) }
+            ?: attempt { AppUpdates.publishedFeed(AppUpdates.fetch("${AppUpdates.PROJECT}/releases.atom", "application/atom+xml")) }
+            ?: attempt { mirror(AppUpdates.fetch(MIRROR, "application/json"))?.let(::listOf) }
+            ?: return@withContext null
+        releases.firstOrNull()?.let { ReleaseInfo(it.tag, "QsMusic ${it.tag}", it.notes, it.link) }
     }
 
-    private inline fun attempt(read: () -> AppUpdates.Release?): AppUpdates.Release? = try {
+    private inline fun <T> attempt(read: () -> T?): T? = try {
         read()
     } catch (e: CancellationException) {
         throw e
@@ -38,6 +40,12 @@ object UpdateChecker {
     suspend fun checkForUpdate(currentVersion: String): ReleaseInfo? =
         fetchLatestRelease()?.takeIf { isNewerRelease(it.tag, currentVersion) }
 
-    fun isNewerRelease(remoteTag: String, currentVersion: String) =
-        AppUpdates.isNewer(remoteTag, currentVersion)
+    fun isNewerRelease(remoteTag: String, currentVersion: String): Boolean {
+        val baseline = when {
+            currentVersion.matches(Regex("dev [0-9]+")) -> "0.1.0.b0"
+            "-dev" in currentVersion -> currentVersion.substringBefore("-dev") + ".b0"
+            else -> currentVersion
+        }
+        return AppUpdates.isNewer(remoteTag, baseline)
+    }
 }

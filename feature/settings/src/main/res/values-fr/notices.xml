@@ -1,0 +1,11 @@
+<resources>
+    <string name="soften_dark_accent">Adoucir la couleur du thème en mode sombre</string>
+    <string name="notice_update">Toucher pour mettre à jour</string>
+    <string name="notice_reply">Toucher pour lire la réponse</string>
+    <string name="notice_actions">Toucher pour plus d’options</string>
+    <string name="notice_problem">Erreur de lecture</string>
+    <string name="notice_logs">Voir les journaux</string>
+    <string name="notice_feedback">Envoyer un avis</string>
+    <string name="notice_help">Aide au dépannage</string>
+    <string name="notice_advice">Vérifiez votre connexion et réessayez. Si le problème persiste, vérifiez votre compte ou changez de source.</string>
+</resources>

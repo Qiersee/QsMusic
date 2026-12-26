@@ -1,0 +1,19 @@
+<resources>
+    <string name="scene_title">Звуковые эффекты</string>
+    <string name="scene_mix">Весь трек</string>
+    <string name="scene_vocal">Вокал</string>
+    <string name="scene_backing">Фон</string>
+    <string name="scene_room">Комната</string>
+    <string name="scene_hall">Зал</string>
+    <string name="scene_air">Воздух</string>
+    <string name="scene_echo">Эхо</string>
+    <string name="scene_warm">Тепло</string>
+    <string name="scene_clear">Чёткость</string>
+    <string name="scene_intensity">Сила</string>
+    <string name="scene_master">Все эффекты</string>
+    <string name="scene_scope">Область действия</string>
+    <string name="scene_global">Все треки</string>
+    <string name="scene_track">Этот трек</string>
+    <string name="scene_remember">Запомнить настройки трека и всегда включать эффекты</string>
+    <string name="scene_preset">Пресет</string>
+</resources>

@@ -81,6 +81,21 @@ class SoloistEffectsTest {
         assertTrue("Sudden loud burst clipped: maxSample=$maxSample", maxSample <= 0.92f)
     }
 
+    @Test fun transientInLeftChannelCannotDuckRightOrChangeNextFrame() {
+        AudioEffectsEngine.setTrack(null, null)
+        AudioEffectsEngine.updateSettings(false, emptyList(), true)
+        val p = processor()
+        p.inPlace(tone(.08f, 440, 48000 * 4), true)
+        val data = ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN)
+        repeat(3) { data.putFloat(if (it == 1) 1f else .1f).putFloat(.1f) }
+        data.flip()
+        p.inPlace(data, true)
+        assertTrue(data.getFloat(4) > .12f)
+        assertEquals(data.getFloat(4), data.getFloat(12), .00001f)
+        assertEquals(data.getFloat(4), data.getFloat(16), .00001f)
+        assertTrue(data.getFloat(8) <= .92f)
+    }
+
     @Test fun maximumBoostDoesNotClipOrProduceNonFiniteValues() {
         AudioEffectsEngine.updateSettings(true, List(10) { 12f }, true)
         val data = tone(1f, 125, 24000)

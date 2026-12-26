@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="queue_clear_others">
+        <item quantity="other">他の %d 曲を削除</item>
+    </plurals>
+    <string name="queue_clear_others_short">他の曲を削除</string>
+    <plurals name="queue_clear_confirm_title">
+        <item quantity="other">他の %d 曲を削除しますか？</item>
+    </plurals>
+    <string name="queue_clear_keep_playing_named">現在の曲「%1$s」と再生位置はそのまま残ります。</string>
+    <string name="queue_clear_keep_playing_unnamed">現在の曲と再生位置はそのまま残ります。</string>
+    <string name="queue_clear_keep_paused_named">現在の曲「%1$s」と一時停止中の位置はそのまま残ります。</string>
+    <string name="queue_clear_keep_paused_unnamed">現在の曲と一時停止中の位置はそのまま残ります。</string>
+    <plurals name="queue_clear_confirm_button">
+        <item quantity="other">%d 曲を削除</item>
+    </plurals>
+    <string name="queue_clear_changed">キューが変更されました。もう一度確認してください。</string>
+    <string name="queue_clear_unavailable">現在キューを編集できません。</string>
+    <string name="queue_clear_failed">削除を完了できませんでした。最新のキューを同期しました。</string>
+    <plurals name="queue_clear_done">
+        <item quantity="other">他の %d 曲を削除しました</item>
+    </plurals>
+</resources>

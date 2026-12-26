@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="eq_band_hz">%1$s 赫茲</string>
+    <string name="eq_band_khz">%1$s 千赫</string>
+    <string name="eq_gain_db">增益 %1$s 分貝</string>
+    <string name="eq_reset_band">重設此頻段為 0 分貝</string>
+    <string name="eq_disabled_hint">等化器未開啟</string>
+</resources>

@@ -131,7 +131,7 @@ fun QishuiLoginScreen(
         if (!ticket.isNullOrBlank()) {
             verifyTicket = ticket
             verifyInput = null
-            status = "验证通过，正在完成登录…"
+            status = UiText.QishuiVerified()
         }
     }
 
@@ -170,7 +170,7 @@ fun QishuiLoginScreen(
                 }
                 is QishuiPollOutcome.NeedVerify -> {
                     scannedOnce = true
-                    status = outcome.description ?: "请完成二次验证"
+                    status = outcome.description ?: UiText.QishuiVerify()
                     val jsUrl = outcome.verifyUrl
                     val rawJson = outcome.rawDataJson
                     if (!jsUrl.isNullOrBlank() && !rawJson.isNullOrBlank()) {
@@ -238,14 +238,14 @@ fun QishuiLoginScreen(
                 if (bitmap != null) {
                     Image(bitmap.asImageBitmap(), UiText.QrCode(), Modifier.fillMaxSize())
                 } else {
-                    CircularProgressIndicator(color = Qs.colors.accent)
+                    CircularProgressIndicator(color = Qs.colors.action)
                 }
             }
             Spacer(Modifier.height(18.dp))
             Text(status, style = MaterialTheme.typography.bodyLarge, color = Qs.colors.secondaryLabel, textAlign = TextAlign.Center)
             Spacer(Modifier.height(16.dp))
             verifyInput?.let { vIn ->
-                PillButton("前往完成二次验证", onClick = { verifyLauncher.launch(vIn) })
+                PillButton(UiText.QishuiContinue(), onClick = { verifyLauncher.launch(vIn) })
                 Spacer(Modifier.height(10.dp))
             }
             if (bitmap != null) {
@@ -257,9 +257,9 @@ fun QishuiLoginScreen(
             PillButton(UiText.RefreshQrCode(), onClick = { savedNote = null; refreshKey++ })
             Spacer(Modifier.height(10.dp))
             Text(
-                "手动输入 Cookie / sessionid",
+                UiText.QishuiManual(),
                 style = MaterialTheme.typography.bodyMedium,
-                color = Qs.colors.accent,
+                color = Qs.colors.action,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .clickable { showCookieSheet = true }
@@ -274,7 +274,7 @@ fun QishuiLoginScreen(
 
     if (showCookieSheet) {
         QsGlasmioSheet(
-            title = "粘贴 Cookie 或 sessionid",
+            title = UiText.QishuiPaste(),
             onDismissRequest = { showCookieSheet = false },
         ) {
             Column(
@@ -329,7 +329,6 @@ fun QishuiAccountScreen(
                 title = profile?.nickname ?: UiText.SignedIn(),
                 value = profile?.uid?.let { "ID $it" },
                 icon = R.drawable.ic_person,
-                iconColor = Color(0xFF00B884),
                 onClick = {},
             )
         }
@@ -338,7 +337,7 @@ fun QishuiAccountScreen(
             SettingsRow(
                 title = UiText.SignOut(),
                 icon = R.drawable.ic_logout,
-                iconColor = MaterialTheme.colorScheme.error,
+                destructive = true,
                 onClick = { viewModel.logout(onBack) },
             )
         }

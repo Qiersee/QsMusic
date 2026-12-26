@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_scan_local">Scan local music</string>
+    <string name="library_action_edit">Edit</string>
+    <string name="library_action_remove">Remove</string>
+    <string name="library_playlist_empty_title">No songs in this playlist yet</string>
+    <string name="library_playlist_filter_empty_title">No matching songs in this playlist</string>
+    <plurals name="library_playlist_filter_empty_count">
+        <item quantity="one">0 matches of %d song</item>
+        <item quantity="other">0 matches of %d songs</item>
+    </plurals>
+    <string name="library_local_perm_title">Audio access permission needed</string>
+    <string name="library_local_perm_subtitle">Grant access to scan local audio files.</string>
+    <string name="library_local_perm_settings_subtitle">Allow audio access in Settings to scan local audio files.</string>
+    <string name="library_local_grant_access">Grant access</string>
+    <string name="library_local_empty">No local audio found</string>
+    <plurals name="library_local_found">
+        <item quantity="one">Found %d local song</item>
+        <item quantity="other">Found %d local songs</item>
+    </plurals>
+    <string name="library_local_scan_failed">Couldn\'t scan local music</string>
+    <string name="library_local_scan_failed_cached">Showing previously scanned local music</string>
+    <string name="library_local_retry_scan">Retry scan</string>
+    <string name="library_refresh_failed_cached">Showing saved playlists</string>
+    <string name="library_playlist_refresh_failed">Showing saved tracks</string>
+</resources>

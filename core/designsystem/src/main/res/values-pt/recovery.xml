@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_title_network">Não foi possível conectar às plataformas</string>
+    <string name="recovery_title_timeout">Tempo de conexão esgotado</string>
+    <string name="recovery_title_auth_required">Login necessário</string>
+    <string name="recovery_title_auth_expired">Sessão expirada</string>
+    <string name="recovery_title_permission">Permissão de acesso a áudio necessária</string>
+    <string name="recovery_title_rate_limited">Muitas solicitações no momento</string>
+    <string name="recovery_title_server">Serviço temporariamente indisponível</string>
+    <string name="recovery_title_unsupported">Indisponível nesta fonte</string>
+    <string name="recovery_title_parse">Não foi possível ler o conteúdo</string>
+    <string name="recovery_title_unknown">Não foi possível carregar agora</string>
+
+    <string name="recovery_cat_network">Rede</string>
+    <string name="recovery_cat_timeout">Tempo esgotado</string>
+    <string name="recovery_cat_auth_required">Login necessário</string>
+    <string name="recovery_cat_auth_expired">Sessão expirada</string>
+    <string name="recovery_cat_permission">Permissão necessária</string>
+    <string name="recovery_cat_rate_limited">Limite atingido</string>
+    <string name="recovery_cat_server">Serviço indisponível</string>
+    <string name="recovery_cat_not_found">Não encontrado</string>
+    <string name="recovery_cat_unsupported">Não compatível</string>
+    <string name="recovery_cat_parse">Erro de formato</string>
+    <string name="recovery_cat_unknown">Indisponível</string>
+
+    <string name="recovery_retry">Tentar novamente</string>
+    <string name="recovery_retrying">Tentando novamente…</string>
+    <string name="recovery_cancel">Cancelar</string>
+    <string name="recovery_dismiss">Dispensar</string>
+    <string name="recovery_show_details">Detalhes</string>
+    <string name="recovery_hide_details">Ocultar detalhes</string>
+    <string name="recovery_showing_saved">Exibindo conteúdo carregado anteriormente</string>
+    <string name="recovery_sign_in">Entrar</string>
+    <string name="recovery_open_settings">Abrir configurações</string>
+    <string name="recovery_clear_filter">Limpar filtro</string>
+    <string name="recovery_load_more_failed">Não foi possível carregar mais itens</string>
+</resources>

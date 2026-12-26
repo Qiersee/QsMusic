@@ -180,14 +180,34 @@ class PlatformsViewModel @Inject constructor(
             )
         }
         loadJobs[source] = viewModelScope.launch {
-            val snap = runCatching { provider.loadHome(refresh) }.getOrElse { e ->
-                PlatformHomeSnapshot(
-                    source = source,
-                    loggedIn = provider.isLoggedIn(),
-                    sections = emptyList(),
-                    error = e.message ?: "Load failed",
-                )
-            }
+            val snap = runCatching { provider.loadHome(refresh) }.fold(
+                onSuccess = { loaded ->
+                    if (loaded.error != null && loaded.errorDetail == null) {
+                        val detail = app.qsmusic.core.model.DiagnosticDetail(source, app.qsmusic.core.model.FailureKind.Unknown)
+                        if (loaded.sections.isEmpty() && existing != null && existing.sections.isNotEmpty()) {
+                            existing.copy(loggedIn = loaded.loggedIn, error = null, errorDetail = detail)
+                        } else {
+                            loaded.copy(error = null, errorDetail = detail)
+                        }
+                    } else {
+                        loaded
+                    }
+                },
+                onFailure = { e ->
+                    val detail = app.qsmusic.core.data.classifyDataError(e, source)
+                    if (existing != null && existing.sections.isNotEmpty()) {
+                        existing.copy(loggedIn = provider.isLoggedIn(), error = null, errorDetail = detail)
+                    } else {
+                        PlatformHomeSnapshot(
+                            source = source,
+                            loggedIn = provider.isLoggedIn(),
+                            sections = emptyList(),
+                            error = null,
+                            errorDetail = detail,
+                        )
+                    }
+                },
+            )
             lruOrder.remove(source)
             lruOrder.addLast(source)
             val evicted = if (lruOrder.size > MAX_CACHED_PLATFORMS) lruOrder.removeFirst() else null

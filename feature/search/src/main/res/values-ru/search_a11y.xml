@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_delete_history">Удалить запрос «%1$s» из истории</string>
+</resources>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_more_actions">その他の操作</string>
+    <string name="library_more_actions_for">%1$s のその他の操作</string>
+    <string name="library_edit">編集</string>
+    <string name="library_move_earlier">前に移動</string>
+    <string name="library_move_later">後ろに移動</string>
+    <string name="library_move_up">上に移動</string>
+    <string name="library_move_down">下に移動</string>
+    <string name="library_position_of">%2$d 件中 %1$d 番目</string>
+    <string name="library_moved_to">%2$d 件中 %1$d 番目に移動しました</string>
+</resources>

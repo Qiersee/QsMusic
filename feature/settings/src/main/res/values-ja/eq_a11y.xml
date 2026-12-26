@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="eq_band_hz">%1$s ヘルツ</string>
+    <string name="eq_band_khz">%1$s キロヘルツ</string>
+    <string name="eq_gain_db">ゲイン %1$s デシベル</string>
+    <string name="eq_reset_band">この帯域を 0 dB にリセット</string>
+    <string name="eq_disabled_hint">イコライザーはオフです</string>
+</resources>

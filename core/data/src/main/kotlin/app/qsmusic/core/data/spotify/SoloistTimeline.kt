@@ -26,6 +26,12 @@ object SoloistTimeline {
     internal fun clear() { plan = null; auto = null }
 }
 
+internal fun heardPosition(position: Long, queued: Long, age: Long, duration: Long): Long {
+    val heard = (position.coerceAtLeast(0L) - queued.coerceIn(0L, 20_000L)).coerceAtLeast(0L)
+    val limit = duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+    return heard.coerceAtMost(limit) + age.coerceIn(0L, minOf(500L, (limit - heard).coerceAtLeast(0L)))
+}
+
 data class AudiblePosition(val id: String, val position: Long, val at: Long) {
     fun valid(trackId: String, now: Long) = id == trackId && now - at in 0..1750
     fun now(time: Long) = position + (time - at).coerceAtLeast(0L)

@@ -1,0 +1,19 @@
+<resources>
+    <string name="scene_title">Effets audio</string>
+    <string name="scene_mix">Mixage</string>
+    <string name="scene_vocal">Voix</string>
+    <string name="scene_backing">Accomp.</string>
+    <string name="scene_room">Pièce</string>
+    <string name="scene_hall">Salle</string>
+    <string name="scene_air">Aérien</string>
+    <string name="scene_echo">Écho</string>
+    <string name="scene_warm">Chaleur</string>
+    <string name="scene_clear">Clarté</string>
+    <string name="scene_intensity">Intensité</string>
+    <string name="scene_master">Tous les effets</string>
+    <string name="scene_scope">Appliquer à</string>
+    <string name="scene_global">Tous les titres</string>
+    <string name="scene_track">Ce titre</string>
+    <string name="scene_remember">Mémoriser les réglages de ce titre et garder les effets activés</string>
+    <string name="scene_preset">Préréglage</string>
+</resources>

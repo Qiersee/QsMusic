@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="slider_playback_progress">Progresso da reprodução</string>
+    <string name="slider_playback_state">%1$s de %2$s</string>
+    <string name="slider_seek_unavailable">Avanço indisponível</string>
+    <string name="slider_time_sec">%1$d s</string>
+    <string name="slider_time_min_sec">%1$d min %2$d s</string>
+    <string name="slider_time_hour_min_sec">%1$d h %2$d min %3$d s</string>
+    <string name="slider_media_volume">Volume de mídia</string>
+    <string name="slider_volume_step">Nível %1$d de %2$d</string>
+    <string name="slider_volume_fixed">Dispositivo de volume fixo</string>
+    <string name="slider_vocals_label">Volume dos vocais</string>
+    <string name="slider_accompaniment_label">Volume do acompanhamento</string>
+    <string name="slider_vocal_disabled">Separação vocal desativada</string>
+</resources>

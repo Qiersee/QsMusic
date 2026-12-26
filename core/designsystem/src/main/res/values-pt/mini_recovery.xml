@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mini_player_failed_open">Não foi possível reproduzir · Toque para recuperar</string>
+    <string name="mini_player_failed_state">Falha na reprodução</string>
+    <string name="mini_player_retry_action">Tentar reproduzir novamente</string>
+</resources>

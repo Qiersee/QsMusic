@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_short_home">홈</string>
+    <string name="nav_short_platforms">플랫폼</string>
+    <string name="nav_short_library">보관함</string>
+    <string name="nav_short_search">검색</string>
+    <string name="nav_short_me">나</string>
+    <string name="nav_overflow_more">더보기</string>
+    <string name="nav_overflow_selected_desc">더보기, %1$s 선택됨</string>
+</resources>

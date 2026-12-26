@@ -77,7 +77,7 @@ internal fun EditorPage(
                     Box(Modifier.align(Alignment.BottomStart).offset {
                         val position = pager.currentPage + pager.currentPageOffsetFraction
                         IntOffset((cell.toPx() * (position + .33f)).toInt(), 0)
-                    }.size(cell * .34f, 3.dp).background(Qs.colors.accent, CircleShape))
+                    }.size(cell * .34f, 3.dp).background(Qs.colors.action, CircleShape))
                 }
                 HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f), pageSpacing = 4.dp, key = { it }) { index ->
                     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {

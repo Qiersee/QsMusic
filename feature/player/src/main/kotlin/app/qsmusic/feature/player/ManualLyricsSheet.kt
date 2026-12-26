@@ -11,17 +11,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -39,14 +38,26 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.qsmusic.core.data.lyrics.CandidateSearchResult
+import app.qsmusic.core.data.lyrics.LyricApplyResult
+import app.qsmusic.core.data.lyrics.LyricImportResult
 import app.qsmusic.core.data.lyrics.LyricsRepository
+import app.qsmusic.core.designsystem.R as DesignR
 import app.qsmusic.core.designsystem.component.PlatformLogo
+import app.qsmusic.core.designsystem.component.RecoveryActionSpec
+import app.qsmusic.core.designsystem.component.RecoveryFullState
+import app.qsmusic.core.designsystem.component.RecoveryInlineBanner
+import app.qsmusic.core.designsystem.component.qsFocusRing
 import app.qsmusic.core.designsystem.theme.Qs
+import app.qsmusic.core.model.DiagnosticDetail
 import app.qsmusic.core.model.Track
+import app.qsmusic.feature.player.R as PlayerR
 import kotlinx.coroutines.launch
 
 @Composable
@@ -55,34 +66,76 @@ internal fun ManualLyricsContent(
     track: Track,
     player: PlayerViewModel,
     onDismiss: () -> Unit,
+    isDarkSurface: Boolean = true,
     importTimedLabel: String? = null,
     onImportTimed: (() -> Unit)? = null,
     importLyricsLabel: String? = null,
     onImportLyrics: (() -> Unit)? = null,
+    timedImportError: LyricImportResult? = null,
+    timedImporting: Boolean = false,
+    onClearTimedImportError: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val words = androidx.compose.ui.res.stringArrayResource(app.qsmusic.feature.player.R.array.player_lyrics_menu)
+    val words = androidx.compose.ui.res.stringArrayResource(PlayerR.array.player_lyrics_menu)
     val scope = rememberCoroutineScope()
-    val fieldBg = foreground.copy(alpha = .09f)
+    val sheetPalette = app.qsmusic.core.designsystem.theme.qsColorsForSurface(isDark = isDarkSurface)
+    val fieldBg = foreground.copy(alpha = if (isDarkSurface) .11f else .07f)
+    val actionRingOnDark = app.qsmusic.core.designsystem.theme.QsColorContrast.relativeLuminance(sheetPalette.action) < 0.35
+    val customVersion by player.customLyricsVersion.collectAsStateWithLifecycle()
 
-    var tab by remember { mutableIntStateOf(0) } // 0 = 搜索匹配, 1 = 粘贴 LRC
-    val hasCustom = remember(track.key) { player.hasCustomLyrics(track.key) }
+    var tab by remember { mutableIntStateOf(0) }
+    val hasCustom = remember(track.key, customVersion) { player.hasCustomLyrics(track.key) }
 
     var query by remember(track.key) {
         mutableStateOf("${track.title} ${track.artists.firstOrNull()?.name.orEmpty()}".trim())
     }
-    var searching by remember { mutableStateOf(false) }
-    var candidates by remember { mutableStateOf<List<LyricsRepository.LyricSearchCandidate>>(emptyList()) }
-    var searchedOnce by remember { mutableStateOf(false) }
+    var searching by remember(track.key) { mutableStateOf(false) }
+    var searchGeneration by remember(track.key) { mutableIntStateOf(0) }
+    var candidates by remember(track.key) { mutableStateOf<List<LyricsRepository.LyricSearchCandidate>>(emptyList()) }
+    var resultGeneration by remember(track.key) { mutableIntStateOf(0) }
+    var searchError by remember(track.key) { mutableStateOf<DiagnosticDetail?>(null) }
+    var searchedOnce by remember(track.key) { mutableStateOf(false) }
+
+    var applyingId by remember(track.key) { mutableStateOf<String?>(null) }
+    var applyError by remember(track.key) { mutableStateOf<String?>(null) }
+    var applyDetail by remember(track.key) { mutableStateOf<DiagnosticDetail?>(null) }
 
     var rawLrc by remember(track.key) { mutableStateOf(player.getCustomLrcText(track.key)) }
+    var lrcError by remember(track.key) { mutableStateOf<String?>(null) }
+    var savingLrc by remember(track.key) { mutableStateOf(false) }
+
+    val retryLabel = stringResource(DesignR.string.recovery_retry)
+    val chooseAnotherLabel = stringResource(PlayerR.string.lyrics_import_choose_another)
+    val unreadableMsg = stringResource(PlayerR.string.lyrics_import_unreadable)
+    val invalidFormatMsg = stringResource(PlayerR.string.lyrics_import_invalid_format)
+    val saveFailedMsg = stringResource(PlayerR.string.lyrics_import_save_failed)
+    val applyEmptyMsg = stringResource(PlayerR.string.lyrics_apply_empty)
+    val applyFailedMsg = stringResource(PlayerR.string.lyrics_apply_failed)
+    val customSavedMsg = stringResource(PlayerR.string.lyrics_custom_saved)
+    val appliedMsg = stringResource(PlayerR.string.lyrics_candidate_applied)
+    val restoredAutoMsg = stringResource(PlayerR.string.lyrics_restored_auto)
 
     fun runSearch() {
         val q = query.trim()
-        if (q.isEmpty()) return
+        if (q.isEmpty() || searching) return
+        val gen = ++searchGeneration
+        searchError = null
+        applyError = null
+        applyDetail = null
         scope.launch {
             searching = true
-            candidates = player.searchLyricsCandidates(q)
+            val res = player.searchLyricsCandidatesWithStatus(q)
+            if (gen != searchGeneration) return@launch
+            when (res) {
+                is CandidateSearchResult.Success -> {
+                    candidates = res.candidates
+                    resultGeneration = gen
+                    searchError = null
+                }
+                is CandidateSearchResult.Failed -> {
+                    searchError = res.detail
+                }
+            }
             searchedOnce = true
             searching = false
         }
@@ -100,7 +153,6 @@ internal fun ManualLyricsContent(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // 顶部两段切换
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -113,10 +165,12 @@ internal fun ManualLyricsContent(
                     Box(
                         modifier = Modifier
                             .weight(1f)
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(50))
+                            .qsFocusRing(shape = RoundedCornerShape(50), onDark = isDarkSurface)
                             .background(if (selected) foreground.copy(alpha = .16f) else Color.Transparent)
                             .clickable { tab = idx }
-                            .padding(vertical = 8.dp),
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -125,6 +179,8 @@ internal fun ManualLyricsContent(
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                             ),
                             color = if (selected) foreground else foreground.copy(alpha = .72f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -139,18 +195,19 @@ internal fun ManualLyricsContent(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(40.dp)
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(50))
+                                .qsFocusRing(shape = RoundedCornerShape(50), onDark = isDarkSurface)
                                 .background(fieldBg)
-                                .clickable(onClick = onImportTimed)
-                                .padding(horizontal = 12.dp),
+                                .clickable(enabled = !timedImporting, onClick = onImportTimed)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 importTimedLabel,
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                                color = foreground,
-                                maxLines = 1,
+                                color = if (timedImporting) foreground.copy(alpha = .5f) else foreground,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -159,18 +216,19 @@ internal fun ManualLyricsContent(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(40.dp)
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(50))
+                                .qsFocusRing(shape = RoundedCornerShape(50), onDark = isDarkSurface)
                                 .background(fieldBg)
                                 .clickable(onClick = onImportLyrics)
-                                .padding(horizontal = 12.dp),
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 importLyricsLabel,
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
                                 color = foreground,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -178,14 +236,35 @@ internal fun ManualLyricsContent(
                 }
             }
 
+            if (timedImportError != null && timedImportError !is LyricImportResult.Saved) {
+                val (msg, actionText) = when (timedImportError) {
+                    LyricImportResult.UnreadableFile -> unreadableMsg to chooseAnotherLabel
+                    LyricImportResult.InvalidFormat -> invalidFormatMsg to chooseAnotherLabel
+                    LyricImportResult.SaveFailed -> saveFailedMsg to retryLabel
+                    is LyricImportResult.Saved -> "" to ""
+                }
+                if (msg.isNotEmpty()) {
+                    RecoveryInlineBanner(
+                        title = msg,
+                        action = onImportTimed?.let {
+                            RecoveryActionSpec(label = actionText, onClick = it, primary = true)
+                        },
+                        onDismiss = onClearTimedImportError,
+                        onDark = isDarkSurface,
+                    )
+                }
+            }
+
             if (hasCustom) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Qs.colors.accent.copy(alpha = 0.12f))
+                        .qsFocusRing(shape = RoundedCornerShape(12.dp), onDark = isDarkSurface)
+                        .background(sheetPalette.selectedSurface)
                         .clickable {
-                            player.clearCustomLyrics(track.key)
+                            player.restoreAutoLyrics(track.key, restoredAutoMsg)
                             onDismiss()
                         }
                         .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -195,88 +274,150 @@ internal fun ManualLyricsContent(
                     Text(
                         words[2],
                         style = MaterialTheme.typography.bodySmall,
-                        color = Qs.colors.accent,
+                        color = sheetPalette.onSelected,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
                     )
                     Text(
                         words[3],
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Qs.colors.accent,
+                        color = sheetPalette.onSelected,
                     )
                 }
             }
 
             if (tab == 0) {
-                // 搜索框
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(42.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(fieldBg)
-                            .padding(horizontal = 16.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        BasicTextField(
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                    val stackAction = maxWidth < 300.dp || fontScale >= 1.45f
+                    val searchField: @Composable (Modifier) -> Unit = { mod ->
+                        app.qsmusic.core.designsystem.component.QsSearchField(
                             value = query,
                             onValueChange = { query = it },
-                            singleLine = true,
-                            visualTransformation = app.qsmusic.core.designsystem.theme.inputFonts(),
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = foreground),
-                            cursorBrush = SolidColor(Qs.colors.accent),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { runSearch() }),
-                            modifier = Modifier.fillMaxWidth(),
-                            decorationBox = { inner ->
-                                if (query.isEmpty()) {
-                                    Text(words[4], style = MaterialTheme.typography.bodyMedium, color = foreground.copy(alpha = .55f))
-                                }
-                                inner()
-                            },
+                            placeholder = words[4],
+                            compact = true,
+                            onDarkSurface = isDarkSurface,
+                            containerColor = fieldBg,
+                            refocusOnClear = true,
+                            onClear = { query = "" },
+                            onSearch = { runSearch() },
+                            modifier = mod,
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .height(42.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(Qs.colors.accent)
-                            .clickable { runSearch() }
-                            .padding(horizontal = 18.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(app.qsmusic.core.model.UiText.Search(), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
+                    val searchActionButton: @Composable (Modifier) -> Unit = { mod ->
+                        Box(
+                            modifier = mod
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(50))
+                                .qsFocusRing(shape = RoundedCornerShape(50), onDark = actionRingOnDark)
+                                .background(if (searching) sheetPalette.action.copy(alpha = 0.55f) else sheetPalette.action)
+                                .clickable(enabled = !searching) { runSearch() }
+                                .padding(horizontal = 18.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                app.qsmusic.core.model.UiText.Search(),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = sheetPalette.onAction,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (stackAction) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            searchField(Modifier.fillMaxWidth())
+                            searchActionButton(Modifier.fillMaxWidth())
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            searchField(Modifier.weight(1f))
+                            searchActionButton(Modifier)
+                        }
                     }
                 }
 
-                // 候选列表（直接随外层 Sheet 滚动，避免嵌套 LazyColumn 被截断）
+                if (applyError != null) {
+                    RecoveryInlineBanner(
+                        title = applyError!!,
+                        diagnostics = listOfNotNull(applyDetail),
+                        onDismiss = {
+                            applyError = null
+                            applyDetail = null
+                        },
+                        onDark = isDarkSurface,
+                    )
+                }
+
+                if (searchError != null && candidates.isNotEmpty()) {
+                    RecoveryInlineBanner(
+                        title = stringResource(PlayerR.string.lyrics_search_failed),
+                        action = RecoveryActionSpec(label = retryLabel, onClick = { runSearch() }, primary = true),
+                        diagnostics = listOf(searchError!!),
+                        onDark = isDarkSurface,
+                    )
+                }
+
                 when {
-                    searching -> Box(
-                        modifier = Modifier.fillMaxWidth().height(120.dp),
+                    searching && candidates.isEmpty() -> Box(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        CircularProgressIndicator(color = Qs.colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+                        CircularProgressIndicator(color = Qs.colors.action, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
                     }
+                    searchError != null && candidates.isEmpty() -> RecoveryFullState(
+                        title = stringResource(PlayerR.string.lyrics_search_failed),
+                        primaryAction = RecoveryActionSpec(label = retryLabel, onClick = { runSearch() }, primary = true),
+                        diagnostics = listOf(searchError!!),
+                        onDark = isDarkSurface,
+                        showBrokenWave = true,
+                    )
                     candidates.isEmpty() && searchedOnce -> Box(
-                        modifier = Modifier.fillMaxWidth().height(100.dp),
+                        modifier = Modifier.fillMaxWidth().revealMatches(resultGeneration).heightIn(min = 84.dp).padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(words[5], style = MaterialTheme.typography.bodyMedium, color = foreground.copy(alpha = .72f))
                     }
-                    else -> Column(modifier = Modifier.fillMaxWidth()) {
+                    else -> Column(modifier = Modifier.fillMaxWidth().revealMatches(resultGeneration)) {
                         candidates.forEachIndexed { idx, item ->
+                            val itemKey = "${item.source.name}:${item.id}"
+                            val isApplying = applyingId == itemKey
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        player.applyLyricCandidate(track.key, item)
-                                        onDismiss()
+                                    .qsFocusRing(shape = RoundedCornerShape(10.dp), onDark = isDarkSurface)
+                                    .clickable(enabled = applyingId == null) {
+                                        applyError = null
+                                        applyDetail = null
+                                        applyingId = itemKey
+                                        scope.launch {
+                                            val res = player.applyLyricCandidateWithResult(track.key, item)
+                                            applyingId = null
+                                            when (res) {
+                                                is LyricApplyResult.Applied -> {
+                                                    player.showMessage(appliedMsg)
+                                                    onDismiss()
+                                                }
+                                                LyricApplyResult.EmptyCandidate -> {
+                                                    applyError = applyEmptyMsg
+                                                    applyDetail = null
+                                                }
+                                                is LyricApplyResult.Failed -> {
+                                                    applyError = applyFailedMsg
+                                                    applyDetail = res.detail
+                                                }
+                                            }
+                                        }
                                     }
-                                    .padding(horizontal = 6.dp, vertical = 10.dp),
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 PlatformLogo(item.source, size = 18.dp, color = foreground.copy(alpha = .72f))
@@ -286,7 +427,7 @@ internal fun ManualLyricsContent(
                                         item.title,
                                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                         color = foreground,
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     val meta = listOf(item.artist, item.album).filter { it.isNotBlank() }.joinToString(" · ")
@@ -300,12 +441,19 @@ internal fun ManualLyricsContent(
                                         )
                                     }
                                 }
-                                if (item.durationMs > 0L) {
+                                if (isApplying) {
+                                    CircularProgressIndicator(
+                                        color = Qs.colors.action,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.padding(start = 8.dp).size(18.dp),
+                                    )
+                                } else if (item.durationMs > 0L) {
                                     val sec = (item.durationMs / 1000L).toInt()
                                     Text(
                                         "%d:%02d".format(sec / 60, sec % 60),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = foreground.copy(alpha = .55f),
+                                        modifier = Modifier.padding(start = 8.dp),
                                     )
                                 }
                             }
@@ -316,21 +464,33 @@ internal fun ManualLyricsContent(
                     }
                 }
             } else {
-                // 粘贴 LRC 编辑区
+                if (lrcError != null) {
+                    RecoveryInlineBanner(
+                        title = lrcError!!,
+                        onDismiss = { lrcError = null },
+                        onDark = isDarkSurface,
+                    )
+                }
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(210.dp)
+                        .heightIn(min = 120.dp, max = 210.dp)
                         .clip(RoundedCornerShape(12.dp))
+                        .qsFocusRing(shape = RoundedCornerShape(12.dp), onDark = isDarkSurface)
                         .background(fieldBg)
+                        .verticalScroll(rememberScrollState())
                         .padding(12.dp),
                 ) {
                     BasicTextField(
                         value = rawLrc,
-                        onValueChange = { rawLrc = it },
+                        onValueChange = {
+                            rawLrc = it
+                            if (lrcError != null) lrcError = null
+                        },
                         visualTransformation = app.qsmusic.core.designsystem.theme.inputFonts(),
                         textStyle = MaterialTheme.typography.bodySmall.copy(color = foreground),
-                        cursorBrush = SolidColor(Qs.colors.accent),
+                        cursorBrush = SolidColor(Qs.colors.action),
                         modifier = Modifier.fillMaxWidth(),
                         decorationBox = { inner ->
                             if (rawLrc.isEmpty()) {
@@ -352,31 +512,57 @@ internal fun ManualLyricsContent(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(22.dp))
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .qsFocusRing(shape = RoundedCornerShape(24.dp), onDark = isDarkSurface)
                             .background(fieldBg)
                             .clickable {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                 val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                                if (clip.isNotBlank()) rawLrc = clip
-                            },
+                                if (clip.isNotBlank()) {
+                                    rawLrc = clip
+                                    lrcError = null
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(words[7], style = MaterialTheme.typography.labelLarge, color = foreground)
+                        Text(words[7], style = MaterialTheme.typography.labelLarge, color = foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(Qs.colors.accent)
-                            .clickable {
-                                player.saveCustomLrc(track.key, rawLrc)
-                                onDismiss()
-                            },
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .qsFocusRing(shape = RoundedCornerShape(24.dp), onDark = actionRingOnDark)
+                            .background(sheetPalette.action)
+                            .clickable(enabled = !savingLrc) {
+                                lrcError = null
+                                savingLrc = true
+                                scope.launch {
+                                    val res = player.saveCustomLrcWithResult(track.key, rawLrc)
+                                    savingLrc = false
+                                    when (res) {
+                                        is LyricImportResult.Saved -> {
+                                            player.showMessage(customSavedMsg)
+                                            onDismiss()
+                                        }
+                                        LyricImportResult.InvalidFormat -> lrcError = invalidFormatMsg
+                                        LyricImportResult.SaveFailed -> lrcError = saveFailedMsg
+                                        LyricImportResult.UnreadableFile -> lrcError = unreadableMsg
+                                    }
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(words[8], style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
+                        Text(
+                            words[8],
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = sheetPalette.onAction,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }

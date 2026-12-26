@@ -1,11 +1,11 @@
 package app.qsmusic.feature.settings
 
+import app.qsmusic.core.designsystem.component.openPermissionSettings
 import app.qsmusic.core.designsystem.theme.QsText as Text
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -43,6 +43,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,12 +54,23 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.qsmusic.core.data.offline.CancelDownloadResult
 import app.qsmusic.core.designsystem.R
+import app.qsmusic.core.designsystem.component.qsFocusRing
+import app.qsmusic.feature.settings.R as SettingsR
 import app.qsmusic.core.designsystem.component.Artwork
 import app.qsmusic.core.designsystem.component.GlassMenuButton
 import app.qsmusic.core.designsystem.component.GlassPage
@@ -145,7 +159,7 @@ fun OfflineSettingsScreen(
                     SettingsDivider()
                     SettingsRow(UiText.ClearCache(), destructive = true, onClick = {
                         viewModel.clearCache()
-                        Toast.makeText(context, UiText.CacheCleared(), Toast.LENGTH_SHORT).show()
+                        app.qsmusic.core.model.PhoneNotices.show(UiText.CacheCleared(), app.qsmusic.core.model.PhoneNotices.Kind.Offline)
                     })
                 }
             }
@@ -176,6 +190,10 @@ fun OfflineSettingsScreen(
                 icon = R.drawable.ic_download,
             )
             SettingsDivider()
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                DownloadNotificationRow()
+                SettingsDivider()
+            }
             val active = downloads.count { it.status == DownloadStatus.Queued || it.status == DownloadStatus.Downloading || it.status == DownloadStatus.Converting }
             SettingsRow(
                 UiText.ManageDownloads(), icon = R.drawable.ic_list,
@@ -187,6 +205,35 @@ fun OfflineSettingsScreen(
 }
 
 @Composable
+private fun DownloadNotificationRow() {
+    val context = LocalContext.current
+    val manager = context.getSystemService(android.app.NotificationManager::class.java)
+    var enabled by remember { mutableStateOf(manager.areNotificationsEnabled()) }
+    val prefs = remember(context) { context.getSharedPreferences("download_alerts", 0) }
+    var requested by remember { mutableStateOf(prefs.getBoolean("requested", false)) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        enabled = manager.areNotificationsEnabled()
+    }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        enabled = manager.areNotificationsEnabled()
+    }
+    SettingsRow(
+        title = UiText.DownloadAlerts(),
+        value = if (enabled) UiText.AlertsOn() else UiText.AlertsOff(),
+        icon = R.drawable.ic_download,
+        onClick = {
+            if (!enabled && !requested && android.os.Build.VERSION.SDK_INT >= 33) {
+                prefs.edit().putBoolean("requested", true).apply()
+                requested = true
+                permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                context.openPermissionSettings(notifications = true)
+            }
+        },
+    )
+}
+
+@Composable
 fun DownloadsScreen(contentPadding: PaddingValues, onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
     val items by viewModel.downloads.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -195,7 +242,7 @@ fun DownloadsScreen(contentPadding: PaddingValues, onBack: () -> Unit, viewModel
     val open = { item: DownloadItem ->
         viewModel.openDownload(item)?.let { intent ->
             try { context.startActivity(intent) } catch (_: ActivityNotFoundException) {
-                Toast.makeText(context, UiText.NoAppCanOpenThisFile(), Toast.LENGTH_SHORT).show()
+                app.qsmusic.core.model.PhoneNotices.show(UiText.NoAppCanOpenThisFile(), app.qsmusic.core.model.PhoneNotices.Kind.Error)
             }
         }
         Unit
@@ -221,17 +268,33 @@ fun DownloadsScreen(contentPadding: PaddingValues, onBack: () -> Unit, viewModel
             }
             return@GlassPage
         }
+        val view = LocalView.current
+        val cancelingIds = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
         LazyColumn(
             Modifier.fillMaxSize(),
             state = listState,
             contentPadding = PaddingValues(top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 24.dp, start = 16.dp, end = 16.dp),
         ) {
             items(sorted, key = { it.id }) { item ->
+                val isCanceling = cancelingIds[item.id] == true
                 DownloadRow(
                     item,
                     modifier = Modifier.animateItem(),
+                    canceling = isCanceling,
                     onOpen = { open(item) },
-                    onCancel = { viewModel.cancelDownload(item.id) },
+                    onCancel = {
+                        if (cancelingIds[item.id] == true) return@DownloadRow
+                        cancelingIds[item.id] = true
+                        val outcome = viewModel.cancelDownload(item.id)
+                        cancelingIds.remove(item.id)
+                        val feedback = when (outcome) {
+                            CancelDownloadResult.Canceled -> context.getString(SettingsR.string.download_cancel_done, item.track.title)
+                            CancelDownloadResult.AlreadyDone -> context.getString(SettingsR.string.download_cancel_already_done, item.track.title)
+                            CancelDownloadResult.NotFound -> context.getString(SettingsR.string.download_cancel_failed, item.track.title)
+                        }
+                        app.qsmusic.core.model.PhoneNotices.show(feedback, app.qsmusic.core.model.PhoneNotices.Kind.Offline)
+                        view.announceForAccessibility(feedback)
+                    },
                     onRetry = { viewModel.retryDownload(item.id) },
                     onRemove = { deleteFile -> viewModel.removeDownload(item.id, deleteFile) },
                     first = item == sorted.first(),
@@ -246,6 +309,7 @@ fun DownloadsScreen(contentPadding: PaddingValues, onBack: () -> Unit, viewModel
 private fun DownloadRow(
     item: DownloadItem,
     modifier: Modifier,
+    canceling: Boolean = false,
     onOpen: () -> Unit,
     onCancel: () -> Unit,
     onRetry: () -> Unit,
@@ -283,16 +347,31 @@ private fun DownloadRow(
                     Text(
                         status,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (item.status == DownloadStatus.Failed) Qs.colors.accent else Qs.colors.secondaryLabel,
+                        color = if (item.status == DownloadStatus.Failed) Qs.colors.danger else Qs.colors.secondaryLabel,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
             when {
-                active -> ProgressStop(item.progress, item.status == DownloadStatus.Queued, onCancel)
+                active -> ProgressStop(
+                    trackTitle = item.track.title,
+                    progress = item.progress,
+                    waiting = item.status == DownloadStatus.Queued,
+                    canceling = canceling,
+                    onCancel = onCancel,
+                )
                 item.status == DownloadStatus.Failed -> {
-                    Box(Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onRetry), contentAlignment = Alignment.Center) {
-                        Icon(painterResource(R.drawable.ic_repeat), UiText.Retry(), tint = Qs.colors.accent, modifier = Modifier.size(20.dp))
+                    val retryDesc = stringResource(SettingsR.string.download_retry_for, item.track.title)
+                    Box(
+                        Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .qsFocusRing(CircleShape)
+                            .clickable(role = Role.Button, onClick = onRetry)
+                            .semantics { contentDescription = retryDesc },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(painterResource(R.drawable.ic_repeat), null, tint = Qs.colors.action, modifier = Modifier.size(20.dp))
                     }
                     PlainMenuButton(Qs.colors.secondaryLabel, items = {
                         listOf(MorphMenuItem(UiText.RemoveFromList(), R.drawable.ic_close) { onRemove(false) })
@@ -312,7 +391,13 @@ private fun DownloadRow(
 }
 
 @Composable
-private fun ProgressStop(progress: Float, waiting: Boolean, onCancel: () -> Unit) {
+private fun ProgressStop(
+    trackTitle: String,
+    progress: Float,
+    waiting: Boolean,
+    canceling: Boolean,
+    onCancel: () -> Unit,
+) {
     val p by animateFloatAsState(progress, spring(dampingRatio = 1f, stiffness = 200f), label = "dlProgress")
     val spin = if (waiting) {
         val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "dlWait")
@@ -322,9 +407,28 @@ private fun ProgressStop(progress: Float, waiting: Boolean, onCancel: () -> Unit
             label = "dlSpin",
         ).value
     } else 0f
-    val accent = Qs.colors.accent
+    val accent = Qs.colors.action
     val track = Qs.colors.fill
-    Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onCancel), contentAlignment = Alignment.Center) {
+    val cancelDesc = stringResource(SettingsR.string.download_cancel_for, trackTitle)
+    val stateDesc = when {
+        waiting -> stringResource(SettingsR.string.download_state_waiting)
+        progress in 0.01f..1f -> stringResource(SettingsR.string.download_state_progress, (progress * 100f).toInt().coerceIn(1, 100))
+        else -> stringResource(SettingsR.string.download_state_indeterminate)
+    }
+    Box(
+        Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .qsFocusRing(CircleShape)
+            .clickable(enabled = !canceling, role = Role.Button, onClick = onCancel)
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                contentDescription = cancelDesc
+                stateDescription = stateDesc
+                if (canceling) disabled()
+            },
+        contentAlignment = Alignment.Center,
+    ) {
         Canvas(Modifier.size(26.dp)) {
             val stroke = 2.4.dp.toPx()
             val inset = stroke / 2f

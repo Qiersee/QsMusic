@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_delete_history">검색 기록 “%1$s” 삭제</string>
+</resources>

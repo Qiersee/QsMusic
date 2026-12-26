@@ -1,8 +1,14 @@
 package app.qsmusic.core.data.lyrics
 
+import app.qsmusic.core.model.UiText
+import app.qsmusic.core.data.classifyDataError
 import app.qsmusic.core.data.log.NetworkTrace
 import app.qsmusic.core.data.log.Engine
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.booleanOrNull
 
+import app.qsmusic.core.data.search.cleanTitle
+import app.qsmusic.core.data.search.sameSongAs
 import android.content.Context
 import app.qsmusic.core.data.kugou.KugouApi
 import app.qsmusic.core.data.netease.NeteaseApi
@@ -48,12 +54,14 @@ class LyricsRepository @Inject constructor(
     private val qishui: app.qsmusic.core.data.qishui.QishuiApi,
     private val settings: SettingsRepository,
 ) {
-    enum class LyricProvider(val source: Source?, val label: String) {
-        Auto(null, "自动"),
-        Netease(Source.Netease, "网易云音乐"),
-        QQ(Source.QQ, "QQ音乐"),
-        Kugou(Source.Kugou, "酷狗音乐"),
-        Lrclib(null, "LRCLIB"),
+    enum class LyricProvider(val source: Source?) {
+        Auto(null), Netease(Source.Netease), QQ(Source.QQ), Kugou(Source.Kugou), Lrclib(null);
+
+        val label: String get() = when (this) {
+            Auto -> UiText.Automatic()
+            Lrclib -> "LRCLIB"
+            else -> requireNotNull(source).label
+        }
     }
 
     private val cache = MemoryLru<Lyrics>(48, 24000) { lyrics -> lyrics.lines.sumOf { 1 + it.words.size } }
@@ -84,30 +92,53 @@ class LyricsRepository @Inject constructor(
 
     fun getCustomLrcText(trackKey: String): String = customPrefs.getString(trackKey, null).orEmpty()
 
-    suspend fun importTimed(trackKey: String, uri: android.net.Uri): Boolean = withContext(Dispatchers.IO) {
-        if (uri.scheme != "content") return@withContext false
-        val raw = resolver.openInputStream(uri)?.use(::readLyricText) ?: return@withContext false
+    suspend fun importTimedWithResult(trackKey: String, uri: android.net.Uri): LyricImportResult = withContext(Dispatchers.IO) {
+        if (uri.scheme != "content") return@withContext LyricImportResult.UnreadableFile
+        val raw = try {
+            resolver.openInputStream(uri)?.use(::readLyricText)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
         coroutineContext.ensureActive()
-        saveCustomLrc(trackKey, raw).lines.isNotEmpty()
+        LyricImportValidator.importRawText(
+            rawText = raw,
+            persist = { clean, parsed -> storeLyricsChecked(trackKey, clean, parsed) },
+        )
     }
 
-    fun saveCustomLrc(trackKey: String, rawLrc: String): Lyrics {
-        val text = rawLrc.trim()
-        if (text.isBlank()) {
-            clearCustomLyrics(trackKey)
-            return Lyrics.Empty
+    suspend fun importTimed(trackKey: String, uri: android.net.Uri): Boolean =
+        importTimedWithResult(trackKey, uri) is LyricImportResult.Saved
+
+    fun saveCustomLrcWithResult(trackKey: String, rawLrc: String): LyricImportResult =
+        LyricImportValidator.importRawText(
+            rawText = rawLrc,
+            persist = { clean, parsed -> storeLyricsChecked(trackKey, clean, parsed) },
+        )
+
+    fun saveCustomLrc(trackKey: String, rawLrc: String): Lyrics =
+        when (val res = saveCustomLrcWithResult(trackKey, rawLrc)) {
+            is LyricImportResult.Saved -> res.lyrics
+            else -> Lyrics.Empty
         }
-        val parsed = parseTimedLyrics(text)
-        if (parsed.lines.isNotEmpty()) storeLyrics(trackKey, text, parsed)
-        return parsed
+
+    private fun storeLyricsChecked(key: String, text: String, lyrics: Lyrics, translation: String? = null): Boolean {
+        val ok = customPrefs.edit()
+            .putString(key, text)
+            .putString("translation/$key", translation)
+            .putString("provider/$key", lyrics.source?.name)
+            .putLong("savedAt/$key", System.currentTimeMillis())
+            .commit()
+        if (ok) {
+            cache[key] = lyrics
+            _customVersion.update { it + 1 }
+        }
+        return ok
     }
 
     private fun storeLyrics(key: String, text: String, lyrics: Lyrics, translation: String? = null) {
-        customPrefs.edit().putString(key, text).putString("translation/$key", translation)
-            .putString("provider/$key", lyrics.source?.name)
-            .putLong("savedAt/$key", System.currentTimeMillis()).apply()
-        cache[key] = lyrics
-        _customVersion.update { it + 1 }
+        storeLyricsChecked(key, text, lyrics, translation)
     }
 
     fun clearCustomLyrics(trackKey: String) {
@@ -116,43 +147,83 @@ class LyricsRepository @Inject constructor(
         _customVersion.update { it + 1 }
     }
 
-    suspend fun searchCandidates(query: String): List<LyricSearchCandidate> = coroutineScope {
+    suspend fun searchCandidatesWithStatus(query: String): CandidateSearchResult = coroutineScope {
         val q = query.trim()
-        if (q.isBlank()) return@coroutineScope emptyList()
-        val nJob = async { runCatching { netease.searchSongs(q, limit = 8) }.getOrDefault(emptyList()) }
-        val qJob = async { runCatching { qq.searchSongs(q, 8) }.getOrDefault(emptyList()) }
-        val kJob = async { runCatching { kugou.searchSongs(q, 8) }.getOrDefault(emptyList()) }
-        (nJob.await() + qJob.await() + kJob.await()).map { t ->
+        if (q.isBlank()) return@coroutineScope CandidateSearchResult.Success(emptyList())
+        suspend fun runSource(src: Source, block: suspend () -> List<Track>): Pair<List<Track>?, app.qsmusic.core.model.DiagnosticDetail?> =
+            try {
+                block() to null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null to classifyDataError(e, src)
+            }
+        val nJob = async { runSource(Source.Netease) { netease.searchSongs(q, limit = 8) } }
+        val qJob = async { runSource(Source.QQ) { qq.searchSongs(q, 8) } }
+        val kJob = async { runSource(Source.Kugou) { kugou.searchSongs(q, 8) } }
+        val results = listOf(nJob.await(), qJob.await(), kJob.await())
+        val succeeded = results.mapNotNull { it.first }
+        if (succeeded.isEmpty()) {
+            val firstFailure = results.firstNotNullOfOrNull { it.second }
+                ?: app.qsmusic.core.model.DiagnosticDetail(kind = app.qsmusic.core.model.FailureKind.Unknown)
+            return@coroutineScope CandidateSearchResult.Failed(firstFailure)
+        }
+        val candidates = succeeded.flatten().map { t ->
             LyricSearchCandidate(t.source, t.id, t.title, t.artistText, t.album, t.durationMs)
+        }
+        CandidateSearchResult.Success(candidates)
+    }
+
+    suspend fun searchCandidates(query: String): List<LyricSearchCandidate> =
+        when (val res = searchCandidatesWithStatus(query)) {
+            is CandidateSearchResult.Success -> res.candidates
+            is CandidateSearchResult.Failed -> emptyList()
+        }
+
+    suspend fun applyCandidateWithResult(trackKey: String, candidate: LyricSearchCandidate): LyricApplyResult {
+        return try {
+            val (raw, translation) = when (candidate.source) {
+                Source.Netease -> {
+                    val result = netease.lyrics(candidate.id)
+                    val yrc = result.yrc
+                    if (!yrc.isNullOrBlank()) {
+                        val parsed = parseTimedLyrics(yrc, result.translation)
+                        if (parsed.isWordSynced) {
+                            val tagged = parsed.copy(source = Source.Netease)
+                            return if (storeLyricsChecked(trackKey, yrc, tagged, result.translation)) {
+                                LyricApplyResult.Applied(tagged)
+                            } else {
+                                LyricApplyResult.Failed(app.qsmusic.core.model.DiagnosticDetail(Source.Netease, app.qsmusic.core.model.FailureKind.Unknown))
+                            }
+                        }
+                    }
+                    result.lrc to result.translation
+                }
+                Source.QQ -> qq.lyrics(candidate.id)
+                Source.Kugou -> kugou.lyrics(candidate.id, candidate.title, candidate.durationMs) to null
+                else -> return LyricApplyResult.EmptyCandidate
+            }
+            if (raw.isNullOrBlank()) return LyricApplyResult.EmptyCandidate
+            val parsed = parseTimedLyrics(raw, translation)
+            if (parsed.lines.isEmpty()) return LyricApplyResult.EmptyCandidate
+            val tagged = parsed.copy(source = candidate.source)
+            if (storeLyricsChecked(trackKey, raw, tagged, translation)) {
+                LyricApplyResult.Applied(tagged)
+            } else {
+                LyricApplyResult.Failed(app.qsmusic.core.model.DiagnosticDetail(candidate.source, app.qsmusic.core.model.FailureKind.Unknown))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            LyricApplyResult.Failed(classifyDataError(e, candidate.source))
         }
     }
 
-    suspend fun applyCandidate(trackKey: String, candidate: LyricSearchCandidate): Lyrics {
-        val (raw, translation) = when (candidate.source) {
-            Source.Netease -> {
-                val result = netease.lyrics(candidate.id)
-                val yrc = result.yrc
-                if (!yrc.isNullOrBlank()) {
-                    val parsed = parseTimedLyrics(yrc, result.translation)
-                    if (parsed.isWordSynced) {
-                        val tagged = parsed.copy(source = Source.Netease)
-                        storeLyrics(trackKey, yrc, tagged, result.translation)
-                        return tagged
-                    }
-                }
-                result.lrc to result.translation
-            }
-            Source.QQ -> qq.lyrics(candidate.id)
-            Source.Kugou -> kugou.lyrics(candidate.id, candidate.title, candidate.durationMs) to null
-            else -> return Lyrics.Empty
+    suspend fun applyCandidate(trackKey: String, candidate: LyricSearchCandidate): Lyrics =
+        when (val res = applyCandidateWithResult(trackKey, candidate)) {
+            is LyricApplyResult.Applied -> res.lyrics
+            else -> Lyrics.Empty
         }
-        if (raw.isNullOrBlank()) return Lyrics.Empty
-        val parsed = parseTimedLyrics(raw, translation)
-        if (parsed.lines.isEmpty()) return Lyrics.Empty
-        val tagged = parsed.copy(source = candidate.source)
-        storeLyrics(trackKey, raw, tagged, translation)
-        return tagged
-    }
 
     private fun decodeNetease(lrc: String?, yrc: String?, translation: String?): Lyrics {
         if (!yrc.isNullOrBlank()) {
@@ -209,107 +280,180 @@ class LyricsRepository @Inject constructor(
         .build()
     private val json = Json { ignoreUnknownKeys = true }
 
-    suspend fun lyricsFor(track: Track): Lyrics {
-        val cfg = settings.currentSettings()
-        if (PlatformFeature.Lyrics in track.source.supportedFeatures() &&
-            !cfg.isFeatureEnabled(track.source, PlatformFeature.Lyrics)
-        ) return Lyrics.Empty
-        cache[track.key]?.let { return it }
+    private data class StepFetch(val lyrics: Lyrics = Lyrics.Empty, val instrumental: Boolean = false)
+
+    suspend fun fetchLyrics(track: Track): LyricsFetchResult {
+        cache[track.key]?.let { return LyricsFetchResult.Found(it) }
         customPrefs.getString(track.key, null)?.takeIf { it.isNotBlank() }?.let { raw ->
             val provider = customPrefs.getString("provider/${track.key}", null)
             val parsed = parseTimedLyrics(raw, customPrefs.getString("translation/${track.key}", null))
                 .copy(source = Source.entries.firstOrNull { it.name == provider })
             if (parsed.lines.isNotEmpty()) {
                 cache[track.key] = parsed
-                return parsed
+                return LyricsFetchResult.Found(parsed)
             }
         }
+        val cfg = settings.currentSettings()
+        if (PlatformFeature.Lyrics in track.source.supportedFeatures() &&
+            !cfg.isFeatureEnabled(track.source, PlatformFeature.Lyrics)
+        ) return LyricsFetchResult.SourceDisabled(track.source)
+
         val preferred = _preferredProviders.value[track.key] ?: LyricProvider.Auto
         if (preferred != LyricProvider.Auto) {
-            val picked = runCatching { fetchFromProvider(track, preferred) }.getOrDefault(Lyrics.Empty)
-            if (picked.lines.isNotEmpty()) {
-                val tagged = picked.copy(source = preferred.source)
-                cache[track.key] = tagged
-                return tagged
+            return try {
+                val step = fetchFromProviderDetailed(track, preferred)
+                when {
+                    step.lyrics.lines.isNotEmpty() -> {
+                        val tagged = step.lyrics.copy(source = preferred.source)
+                        cache[track.key] = tagged
+                        LyricsFetchResult.Found(tagged)
+                    }
+                    step.instrumental -> LyricsFetchResult.Instrumental
+                    else -> LyricsFetchResult.NotFound
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LyricsFetchResult.Failed(classifyDataError(e, preferred.source), preferred)
             }
-            return Lyrics.Empty
         }
+
         fun allowed(src: Source) = src != track.source && cfg.isFeatureEnabled(src, PlatformFeature.Lyrics)
-        val steps: List<Pair<Source?, suspend () -> Lyrics>> = listOf(
-            track.source to { own(track) },
-            Source.Netease to { if (allowed(Source.Netease)) borrowFrom(track, Source.Netease, track.source in setOf(Source.Spotify, Source.AppleMusic, Source.YouTube)) else Lyrics.Empty },
-            Source.QQ to { if (allowed(Source.QQ)) borrowFrom(track, Source.QQ) else Lyrics.Empty },
-            Source.Kugou to { if (allowed(Source.Kugou)) borrowFrom(track, Source.Kugou) else Lyrics.Empty },
-            null to { fetchLrclib(track) },
-        )
+        val steps = buildList<Pair<Source?, suspend () -> StepFetch>> {
+            if (track.source in setOf(Source.Netease, Source.Kugou, Source.QQ, Source.Qishui)) {
+                add(track.source to { ownDetailed(track) })
+            }
+            if (allowed(Source.Netease)) {
+                add(Source.Netease to { borrowFromDetailed(track, Source.Netease, track.source in setOf(Source.Spotify, Source.AppleMusic, Source.YouTube)) })
+            }
+            if (allowed(Source.QQ)) {
+                add(Source.QQ to { borrowFromDetailed(track, Source.QQ) })
+            }
+            if (allowed(Source.Kugou)) {
+                add(Source.Kugou to { borrowFromDetailed(track, Source.Kugou) })
+            }
+            add(null to { fetchLrclibDetailed(track) })
+        }
+
+        var sawInstrumental = false
+        var lastFailure: app.qsmusic.core.model.DiagnosticDetail? = null
         for ((src, step) in steps) {
-            val l = runCatching { step() }.getOrDefault(Lyrics.Empty)
-            if (l.lines.isNotEmpty()) {
-                val tagged = l.copy(source = src)
-                cache[track.key] = tagged
-                return tagged
+            try {
+                val res = step()
+                if (res.lyrics.lines.isNotEmpty()) {
+                    val tagged = res.lyrics.copy(source = src)
+                    cache[track.key] = tagged
+                    return LyricsFetchResult.Found(tagged)
+                }
+                if (res.instrumental) sawInstrumental = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastFailure = classifyDataError(e, src)
             }
         }
-        return Lyrics.Empty
+        return when {
+            sawInstrumental -> LyricsFetchResult.Instrumental
+            lastFailure != null -> LyricsFetchResult.Failed(lastFailure, LyricProvider.Auto)
+            else -> LyricsFetchResult.NotFound
+        }
     }
 
-    private suspend fun fetchFromProvider(track: Track, provider: LyricProvider): Lyrics = when (provider) {
-        LyricProvider.Auto -> Lyrics.Empty
-        LyricProvider.Lrclib -> fetchLrclib(track)
-        LyricProvider.Netease -> if (track.source == Source.Netease) own(track) else borrowFrom(track, Source.Netease)
-        LyricProvider.QQ -> if (track.source == Source.QQ) own(track) else borrowFrom(track, Source.QQ)
-        LyricProvider.Kugou -> if (track.source == Source.Kugou) own(track) else borrowFrom(track, Source.Kugou)
+    suspend fun lyricsFor(track: Track): Lyrics =
+        (fetchLyrics(track) as? LyricsFetchResult.Found)?.lyrics ?: Lyrics.Empty
+
+    private suspend fun fetchFromProviderDetailed(track: Track, provider: LyricProvider): StepFetch = when (provider) {
+        LyricProvider.Auto -> StepFetch()
+        LyricProvider.Lrclib -> fetchLrclibDetailed(track)
+        LyricProvider.Netease -> if (track.source == Source.Netease) ownDetailed(track) else borrowFromDetailed(track, Source.Netease)
+        LyricProvider.QQ -> if (track.source == Source.QQ) ownDetailed(track) else borrowFromDetailed(track, Source.QQ)
+        LyricProvider.Kugou -> if (track.source == Source.Kugou) ownDetailed(track) else borrowFromDetailed(track, Source.Kugou)
     }
 
-    private suspend fun borrowFrom(track: Track, target: Source, preferWords: Boolean = false): Lyrics = when (target) {
-        Source.Netease -> borrow(track, preferWords, { netease.searchSongs(it) }) { t -> netease.lyrics(t.id).let { r -> decodeNetease(r.lrc, r.yrc, r.translation) } }
-        Source.QQ -> borrow(track, preferWords, { qq.searchSongs(it, 10) }) { t -> qq.lyrics(t.id).let { (lrc, trans) -> parseTimedLyrics(lrc.orEmpty(), trans) } }
-        Source.Kugou -> borrow(track, preferWords, { kugou.searchSongs(it, 10) }) { t -> kugou.lyrics(t.id, t.title, t.durationMs)?.let { parseTimedLyrics(it) } ?: Lyrics.Empty }
-        else -> Lyrics.Empty
+    private suspend fun borrowFromDetailed(track: Track, target: Source, preferWords: Boolean = false): StepFetch = when (target) {
+        Source.Netease -> borrowDetailed(track, preferWords, { netease.searchSongs(it) }) { t ->
+            netease.lyrics(t.id).let { r -> StepFetch(decodeNetease(r.lrc, r.yrc, r.translation), r.instrumental) }
+        }
+        Source.QQ -> borrowDetailed(track, preferWords, { qq.searchSongs(it, 10) }) { t ->
+            qq.lyrics(t.id).let { (lrc, trans) -> StepFetch(parseTimedLyrics(lrc.orEmpty(), trans)) }
+        }
+        Source.Kugou -> borrowDetailed(track, preferWords, { kugou.searchSongs(it, 10) }) { t ->
+            StepFetch(kugou.lyrics(t.id, t.title, t.durationMs)?.let { parseTimedLyrics(it) } ?: Lyrics.Empty)
+        }
+        else -> StepFetch()
     }
 
-    private suspend fun own(track: Track): Lyrics = when (track.source) {
-        Source.Netease -> netease.lyrics(track.id).let { decodeNetease(it.lrc, it.yrc, it.translation) }
-        Source.Kugou -> kugou.lyrics(track.id, track.title, track.durationMs)?.let { parseTimedLyrics(it) } ?: Lyrics.Empty
-        Source.QQ -> qq.lyrics(track.id).let { (lrc, trans) -> parseTimedLyrics(lrc.orEmpty(), trans) }
-        Source.Qishui -> qishui.lyrics(track.id).let { (lrc, trans) -> parseTimedLyrics(lrc.orEmpty(), trans) }
-        Source.Spotify, Source.AppleMusic, Source.YouTube, Source.Bilibili, Source.Local -> Lyrics.Empty
+    private suspend fun ownDetailed(track: Track): StepFetch = when (track.source) {
+        Source.Netease -> netease.lyrics(track.id).let { StepFetch(decodeNetease(it.lrc, it.yrc, it.translation), it.instrumental) }
+        Source.Kugou -> StepFetch(kugou.lyrics(track.id, track.title, track.durationMs)?.let { parseTimedLyrics(it) } ?: Lyrics.Empty)
+        Source.QQ -> qq.lyrics(track.id).let { (lrc, trans) -> StepFetch(parseTimedLyrics(lrc.orEmpty(), trans)) }
+        Source.Qishui -> qishui.lyrics(track.id).let { (lrc, trans) -> StepFetch(parseTimedLyrics(lrc.orEmpty(), trans)) }
+        Source.Spotify, Source.AppleMusic, Source.YouTube, Source.Bilibili, Source.Local -> StepFetch()
     }
 
-    private suspend fun borrow(track: Track, preferWords: Boolean, search: suspend (String) -> List<Track>, lyricsOf: suspend (Track) -> Lyrics): Lyrics {
+    private suspend fun borrowDetailed(
+        track: Track,
+        preferWords: Boolean,
+        search: suspend (String) -> List<Track>,
+        lyricsOf: suspend (Track) -> StepFetch,
+    ): StepFetch {
         val artist = track.artists.firstOrNull()?.name.orEmpty()
         val queries = listOfNotNull(
             "${track.title} $artist".trim().takeIf { it.isNotBlank() },
             "${cleanTitle(track.title)} $artist".trim().takeIf { it.isNotBlank() },
         ).distinct()
+        var lastError: Exception? = null
+        var anySucceeded = false
+        var sawInstrumental = false
         for (q in queries) {
-            val hits = runCatching { search(q) }.getOrDefault(emptyList())
-            val close = hits.filter { it.isTwinOf(track, 5000) }
-            val twin = close.firstOrNull() ?: hits.firstOrNull { it.isTwinOf(track, 20000) } ?: continue
-            val parsed = runCatching { lyricsOf(twin) }.getOrDefault(Lyrics.Empty)
+            val hits = try {
+                val h = search(q)
+                anySucceeded = true
+                h
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastError = e
+                continue
+            }
+            val close = hits.filter { it.sameSongAs(track, 5000) }
+            val twin = close.firstOrNull() ?: hits.firstOrNull { it.sameSongAs(track, 20000) } ?: continue
+            val fetched = try {
+                lyricsOf(twin)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastError = e
+                continue
+            }
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (fetched.instrumental) sawInstrumental = true
+            val parsed = fetched.lyrics
             if (preferWords && !parsed.isWordSynced && track.durationMs > 0) {
                 val alternatives = close.drop(1).filter {
                     it.durationMs > 0 && kotlin.math.abs(track.durationMs - it.durationMs) <= 3000
                 }.distinctBy { it.id }.sortedBy { kotlin.math.abs(track.durationMs - it.durationMs) }
                 val match = kotlinx.coroutines.withTimeoutOrNull(2500L) {
                     alternatives.take(2).firstNotNullOfOrNull { alt ->
-                        val candidate = runCatching { lyricsOf(alt) }.getOrNull()
+                        val candidate = runCatching { lyricsOf(alt).lyrics }.getOrNull()
                         kotlinx.coroutines.currentCoroutineContext().ensureActive()
                         candidate?.takeIf { it.isWordSynced && it.lines.any { line -> line.words.isNotEmpty() } }
                     }
                 }
-                if (match != null) return match
+                if (match != null) return StepFetch(match)
             }
-            if (parsed.lines.isNotEmpty()) return parsed
+            if (parsed.lines.isNotEmpty()) return StepFetch(parsed)
         }
-        return Lyrics.Empty
+        if (!anySucceeded && lastError != null) throw lastError
+        return StepFetch(Lyrics.Empty, instrumental = sawInstrumental)
     }
 
-    private suspend fun fetchLrclib(track: Track): Lyrics = withContext(Dispatchers.IO) {
+    private suspend fun fetchLrclibDetailed(track: Track): StepFetch = withContext(Dispatchers.IO) {
         val artist = track.artists.firstOrNull()?.name.orEmpty()
         val title = cleanTitle(track.title).ifBlank { track.title }
-        val exact = runCatching {
+        var lastError: Exception? = null
+        var sawInstrumental = false
+        try {
             val url = "https://lrclib.net/api/get".toHttpUrl().newBuilder()
                 .addQueryParameter("track_name", title)
                 .addQueryParameter("artist_name", artist)
@@ -320,20 +464,32 @@ class LyricsRepository @Inject constructor(
                 .build()
             val req = Request.Builder().url(url).header("User-Agent", UA).get().build()
             http.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) null else json.parseToJsonElement(res.body.string()).jsonObject.toLyrics()
+                if (res.isSuccessful) {
+                    val obj = json.parseToJsonElement(res.body.string()).jsonObject
+                    if ((obj["instrumental"] as? JsonPrimitive)?.booleanOrNull == true) sawInstrumental = true
+                    val parsed = obj.toLyrics()
+                    if (parsed.lines.isNotEmpty()) return@withContext StepFetch(parsed)
+                }
             }
-        }.getOrNull()
-        if (exact != null && exact.lines.isNotEmpty()) return@withContext exact
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            lastError = e
+        }
 
-        runCatching {
+        try {
             val url = "https://lrclib.net/api/search".toHttpUrl().newBuilder()
                 .addQueryParameter("track_name", title)
                 .addQueryParameter("artist_name", artist)
                 .build()
             val req = Request.Builder().url(url).header("User-Agent", UA).get().build()
             http.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) return@use Lyrics.Empty
-                val arr = json.parseToJsonElement(res.body.string()) as? JsonArray ?: return@use Lyrics.Empty
+                if (!res.isSuccessful) {
+                    if (res.code >= 500 || res.code == 429) throw java.io.IOException("HTTP ${res.code}")
+                    return@withContext StepFetch(Lyrics.Empty, instrumental = sawInstrumental)
+                }
+                val arr = json.parseToJsonElement(res.body.string()) as? JsonArray
+                    ?: return@withContext StepFetch(Lyrics.Empty, instrumental = sawInstrumental)
                 val targetSec = track.durationMs / 1000.0
                 val best = arr.mapNotNull { it as? JsonObject }
                     .filter { !it.str("syncedLyrics").isNullOrBlank() || !it.str("plainLyrics").isNullOrBlank() }
@@ -342,9 +498,19 @@ class LyricsRepository @Inject constructor(
                         val diff = if (targetSec > 0) abs(dur - targetSec) else 0.0
                         diff + if (obj.str("syncedLyrics").isNullOrBlank()) 100.0 else 0.0
                     }
-                best?.toLyrics() ?: Lyrics.Empty
+                val parsed = best?.toLyrics() ?: Lyrics.Empty
+                if (parsed.lines.isNotEmpty()) return@withContext StepFetch(parsed)
+                if (arr.any { (it as? JsonObject)?.get("instrumental")?.let { p -> (p as? JsonPrimitive)?.booleanOrNull } == true }) {
+                    sawInstrumental = true
+                }
+                return@withContext StepFetch(Lyrics.Empty, instrumental = sawInstrumental)
             }
-        }.getOrDefault(Lyrics.Empty)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (sawInstrumental) return@withContext StepFetch(Lyrics.Empty, instrumental = true)
+            throw (lastError ?: e)
+        }
     }
 
     private fun JsonObject.toLyrics(): Lyrics {
@@ -359,19 +525,4 @@ class LyricsRepository @Inject constructor(
     companion object {
         private const val UA = "QsMusic/0.1 (https://qsmusic.app)"
     }
-}
-
-private fun cleanTitle(s: String): String =
-    s.replace(Regex("\\s*[-–—]\\s*(Remaster|Live|Acoustic|Radio Edit|Deluxe|Single Version).*$", RegexOption.IGNORE_CASE), "")
-        .replace(Regex("[（(\\[【].*?[)）\\]】]"), "")
-        .trim()
-
-private fun norm(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKC).lowercase()
-    .replace(Regex("[（(\\[【].*?[)）\\]】]"), "").replace(Regex("[\\s\\p{Punct}·・]"), "")
-
-private fun Track.isTwinOf(other: Track, toleranceMs: Long = 5_000): Boolean {
-    if (norm(cleanTitle(title)) != norm(cleanTitle(other.title))) return false
-    val mine = artists.map { norm(it.name) }.toSet()
-    if (other.artists.none { norm(it.name) in mine }) return false
-    return durationMs == 0L || other.durationMs == 0L || abs(durationMs - other.durationMs) < toleranceMs
 }

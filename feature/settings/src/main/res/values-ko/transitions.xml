@@ -1,0 +1,4 @@
+<resources>
+    <string name="playlist_appearance">재생목록 모양</string>
+    <string name="track_blur">곡 전환 시 흐림 효과</string>
+</resources>

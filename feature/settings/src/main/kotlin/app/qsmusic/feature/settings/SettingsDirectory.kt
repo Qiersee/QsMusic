@@ -35,6 +35,7 @@ internal fun SettingsDirectory(
     padding: PaddingValues, back: () -> Unit, sections: List<DirectorySection>,
     extra: @Composable (String) -> Unit = {},
     extraTerms: String = "",
+    openAccounts: Boolean = false,
 ) {
     var search by rememberSaveable { mutableStateOf("") }
     val query = search.trim()
@@ -45,6 +46,13 @@ internal fun SettingsDirectory(
     val scroll = if (query.isEmpty()) main else results
     val accountTitle = UiText.Accounts()
     var accountsY by remember { mutableIntStateOf(0) }
+    var jumpPending by rememberSaveable { mutableStateOf(openAccounts) }
+    LaunchedEffect(accountsY, jumpPending) {
+        if (jumpPending && accountsY > 0) {
+            main.scrollTo(accountsY)
+            jumpPending = false
+        }
+    }
     fun clear() { search = ""; focus.clearFocus() }
     BackHandler(search.isNotEmpty()) { clear() }
     OnScrollToTop { scroll.animateScrollTo(0) }
@@ -54,7 +62,7 @@ internal fun SettingsDirectory(
             if (search.isEmpty()) GlassIconButton(backdrop, Icons.drawable.ic_person, accountTitle, {
                 focus.clearFocus()
                 scope.launch { main.animateScrollTo(accountsY) }
-            }) else GlassIconButton(backdrop, Icons.drawable.ic_close, UiText.Clear(), { clear() })
+            })
         }) { inner ->
         val keyboard = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
         Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
@@ -63,24 +71,16 @@ internal fun SettingsDirectory(
                 .padding(top = inner.calculateTopPadding(),
                     bottom = if (keyboard) 16.dp else inner.calculateBottomPadding() +
                         WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
-                BasicTextField(search, { search = it }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
-                        .background(Qs.colors.label.copy(.065f), RoundedCornerShape(16.dp)),
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = Qs.colors.label),
-                    visualTransformation = app.qsmusic.core.designsystem.theme.inputFonts(),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                    cursorBrush = SolidColor(Qs.colors.accent),
-                    decorationBox = { field ->
-                        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Icon(painterResource(Icons.drawable.ic_search), null, Modifier.size(19.dp), tint = Qs.colors.secondaryLabel)
-                            Box(Modifier.weight(1f)) {
-                                if (search.isEmpty()) Text(UiText.Search(), color = Qs.colors.secondaryLabel, fontSize = 16.sp)
-                                field()
-                            }
-                        }
-                    })
+                QsSearchField(
+                    value = search,
+                    onValueChange = { search = it },
+                    placeholder = UiText.Search(),
+                    containerColor = Qs.colors.surface,
+                    refocusOnClear = true,
+                    onClear = { search = "" },
+                    onSearch = { focus.clearFocus() },
+                    modifier = Modifier.padding(top = 12.dp),
+                )
                 var found = false
                 sections.forEach { section ->
                     val rows = if (section.title.contains(query, true)) section.rows
@@ -90,7 +90,7 @@ internal fun SettingsDirectory(
                         Column(if (section.title == accountTitle && query.isEmpty())
                             Modifier.onPlaced { accountsY = it.positionInParent().y.toInt() } else Modifier) {
                             Text(section.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Qs.colors.label,
-                                modifier = Modifier.padding(start = 5.dp, top = 20.dp, bottom = 8.dp))
+                                modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp))
                             SettingsGroup {
                                 rows.forEachIndexed { i, row -> key(row.terms) {
                                     if (i > 0) SettingsDivider()

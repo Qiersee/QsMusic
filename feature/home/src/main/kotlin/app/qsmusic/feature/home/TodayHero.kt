@@ -86,6 +86,14 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import kotlin.math.roundToInt
 import coil3.compose.AsyncImage
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.compose.runtime.DisposableEffect
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.math.PI
@@ -94,11 +102,9 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** 首页顶部与推荐歌单页共用的深色底。 */
 internal val NightBase = Color(0xFF060912)
 internal val DayBase = Color.White
 
-/** 推荐歌单页的深色配色（比纯黑更深的蓝黑，冷静）。 */
 internal val NightColors = DarkQsColors.copy(
     background = NightBase,
     secondaryBackground = Color(0xFF111725),
@@ -106,36 +112,50 @@ internal val NightColors = DarkQsColors.copy(
     glassTint = Color(0x1A141A28),
 )
 
-internal fun dayHomeColors(accent: Color) = LightQsColors.copy(
+internal val DayHomeColors = LightQsColors.copy(
     background = DayBase,
     secondaryBackground = Color(0xFFF5F5F7),
     groupedBackground = DayBase,
-    accent = accent,
 )
 
-/** 首页顶部高度：窗口高度的五分之二。 */
 @Composable
 internal fun heroHeight(): Dp {
     val px = LocalWindowInfo.current.containerSize.height
     return with(LocalDensity.current) { px.toDp() } * 0.4f
 }
 
-/** 「月日 星期」，跟随 App 语言。 */
 @Composable
-internal fun todayLabel(): String {
+internal fun rememberHomeDate(): LocalDate {
+    val context = LocalContext.current
+    var date by remember { mutableStateOf(homeDate()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { date = homeDate() }
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) { date = homeDate() }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+    return date
+}
+
+@Composable
+internal fun todayLabel(date: LocalDate = rememberHomeDate()): String {
     val locale = LocalConfiguration.current.locales[0]
-    return remember(locale) {
+    return remember(locale, date) {
         val pattern = android.text.format.DateFormat.getBestDateTimePattern(locale, "MMMMdEEEE")
-        LocalDate.now().format(DateTimeFormatter.ofPattern(pattern, locale))
+        date.format(DateTimeFormatter.ofPattern(pattern, locale))
     }
 }
 
-/**
- * 首页上五分之二。深色流动背景 + 斜向滚动的推荐封面墙，边缘模糊过渡、底部融进页面；
- * 左下「今日为你精选」（左上角半透明日期），右侧播放键；点其余区域进入推荐歌单。
- */
 @Composable
 internal fun TodayHero(
+    date: LocalDate,
     covers: List<String>,
     height: Dp,
     canPlay: Boolean,
@@ -149,8 +169,7 @@ internal fun TodayHero(
     val surfaceBase = if (dark) NightBase else DayBase
     val titleColor = if (dark) Color.White else Color(0xFF111318)
     val dateColor = if (dark) Color.White.copy(alpha = 0.55f) else Color(0xFF5A6070)
-    val accent = Qs.colors.accent
-    val colors = if (dark) NightColors else dayHomeColors(accent)
+    val colors = app.qsmusic.core.designsystem.theme.qsColorsForPalette(if (dark) NightColors else DayHomeColors)
     CompositionLocalProvider(LocalQsColors provides colors) {
         Box(
             Modifier
@@ -199,7 +218,7 @@ internal fun TodayHero(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        todayLabel(),
+                        todayLabel(date),
                         color = dateColor,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Normal,
@@ -218,7 +237,7 @@ internal fun TodayHero(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                HeroPlayButton(canPlay, onPlay, dark = dark, accent = accent, Modifier.padding(start = 12.dp))
+                HeroPlayButton(canPlay, onPlay, dark = dark, accent = colors.action, Modifier.padding(start = 12.dp))
             }
         }
     }
@@ -275,9 +294,6 @@ internal fun FlowingDay(modifier: Modifier, base: Boolean = true) {
     )
 }
 
-/**
- * 深色流动背景：几团冷色光在蓝黑底上缓慢漂移。频率都是整数倍，一个周期首尾相接；只在绘制阶段读时间，不重组。
- */
 @Composable
 internal fun FlowingNight(modifier: Modifier, base: Boolean = true) {
     val time = ambientTime()
@@ -303,12 +319,6 @@ internal fun FlowingNight(modifier: Modifier, base: Boolean = true) {
     )
 }
 
-/**
- * 斜向封面墙：整面墙倾斜，每行以不同速度、交替方向匀速滑动。每张封面各自在一行里循环（滑出一侧时已在屏外，
- * 再从另一侧屏外进来）。
- * 整面墙在一次绘制里画完（原来是 60 多个各带裁切、淡入和图层的子组件，每拍都要逐个更新），
- * 封面解码成小位图后用圆角着色器直接画；只跟着共用时钟重绘，不重组。
- */
 @Composable
 private fun CoverWall(covers: List<String>, modifier: Modifier) {
     val time = ambientTime()
@@ -325,7 +335,6 @@ private fun CoverWall(covers: List<String>, modifier: Modifier) {
             }
         }
     }
-    // 封面换了（刷新推荐）时，每格从旧封面交叉淡化到新封面。
     val slots = remember { WallSlots() }
     SideEffect { slots.update(covers, time.floatValue) }
     val placeholder = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.argb(13, 255, 255, 255) } }
@@ -348,7 +357,6 @@ private fun CoverWall(covers: List<String>, modifier: Modifier) {
                 for (row in 0 until rows) {
                     val direction = if (row % 2 == 0) -1f else 1f
                     val laps = 2 + row % 3
-                    // 相邻行错开半格，不排成方格。
                     val stagger = if (row % 2 == 0) 0f else 0.5f
                     val y = oy + row * stepPx
                     for (slot in 0 until perRow) {
@@ -372,7 +380,6 @@ private fun CoverWall(covers: List<String>, modifier: Modifier) {
 private val WallTile = 76.dp
 private val WallGap = 10.dp
 
-/** 一张解码好的封面：居中裁成正方形，用圆角着色器画，不用裁切；加载到的那一刻起 0.7 秒淡入。 */
 private class WallImage(bitmap: android.graphics.Bitmap, private val loadedAt: Float) {
     private val side = minOf(bitmap.width, bitmap.height).toFloat()
     private val left = (bitmap.width - side) / 2f
@@ -396,7 +403,6 @@ private class WallImage(bitmap: android.graphics.Bitmap, private val loadedAt: F
     }
 }
 
-/** 每格当前与上一张封面的地址；封面列表变化时记下时间，0.6 秒内交叉淡化。 */
 private class WallSlots {
     private var current: List<String> = emptyList()
     private var previous: List<String> = emptyList()
@@ -416,10 +422,8 @@ private class WallSlots {
     fun previous(index: Int): String? = previous.takeIf { it.isNotEmpty() }?.let { it[index % it.size] }
 }
 
-/** 首页顶部向上的冗余区，比下拉回弹上限（96dp）多一些。 */
 private val HeroBleed = 140.dp
 
-/** 向上多量出 [bleed] 的高度并整体上移，本身占位不变（下拉回弹时露出的部分仍有内容）。 */
 private fun Modifier.bleedTop(bleed: Dp): Modifier = layout { measurable, c ->
     val b = bleed.roundToPx()
     val h = c.maxHeight + b
@@ -427,9 +431,6 @@ private fun Modifier.bleedTop(bleed: Dp): Modifier = layout { measurable, c ->
     layout(c.maxWidth, c.maxHeight) { p.place(0, -b) }
 }
 
-/**
- * 边缘模糊过渡：内容录成一层，再画一份模糊副本；中间用清晰的、四周换成模糊的，两份用互补的渐变遮罩衔接，没有硬边。
- */
 @Composable
 private fun Modifier.blurredEdges(topBleed: Dp = 0.dp): Modifier {
     val content = rememberGraphicsLayer()
@@ -439,7 +440,6 @@ private fun Modifier.blurredEdges(topBleed: Dp = 0.dp): Modifier {
     val soft = rememberGraphicsLayer()
     return drawWithContent {
         val radius = 20.dp.toPx()
-        // 顶部淡出放进向上的冗余区里，原来的可见区域从顶到底都是墙（状态栏那段由压暗护着）。
         val b = topBleed.toPx()
         val hh = (size.height - b).coerceAtLeast(1f)
         fun at(y: Float) = ((b + y * hh) / size.height).coerceIn(0f, 1f)
@@ -449,10 +449,8 @@ private fun Modifier.blurredEdges(topBleed: Dp = 0.dp): Modifier {
         val horizontal = Brush.horizontalGradient(
             0f to Color.Transparent, 0.18f to Color.White, 0.82f to Color.White, 1f to Color.Transparent,
         )
-        // 整面墙在底部淡出，下面是首页的流光，不能留硬边。
         val bottomFade = Brush.verticalGradient(0f to Color.White, at(0.62f) to Color.White, at(0.93f) to Color.Transparent)
         content.record { this@drawWithContent.drawContent() }
-        // 模糊副本在四分之一尺寸上做，再放大回来（模糊本来就看不出分辨率），GPU 开销小一个量级。
         val down = 4f
         blurred.renderEffect = BlurEffect(radius / down, radius / down, TileMode.Decal)
         blurred.record(androidx.compose.ui.unit.IntSize((size.width / down).toInt().coerceAtLeast(1), (size.height / down).toInt().coerceAtLeast(1))) {
@@ -477,16 +475,11 @@ private fun Modifier.blurredEdges(topBleed: Dp = 0.dp): Modifier {
             drawLayer(outerMask)
             drawRect(bottomFade, blendMode = BlendMode.DstIn)
         }
-        // 底部淡出直接乘进清晰层和模糊层各自的遮罩，少一张整屏离屏缓冲。
         drawLayer(soft)
         drawLayer(sharp)
     }
 }
 
-/**
- * 深色首页与今日精选页的字型整体调细、字距略收，看起来更清爽。
- * 粗体 → 中等、半粗 → 常规、常规 → 细；字距按字号收紧（大标题收得多，正文收得少）。
- */
 @Composable
 internal fun NightTypography(enabled: Boolean = true, content: @Composable () -> Unit) {
     if (!enabled) { content(); return }

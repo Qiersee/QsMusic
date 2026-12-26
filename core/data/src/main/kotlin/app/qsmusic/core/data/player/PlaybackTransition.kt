@@ -13,6 +13,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 
+internal val qualityCommand = androidx.media3.session.SessionCommand(
+    "app.qsmusic.SWITCH_QUALITY", android.os.Bundle.EMPTY,
+)
+
 object PlaybackDetails {
     internal val current = MutableStateFlow<StreamInfo?>(null)
     val format = current.asStateFlow()
@@ -44,6 +48,7 @@ internal class PlaybackTransition(
     private fun applyLevels() {
         active.volume = mix.nativeGain(envelope, share)
         outgoing?.volume = mix.nativeGain(envelope, 1f - share)
+        alternate?.volume = mix.nativeGain(envelope, 1f - share)
     }
 
     private fun changeMix(next: PlaybackMix) {
@@ -66,6 +71,9 @@ internal class PlaybackTransition(
         override fun setVolume(volume: Float) = Unit
     }
 
+    private var handoff: Job? = null
+    private var alternate: ExoPlayer? = null
+    var separating: () -> Boolean = { false }
     private var pending: ExoPlayer? = null
     private var outgoing: ExoPlayer? = null
     private var duration = 0L
@@ -78,6 +86,7 @@ internal class PlaybackTransition(
     private var offload = false
     fun powerSaving(enabled: Boolean) {
         if (enabled == offload) return
+        cancelQuality()
         offload = enabled
         val prefs = androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.Builder()
             .setAudioOffloadMode(if (enabled)
@@ -105,19 +114,25 @@ internal class PlaybackTransition(
             override fun onPositionDiscontinuity(
                 oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int,
             ) {
-                if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT)
+                if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) {
+                    cancelQuality()
                     finishMix()
+                }
             }
 
             override fun onEvents(player: Player, events: Player.Events) {
                 if (closed) return
                 if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED,
                         Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED)) {
+                    cancelQuality()
                     discardPending()
                     attempted = false
                 }
                 playing.value = active.isPlaying
-                if (!active.playWhenReady || active.playerError != null) finishMix()
+                if (!active.playWhenReady || active.playerError != null) {
+                    cancelQuality()
+                    finishMix()
+                }
                 update()
             }
         })
@@ -179,7 +194,130 @@ internal class PlaybackTransition(
         }
     }
 
+    private fun copyQueue(standby: ExoPlayer, index: Int, positionMs: Long) {
+        standby.setMediaItems(List(active.mediaItemCount) { active.getMediaItemAt(it) }, index, positionMs)
+        standby.repeatMode = active.repeatMode
+        if (active.shuffleModeEnabled) {
+            val timeline = active.currentTimeline
+            var i = timeline.getFirstWindowIndex(true)
+            val order = IntArray(active.mediaItemCount) {
+                i.also { i = timeline.getNextWindowIndex(it, Player.REPEAT_MODE_OFF, true) }
+            }
+            standby.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(order, 0L))
+            standby.shuffleModeEnabled = true
+        }
+    }
+
+    // All ownership changes happen on the player looper. The working player remains
+    // authoritative for MediaSession, lyrics, focus and transport until the fade finishes.
+    fun switchQuality(key: String, index: Int, scope: CoroutineScope) {
+        if (closed || !QualityHandoff.supported(key) || index != active.currentMediaItemIndex ||
+            index !in 0 until active.mediaItemCount || active.currentMediaItem?.mediaId != key) return
+        cancelQuality()
+        if (outgoing != null || mix.external) return
+        discardPending()
+        attempted = false
+        val original = active
+        if (!original.isPlaying || offload || separating() || original.playbackParameters.speed != 1f) {
+            // Paused playback, exclusive hardware output and separation use the single decoder.
+            val position = original.currentPosition.coerceAtLeast(0)
+            val play = original.playWhenReady
+            original.setMediaItems(List(original.mediaItemCount) { original.getMediaItemAt(it) }, index, position)
+            original.prepare()
+            original.playWhenReady = play
+            return
+        }
+        if (!QualityHandoff.room(original.duration - original.currentPosition, duration)) return
+        val next = runCatching { create() }.getOrNull() ?: return
+        alternate = next
+        handoff = scope.launch(Dispatchers.Main.immediate, start = CoroutineStart.LAZY) {
+            try {
+                next.volume = 0f
+                next.trackSelectionParameters = original.trackSelectionParameters
+                copyQueue(next, index, original.currentPosition + QualityHandoff.leadMs)
+                next.prepare()
+                val started = android.os.SystemClock.elapsedRealtime()
+                var alignedSince = -1L
+                var fadeStart = -1L
+                while (isActive && !closed && original === active && next === alternate) {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (now - started > QualityHandoff.timeoutMs || !original.isPlaying || mix.external ||
+                        original.playbackParameters.speed != 1f || separating() || next.playerError != null ||
+                        original.currentMediaItemIndex != index || next.currentMediaItemIndex != index ||
+                        original.currentMediaItem?.mediaId != key || next.currentMediaItem?.mediaId != key ||
+                        !QualityHandoff.room(original.duration - original.currentPosition, duration)) return@launch
+                    val skew = next.currentPosition - original.currentPosition
+                    if (!next.playWhenReady) {
+                        if (next.playbackState == Player.STATE_READY) {
+                            if (!QualityHandoff.compatible(original.duration, next.duration)) return@launch
+                            if (skew < -120) next.seekTo(original.currentPosition + QualityHandoff.leadMs)
+                            else if (skew <= 65 && next.bufferedPosition - next.currentPosition >= QualityHandoff.bufferMs) next.play()
+                        }
+                    } else if (!next.isPlaying || next.bufferedPosition - next.currentPosition < 600) {
+                        if (fadeStart >= 0) return@launch
+                        alignedSince = -1
+                    } else if (fadeStart < 0) {
+                        val speed = QualityHandoff.mutedSpeed(skew)
+                        if (next.playbackParameters.speed != speed) next.setPlaybackSpeed(speed)
+                        if (speed != 1f) alignedSince = -1
+                        else if (alignedSince < 0) alignedSince = now
+                        else if (now - alignedSince >= 100) {
+                            fadeStart = now
+                            PlaybackDetails.mixing = true
+                        }
+                    } else {
+                        if (kotlin.math.abs(skew) > 35) return@launch
+                        share = 1f - QualityHandoff.gain(now - fadeStart)
+                        applyLevels()
+                        if (share <= 0f) {
+                            original.setAudioAttributes(attributes, false)
+                            next.setAudioAttributes(attributes, mix.requestFocus)
+                            if (!next.isPlaying) {
+                                original.setAudioAttributes(attributes, mix.requestFocus)
+                                return@launch
+                            }
+                            alternate = null
+                            handoff = null
+                            active = next
+                            share = 1f
+                            PlaybackDetails.mixing = false
+                            preloadUs = 0L
+                            setPlayer(next)
+                            original.release()
+                            update()
+                            return@launch
+                        }
+                    }
+                    delay(if (next.playWhenReady || skew < 200) 12L else 40L)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // A failed secondary decoder must not enter the primary playback recovery path.
+            } finally {
+                if (alternate === next) clearQuality()
+            }
+        }
+        handoff?.start()
+    }
+
+    private fun cancelQuality() {
+        handoff?.cancel()
+        clearQuality()
+    }
+
+    private fun clearQuality() {
+        val next = alternate ?: return
+        alternate = null
+        handoff = null
+        PlaybackDetails.mixing = false
+        share = 1f
+        applyLevels()
+        next.release()
+    }
+
     private fun tick() {
+        if (alternate != null) return
         val old = outgoing
         if (old != null) {
             if (!active.isPlaying || !old.isPlaying || active.currentPosition >= transitionLength) {
@@ -204,17 +342,7 @@ internal class PlaybackTransition(
             val standby = runCatching { create() }.getOrNull() ?: return
             pending = standby
             standby.volume = 0f
-            standby.setMediaItems(List(active.mediaItemCount) { active.getMediaItemAt(it) }, index, 0L)
-            standby.repeatMode = active.repeatMode
-            if (active.shuffleModeEnabled) {
-                val timeline = active.currentTimeline
-                var i = timeline.getFirstWindowIndex(true)
-                val order = IntArray(active.mediaItemCount) {
-                    i.also { i = timeline.getNextWindowIndex(it, Player.REPEAT_MODE_OFF, true) }
-                }
-                standby.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(order, 0L))
-                standby.shuffleModeEnabled = true
-            }
+            copyQueue(standby, index, 0L)
             standby.prepare()
         }
         val standby = pending ?: return
@@ -258,6 +386,7 @@ internal class PlaybackTransition(
     }
 
     private fun reset() {
+        cancelQuality()
         discardPending()
         finishMix()
         attempted = false

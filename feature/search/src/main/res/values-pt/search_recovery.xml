@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_no_enabled_sources">Nenhuma plataforma ativada para busca</string>
+    <string name="search_choose_platforms">Escolher plataformas</string>
+    <string name="search_partial_empty_title">Sem correspondências nas plataformas verificadas</string>
+    <string name="search_partial_empty_subtitle">Algumas plataformas não responderam.</string>
+    <string name="search_filtered_empty_title">Nenhuma correspondência com o filtro atual</string>
+    <string name="search_filtered_incomplete_note">Algumas plataformas não responderam.</string>
+    <string name="search_true_empty_all">Nenhum resultado encontrado</string>
+    <string name="search_true_empty_songs">Nenhuma música encontrada</string>
+    <string name="search_true_empty_albums">Nenhum álbum encontrado</string>
+    <string name="search_true_empty_artists">Nenhum artista encontrado</string>
+    <string name="search_unknown_outcome">Não foi possível confirmar todos os resultados</string>
+    <string name="search_slow_hint">Ainda buscando…</string>
+    <string name="search_retry_unfinished">Tentar pendentes novamente</string>
+    <plurals name="search_platforms_unresponsive">
+        <item quantity="one">%d plataforma não respondeu</item>
+        <item quantity="other">%d plataformas não responderam</item>
+    </plurals>
+    <plurals name="search_retry_failed_platforms">
+        <item quantity="one">Tentar plataforma novamente</item>
+        <item quantity="other">Tentar %d plataformas novamente</item>
+    </plurals>
+    <string name="search_stopped_with_results">Pesquisa interrompida. Os resultados podem estar incompletos.</string>
+</resources>

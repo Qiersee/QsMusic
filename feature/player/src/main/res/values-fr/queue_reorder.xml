@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="queue_move_up">Monter</string>
+    <string name="queue_move_down">Descendre</string>
+    <string name="queue_position_of">Titre %1$d sur %2$d</string>
+    <string name="queue_moved_to">Déplacé en position %1$d sur %2$d</string>
+    <string name="queue_current_playing">Lecture en cours</string>
+    <string name="queue_current_paused">Titre actuel, en pause</string>
+    <string name="queue_reorder_for">Réorganiser %1$s</string>
+</resources>

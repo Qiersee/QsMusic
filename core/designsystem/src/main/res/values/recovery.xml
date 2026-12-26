@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_title_network">Unable to connect to music platforms</string>
+    <string name="recovery_title_timeout">Connection timed out</string>
+    <string name="recovery_title_auth_required">Sign-in required</string>
+    <string name="recovery_title_auth_expired">Sign-in expired</string>
+    <string name="recovery_title_permission">Audio access permission needed</string>
+    <string name="recovery_title_rate_limited">Too many requests right now</string>
+    <string name="recovery_title_server">Service temporarily unavailable</string>
+    <string name="recovery_title_unsupported">Unavailable on this source</string>
+    <string name="recovery_title_parse">Unable to read content</string>
+    <string name="recovery_title_unknown">Couldn\'t load right now</string>
+
+    <string name="recovery_cat_network">Network</string>
+    <string name="recovery_cat_timeout">Timeout</string>
+    <string name="recovery_cat_auth_required">Sign-in required</string>
+    <string name="recovery_cat_auth_expired">Sign-in expired</string>
+    <string name="recovery_cat_permission">Permission required</string>
+    <string name="recovery_cat_rate_limited">Rate limited</string>
+    <string name="recovery_cat_server">Service unavailable</string>
+    <string name="recovery_cat_not_found">Not found</string>
+    <string name="recovery_cat_unsupported">Unsupported</string>
+    <string name="recovery_cat_parse">Format error</string>
+    <string name="recovery_cat_unknown">Unavailable</string>
+
+    <string name="recovery_retry">Retry</string>
+    <string name="recovery_retrying">Retrying…</string>
+    <string name="recovery_cancel">Cancel</string>
+    <string name="recovery_dismiss">Dismiss</string>
+    <string name="recovery_show_details">Details</string>
+    <string name="recovery_hide_details">Hide details</string>
+    <string name="recovery_showing_saved">Showing previously loaded content</string>
+    <string name="recovery_sign_in">Sign in</string>
+    <string name="recovery_open_settings">Open settings</string>
+    <string name="recovery_clear_filter">Clear filter</string>
+    <string name="recovery_load_more_failed">Couldn\'t load more items</string>
+</resources>

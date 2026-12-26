@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_short_home">ホーム</string>
+    <string name="nav_short_platforms">配信元</string>
+    <string name="nav_short_library">ライブラリ</string>
+    <string name="nav_short_search">検索</string>
+    <string name="nav_short_me">自分</string>
+    <string name="nav_overflow_more">その他</string>
+    <string name="nav_overflow_selected_desc">その他、%1$sを選択中</string>
+</resources>

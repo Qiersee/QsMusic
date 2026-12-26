@@ -1,5 +1,7 @@
 package app.qsmusic.core.designsystem.component
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import android.os.Build
 import app.qsmusic.core.designsystem.theme.QsText as Text
 import androidx.activity.compose.BackHandler
@@ -8,6 +10,9 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -44,16 +49,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -63,7 +76,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-/** 二级菜单的一项。 */
 data class MenuAction(
     val label: String,
     val icon: Int,
@@ -71,10 +83,8 @@ data class MenuAction(
     val onClick: () -> Unit,
 )
 
-/** 换成从按键长出的菜单的项。 */
 fun List<MenuAction>.toMorphItems(): List<MorphMenuItem> = map { MorphMenuItem(it.label, it.icon, destructive = it.destructive, onClick = it.onClick) }
 
-/** 弹出二级菜单的入口，由 [ContextMenuHost] 提供。支持 iOS 风格的「长按缓增模糊 → 瞬间轻弹增强模糊 + 液态玻璃菜单」。 */
 class ContextMenuState internal constructor() {
     internal var peek by mutableStateOf<Peek?>(null)
     internal var request by mutableStateOf<Request?>(null)
@@ -86,9 +96,10 @@ class ContextMenuState internal constructor() {
         val title: String?,
         val actions: List<MenuAction>,
         val preview: (@Composable () -> Unit)? = null,
+        val onDismissComplete: (() -> Unit)? = null,
+        val onPreviewPlaced: ((Rect) -> Unit)? = null,
     )
 
-    /** 阶段 1：用户长按蓄力，目标缓慢变大、背景逐渐模糊。 */
     fun beginPeek(anchor: Rect, preview: @Composable () -> Unit) {
         if (request == null) {
             closing = false
@@ -96,55 +107,55 @@ class ContextMenuState internal constructor() {
         }
     }
 
-    /** 蓄力中断：平滑回落。 */
     fun cancelPeek() {
         peek = null
     }
 
-    /** 阶段 2：瞬间小幅弹出放大、增强模糊并弹出统一液态玻璃菜单。 */
     fun commitMenu(
         anchor: Rect,
         actions: List<MenuAction>,
         title: String? = null,
         preview: (@Composable () -> Unit)? = null,
+        onDismissComplete: (() -> Unit)? = null,
+        onPreviewPlaced: ((Rect) -> Unit)? = null,
     ) {
         closing = false
         peek = null
-        request = Request(anchor, title, actions, preview)
+        request = Request(anchor, title, actions, preview, onDismissComplete, onPreviewPlaced)
     }
 
-    /** 菜单开始关闭瞬间调用：与菜单收起并行回落，消除返回后摇。 */
     internal fun beginClose() {
         closing = true
     }
 
-    /** 在 [anchor]（根坐标，boundsInRoot）旁边弹出菜单。 */
-    fun show(anchor: Rect, actions: List<MenuAction>, title: String? = null) {
-        commitMenu(anchor, actions, title, preview = null)
+    fun show(
+        anchor: Rect,
+        actions: List<MenuAction>,
+        title: String? = null,
+        onDismissComplete: (() -> Unit)? = null,
+    ) {
+        commitMenu(anchor, actions, title, preview = null, onDismissComplete = onDismissComplete)
     }
 
     fun dismiss() {
+        val cb = request?.onDismissComplete
         closing = false
         peek = null
         request = null
+        cb?.invoke()
     }
 }
 
 val LocalContextMenu = staticCompositionLocalOf<ContextMenuState> { error("ContextMenuHost missing") }
 
-/**
- * 长按弹出的 iOS 风格液态玻璃上下文菜单：
- * - 长按阶段（peek）：目标缓慢放大（1.0 → 1.038）、背景轻微模糊；
- * - 触发阶段（pop）：目标瞬间轻弹放大（1.038 → 1.068）、若靠近底边则顺滑上移留白，菜单严格落在封面下方绝不遮挡；
- * - 收起阶段：菜单关闭瞬间同步并行回落（临界阻尼高刚度弹簧，几乎无后摇）。
- */
 @Composable
 fun ContextMenuHost(content: @Composable () -> Unit) {
     val state = remember { ContextMenuState() }
     val peekAnim = remember { Animatable(0f) }
     val popAnim = remember { Animatable(0f) }
 
-    val activePeek = state.peek
+    val reduce = rememberReducedMotion()
+    val activePeek = state.peek.takeUnless { reduce }
     val activeReq = state.request
     val isClosing = state.closing
     var shownReq by remember { mutableStateOf<ContextMenuState.Request?>(null) }
@@ -157,10 +168,9 @@ fun ContextMenuHost(content: @Composable () -> Unit) {
                     popAnim.snapTo(0f)
                 }
                 shownReq = activeReq
-                activeReq.preview?.let { shownPreview = activeReq.anchor to it }
-                // 保持蓄力满值，瞬间清脆弹出菜单与增强模糊
+                shownPreview = activeReq.preview?.let { activeReq.anchor to it }
                 peekAnim.snapTo(1f)
-                popAnim.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 640f))
+                if (reduce) popAnim.snapTo(1f) else popAnim.animateTo(1f, SurfaceMotion.present)
             }
             activePeek != null && !isClosing -> {
                 shownPreview = activePeek.anchor to activePeek.preview
@@ -168,7 +178,6 @@ fun ContextMenuHost(content: @Composable () -> Unit) {
                 peekAnim.animateTo(1f, tween(210, easing = FastOutSlowInEasing))
             }
             else -> {
-                // 并行临界阻尼高速回落，消除返回后摇
                 val returnSpec = spring<Float>(dampingRatio = 0.96f, stiffness = 860f)
                 coroutineScope {
                     if (popAnim.value > 0.005f) launch { popAnim.animateTo(0f, returnSpec) }
@@ -197,23 +206,33 @@ fun ContextMenuHost(content: @Composable () -> Unit) {
             val safeBottom = (screenH - navBottomPx - with(density) { 20.dp.toPx() }).coerceAtLeast(safeTop + 120f)
             val gapPx = with(density) { 14.dp.toPx() }
 
-            // 当歌单卡片靠近屏幕底部时，弹出阶段顺滑将其向上微移，确保液态玻璃菜单始终完整显示在封面下方且绝不遮挡。
-            val reqForLayout = activeReq ?: shownReq
-            val targetShiftY = remember(reqForLayout, safeTop, safeBottom, gapPx, density) {
-                if (reqForLayout == null || reqForLayout.preview == null) 0f else {
-                    val a = reqForLayout.anchor
-                    val extraH = a.height * 0.034f
-                    val rawBottom = a.bottom + extraH
-                    val rawTop = a.top - extraH
-                    val estMenuH = with(density) { (reqForLayout.actions.size * 42 + 28).dp.toPx() }
-                    val overflow = (rawBottom + gapPx + estMenuH) - safeBottom
-                    if (overflow > 0f) (-overflow).coerceAtLeast(safeTop - rawTop) else 0f
+            val req = activeReq ?: shownReq
+            val margin = with(density) { 12.dp.toPx() }
+            val screenW = constraints.maxWidth.toFloat()
+            val placed = remember(req, screenW, safeTop, safeBottom, gapPx, margin, density, rootGlasmio == null) {
+                if (req?.preview == null) null else {
+                    val a = req.anchor
+                    val menuHeight = with(density) {
+                        (req.actions.size * 49 + if (rootGlasmio == null) 44 else 24).dp.toPx()
+                    }
+                    val bottom = safeBottom - menuHeight - gapPx
+                    val scale = previewScale(a.width, a.height, screenW - 2 * margin, bottom - safeTop)
+                    val edge = margin.coerceAtMost((screenW - a.width) / 2).coerceAtLeast(0f)
+                    val dx = previewShift(a.left, a.width, scale, edge, screenW - edge)
+                    val dy = previewShift(a.top, a.height, scale, safeTop, bottom)
+                    val center = a.center + androidx.compose.ui.geometry.Offset(dx, dy)
+                    Rect(center - androidx.compose.ui.geometry.Offset(a.width, a.height) * (scale * .5f), a.size * scale)
                 }
             }
+            LaunchedEffect(activeReq, placed) {
+                if (placed != null && !isClosing) activeReq?.onPreviewPlaced?.invoke(placed)
+            }
 
+            val legacySource = if (blurActive && rootGlasmio == null) rememberLayerBackdrop() else null
             Box(
                 Modifier
                     .fillMaxSize()
+                    .then(if (legacySource != null) Modifier.layerBackdrop(legacySource) else Modifier)
                     .graphicsLayer {
                         if (blurActive && Build.VERSION.SDK_INT >= 31) {
                             val blurDp = 7.dp * peekAnim.value + 11.dp * popAnim.value
@@ -227,29 +246,21 @@ fun ContextMenuHost(content: @Composable () -> Unit) {
             if (blurActive) {
                 ContextMenuOverlay(
                     state = state,
+                    source = legacySource,
                     peekProgress = peekAnim.value,
                     popProgress = popAnim.value,
-                    previewShiftY = targetShiftY * popAnim.value,
+                    placed = placed,
+                    safeBottom = safeBottom,
                     preview = shownPreview,
                     request = if (rootGlasmio != null) null else shownReq,
                     density = density,
                 )
             }
-            // API 31+：弹出与全应用一致的 Glasmio 统一液态玻璃菜单，锚定于放大且上移后的封面正下方（绝不遮挡封面）。
             if (activeReq != null && rootGlasmio != null) {
                 key(activeReq) {
-                    val menuAnchor = remember(activeReq, targetShiftY, gapPx, safeTop, safeBottom, density) {
-                        val a = activeReq.anchor
-                        if (activeReq.preview != null) {
-                            val extraH = a.height * 0.034f
-                            val y = (a.bottom + extraH + targetShiftY + gapPx).coerceIn(
-                                safeTop,
-                                (safeBottom - with(density) { 48.dp.toPx() }).coerceAtLeast(safeTop),
-                            )
-                            Rect(a.left, y, a.right, y)
-                        } else {
-                            a
-                        }
+                    val menuAnchor = if (placed == null) activeReq.anchor else {
+                        val y = (placed.bottom + gapPx).coerceAtMost(safeBottom - with(density) { 48.dp.toPx() })
+                        Rect(placed.left, y, placed.right, y)
                     }
                     val morphReq = remember(activeReq, menuAnchor) {
                         MorphMenuState.Request(
@@ -276,9 +287,11 @@ fun ContextMenuHost(content: @Composable () -> Unit) {
 @Composable
 private fun ContextMenuOverlay(
     state: ContextMenuState,
+    source: LayerBackdrop?,
     peekProgress: Float,
     popProgress: Float,
-    previewShiftY: Float,
+    placed: Rect?,
+    safeBottom: Float,
     preview: Pair<Rect, @Composable () -> Unit>?,
     request: ContextMenuState.Request?,
     density: androidx.compose.ui.unit.Density,
@@ -300,13 +313,21 @@ private fun ContextMenuOverlay(
                 ),
         )
 
-        // 被长按的目标预览浮在模糊层上方：阶段 1 缓慢变大，阶段 2 瞬间轻弹放大并按需上移留白
         preview?.let { (anchor, previewContent) ->
-            val scale = 1f + 0.038f * peekProgress + 0.030f * popProgress
+            val amount = popProgress.coerceIn(0f, 1f)
+            val target = placed ?: anchor
+            val peek = if (anchor.width < anchor.height * 1.6f) .038f * peekProgress else 0f
+            val scale = 1f + peek * (1f - amount) + (target.width / anchor.width.coerceAtLeast(1f) - 1f) * amount
+            val shift = (target.center - anchor.center) * amount
             val elevDp = (5f * peekProgress + 14f * popProgress).dp
             Box(
                 Modifier
-                    .offset { IntOffset(anchor.left.roundToInt(), (anchor.top + previewShiftY).roundToInt()) }
+                    .clearAndSetSemantics {}
+                    .focusProperties {
+                        canFocus = false
+                        onEnter = { cancelFocusChange() }
+                    }
+                    .offset { IntOffset((anchor.left + shift.x).roundToInt(), (anchor.top + shift.y).roundToInt()) }
                     .size(with(density) { anchor.width.toDp() }, with(density) { anchor.height.toDp() })
                     .graphicsLayer {
                         scaleX = scale
@@ -325,11 +346,11 @@ private fun ContextMenuOverlay(
         val menuW = with(density) { 232.dp.roundToPx() }
         val margin = with(density) { 16.dp.roundToPx() }
         val gap = with(density) { 14.dp.roundToPx() }
-        val anchor = req.anchor
+        val anchor = placed ?: req.anchor
         val x = anchor.left.toInt().coerceIn(margin, (screenW - menuW - margin).coerceAtLeast(margin))
-        val previewBottom = (anchor.bottom + anchor.height * 0.034f + previewShiftY).roundToInt()
+        val previewBottom = anchor.bottom.roundToInt()
         val below = previewBottom + gap
-        val fitsBelow = below + menuHeight + margin * 3 < screenH
+        val fitsBelow = placed != null || below + menuHeight + margin * 3 < screenH
         val y = if (fitsBelow) below else (anchor.top.toInt() - gap - menuHeight).coerceAtLeast(margin * 3)
         val originX = ((anchor.center.x - x) / menuW.toFloat()).coerceIn(0.15f, 0.85f)
         val dark = Qs.colors.isDark
@@ -339,6 +360,13 @@ private fun ContextMenuOverlay(
             Modifier
                 .offset { IntOffset(x, y) }
                 .width(232.dp)
+                .heightIn(max = with(density) { (safeBottom - y).coerceAtLeast(48.dp.toPx()).toDp() })
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Escape || ev.key == Key.Back)) {
+                        state.dismiss()
+                        true
+                    } else false
+                }
                 .onSizeChanged { menuHeight = it.height }
                 .graphicsLayer {
                     val p = popProgress
@@ -349,12 +377,13 @@ private fun ContextMenuOverlay(
                 }
                 .shadow(22.dp, menuShape, clip = false)
                 .clip(menuShape)
-                .background(if (dark) Color(0xE0242428) else Color(0xEBFFFFFF))
+                .frostedPanel(source, menuShape, if (dark) Color(0xFF242428) else Color.White)
                 .border(
                     0.6.dp,
                     if (dark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.65f),
                     menuShape,
-                ),
+                )
+                .verticalScroll(rememberScrollState()),
         ) {
             req.title?.let {
                 Text(
@@ -373,11 +402,12 @@ private fun ContextMenuOverlay(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clickable {
+                        .qsFocusRing(RoundedCornerShape(10.dp))
+                        .clickable(role = Role.Button) {
                             state.dismiss()
                             action.onClick()
                         }
-                        .heightIn(min = 44.dp)
+                        .heightIn(min = 48.dp)
                         .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

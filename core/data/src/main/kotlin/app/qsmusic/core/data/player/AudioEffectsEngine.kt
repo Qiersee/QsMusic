@@ -1,5 +1,6 @@
 package app.qsmusic.core.data.player
 
+import app.qsmusic.core.data.vocal.VocalAudioEngine
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.media3.common.C
@@ -46,7 +47,7 @@ object EqPresets {
 object AudioEffectsEngine {
     @Volatile private var prefs: SharedPreferences? = null
     private class Config(val eq: Boolean, val bands: FloatArray, val norm: Boolean)
-    private class TrackGain(val key: String?, val gain: Float)
+    private class TrackGain(val key: String?, val gain: Float, val remembered: Boolean = false)
     @Volatile private var config = Config(false, FloatArray(10), false)
     @Volatile private var activeTrack = TrackGain(null, 1f)
 
@@ -71,13 +72,14 @@ object AudioEffectsEngine {
     }
 
     fun setTrack(trackKey: String?, source: Source?) {
+        SceneControls.trackKey = trackKey
         val savedDb = trackKey?.let { prefs?.getFloat(it, Float.NaN) }?.takeIf { !it.isNaN() }
         val initDb = savedDb ?: when (source) {
             Source.Bilibili -> -1.5f
             Source.YouTube -> -1.0f
             else -> 0f
         }
-        activeTrack = TrackGain(trackKey, dbToLinear(initDb.coerceIn(-9f, 6f)))
+        activeTrack = TrackGain(trackKey, dbToLinear(initDb.coerceIn(-9f, 4f)), savedDb != null)
     }
 
     internal fun saveMeasuredGain(trackKey: String, linearGain: Float) {
@@ -91,20 +93,40 @@ object AudioEffectsEngine {
 
     private class EffectsAudioProcessor : BaseAudioProcessor() {
         private val processor = PcmProcessor()
+        // Media3 receives pre-mixed AI audio from VocalAudioSink. Use the same stereo
+        // fallback as Soloist only if the manager has no usable separator.
+        private val fallback = VocalAudioEngine.PcmProcessor()
+        private var stereo = false
+        private var usedFallback = false
 
         override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
             if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) return AudioProcessor.AudioFormat.NOT_SET
+            stereo = inputAudioFormat.channelCount == 2
+            fallback.configure(inputAudioFormat.sampleRate, inputAudioFormat.channelCount)
             processor.configure(inputAudioFormat.sampleRate, inputAudioFormat.channelCount)
             return inputAudioFormat
         }
 
-        override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) = processor.flush()
+        override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {
+            processor.flush()
+            fallback.flush()
+            usedFallback = false
+        }
 
         override fun queueInput(inputBuffer: ByteBuffer) {
             if (!inputBuffer.hasRemaining()) return
             val out = replaceOutputBuffer(inputBuffer.remaining())
-            processor.process(inputBuffer, out, false)
-            out.flip()
+            if (stereo && VocalAudioEngine.enabled) {
+                fallback.process(inputBuffer, out, false)
+                out.flip()
+                processor.inPlace(out, false)
+                usedFallback = true
+            } else {
+                if (usedFallback) fallback.flush()
+                usedFallback = false
+                processor.process(inputBuffer, out, false)
+                out.flip()
+            }
         }
     }
 
@@ -127,6 +149,7 @@ object AudioEffectsEngine {
 
         private var sampleRate = 44100
         private var channelCount = 2
+        private var scene = SceneProcessor(sampleRate, channelCount)
         private var applied: Config? = null
 
         // Biquad coefficients [band]
@@ -150,17 +173,25 @@ object AudioEffectsEngine {
         private var trackMaxPeak = 0f
         private var measuredBlocks = 0
         private var lastMeasuredKey: String? = null
-        private var savedForKey: String? = null
+        private var lastSavedBlock = 0
+        private var lastSavedGain = 1f
+        private var rise = 0f
+        private var fall = 0f
 
         fun configure(rate: Int, channels: Int) {
             sampleRate = rate.coerceAtLeast(8000)
+            // Frame-linked slew in log amplitude, independent of buffer size.
+            rise = (1.15 * kotlin.math.ln(10.0) / (20.0 * sampleRate)).toFloat()
+            fall = (5.0 * kotlin.math.ln(10.0) / (20.0 * sampleRate)).toFloat()
             channelCount = channels.coerceIn(1, 8)
+            scene = SceneProcessor(sampleRate, channelCount)
             z1 = Array(channelCount) { FloatArray(10) }
             z2 = Array(channelCount) { FloatArray(10) }
             recomputeBiquads()
         }
 
         fun flush() {
+            scene.reset()
             for (ch in z1.indices) {
                 z1[ch].fill(0f)
                 z2[ch].fill(0f)
@@ -236,6 +267,7 @@ object AudioEffectsEngine {
             val fadeStep = 50f / sampleRate
             val cfg = config
             val track = activeTrack
+            val useScene = scene.prepare(SceneControls.scenes.mix, track.key)
             if (track.key != lastMeasuredKey) {
                 lastMeasuredKey = track.key
                 resetMeter()
@@ -247,7 +279,7 @@ object AudioEffectsEngine {
             }
             if (wet == 0f) smoothedGain = 1f
             if (!cfg.norm) goal = 1f
-            if (!cfg.eq && !cfg.norm && wet == 0f) {
+            if (!cfg.eq && !cfg.norm && !useScene && wet == 0f) {
                 if (moving) {
                     effective.fill(0f)
                     recomputeBiquads()
@@ -268,8 +300,12 @@ object AudioEffectsEngine {
                     updateFilters(cfg)
                     sweep = sampleRate / 1000
                 }
-                val speed = if (!cfg.norm) gainStep * 10f else if (goal < smoothedGain) gainStep * 4f else gainStep * 0.15f
-                smoothedGain = approach(smoothedGain, goal, speed)
+                smoothedGain = when {
+                    !cfg.norm -> approach(smoothedGain, 1f, gainStep * 10f)
+                    goal < smoothedGain -> maxOf(goal, smoothedGain - smoothedGain * fall)
+                    goal > smoothedGain -> minOf(goal, smoothedGain + smoothedGain * rise)
+                    else -> smoothedGain
+                }
                 currentHeadroom = approach(currentHeadroom, headroom, gainStep * 20f)
                 wet = if (cfg.eq || cfg.norm) minOf(1f, wet + fadeStep) else maxOf(0f, wet - fadeStep)
                 for (ch in 0 until channelCount) {
@@ -283,12 +319,6 @@ object AudioEffectsEngine {
                         if (mag > 0.005f) {
                             winRmsAccum += (raw * raw).toDouble()
                             winSamples++
-                        }
-                        // Instant peak ceiling protection: prevents clipping/distortion on sudden loud hits
-                        if (mag * smoothedGain > targetPeak && mag > 0.01f) {
-                            val safe = (targetPeak / mag).coerceIn(0.355f, 1.58f)
-                            if (safe < smoothedGain) smoothedGain = safe
-                            if (safe < goal) goal = safe
                         }
                     }
                     val gain = currentHeadroom * smoothedGain
@@ -304,7 +334,15 @@ object AudioEffectsEngine {
                             v = y
                         }
                     }
-                    val sample = raw + wet * (limit(v * gain) - raw)
+                    // Limit only the transient. Never rewrite the frame gain inside a channel.
+                    val amplified = (if (useScene) scene.sample(ch, v) else v) * gain
+                    val processed = if (cfg.norm && abs(amplified) > targetPeak) {
+                        val excess = abs(amplified) - targetPeak
+                        val peak = targetPeak + 0.07f * excess / (0.07f + excess)
+                        if (amplified < 0f) -peak else peak
+                    } else limit(amplified)
+                    val blend = if (useScene) maxOf(wet, scene.blend) else wet
+                    val sample = raw + blend * (processed - raw)
                     if (floating) out.putFloat(sample.coerceIn(-1f, 1f))
                     else out.putShort((sample * 32768f).toInt().coerceIn(-32768, 32767).toShort())
                 }
@@ -317,11 +355,19 @@ object AudioEffectsEngine {
                         if (trackMaxRms > 0.02f && trackMaxPeak > 0.02f) {
                             val rmsGoal = targetMaxRms / trackMaxRms
                             val peakGoal = targetPeak / trackMaxPeak
-                            goal = minOf(rmsGoal, peakGoal).coerceIn(0.355f, 1.58f)
                             measuredBlocks++
+                            val measured = minOf(rmsGoal, peakGoal).coerceIn(0.355f, 1.58f)
+                            // Never boost on the first quiet windows or undo a known loud section.
+                            goal = when {
+                                measuredBlocks < 4 -> minOf(goal, measured)
+                                track.gain < 1f && track.remembered -> minOf(track.gain, measured)
+                                else -> measured
+                            }
                             val key = track.key
-                            if (key != null && savedForKey != key && measuredBlocks >= 16) {
-                                savedForKey = key
+                            if (key != null && measuredBlocks - lastSavedBlock >= 16 &&
+                                (lastSavedBlock == 0 || goal < lastSavedGain * .90f)) {
+                                lastSavedBlock = measuredBlocks
+                                lastSavedGain = goal
                                 saveMeasuredGain(key, goal)
                             }
                         }
@@ -341,6 +387,7 @@ object AudioEffectsEngine {
             trackMaxRms = 0f
             trackMaxPeak = 0f
             measuredBlocks = 0
+            lastSavedBlock = 0
             block = 0
             goal = activeTrack.gain
         }

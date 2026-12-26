@@ -1,0 +1,17 @@
+<resources>
+    <string name="confirm_queue_clear">Confirm clear</string>
+    <string name="release_published">New version released · %1$s</string>
+    <string name="recovery_title_missing">Track not found</string>
+    <string name="release_empty">No release notes provided</string>
+    <string name="help_network">Check your connection. Try another Wi-Fi or mobile network.</string>
+    <string name="help_timeout">The service took too long. Retry later or change sources.</string>
+    <string name="help_auth">Sign in to the music service in Settings, then try again.</string>
+    <string name="help_expired">Your session expired. Sign in again in Account settings.</string>
+    <string name="help_permission">Allow audio access in system settings or select the file again.</string>
+    <string name="help_limit">Wait before retrying. Repeated requests can extend the limit.</string>
+    <string name="help_server">The service is unavailable. Switch sources or try again later.</string>
+    <string name="help_missing">Search for the track again or check if the local file moved.</string>
+    <string name="help_unsupported">Try another source or a lower audio quality.</string>
+    <string name="help_parse">Reload the track or try another quality to get a readable stream.</string>
+    <string name="help_unknown">Reload the track. If it fails again, check the log and describe your steps in Feedback.</string>
+</resources>

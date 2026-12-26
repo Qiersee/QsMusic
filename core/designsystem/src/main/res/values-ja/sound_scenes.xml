@@ -1,0 +1,19 @@
+<resources>
+    <string name="scene_title">サウンド効果</string>
+    <string name="scene_mix">曲全体</string>
+    <string name="scene_vocal">ボーカル</string>
+    <string name="scene_backing">伴奏</string>
+    <string name="scene_room">ルーム</string>
+    <string name="scene_hall">ホール</string>
+    <string name="scene_air">エアリー</string>
+    <string name="scene_echo">エコー</string>
+    <string name="scene_warm">温かみ</string>
+    <string name="scene_clear">クリア</string>
+    <string name="scene_intensity">強さ</string>
+    <string name="scene_master">音響効果の一括切替</string>
+    <string name="scene_scope">適用範囲</string>
+    <string name="scene_global">すべての曲</string>
+    <string name="scene_track">この曲</string>
+    <string name="scene_remember">この曲の設定を保存して常に有効にする</string>
+    <string name="scene_preset">プリセット</string>
+</resources>

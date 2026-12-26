@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="slider_playback_progress">播放进度</string>
+    <string name="slider_playback_state">%1$s，共 %2$s</string>
+    <string name="slider_seek_unavailable">当前无法调整进度</string>
+    <string name="slider_time_sec">%1$d 秒</string>
+    <string name="slider_time_min_sec">%1$d 分 %2$d 秒</string>
+    <string name="slider_time_hour_min_sec">%1$d 小时 %2$d 分 %3$d 秒</string>
+    <string name="slider_media_volume">媒体音量</string>
+    <string name="slider_volume_step">第 %1$d 档，共 %2$d 档</string>
+    <string name="slider_volume_fixed">固定音量设备，无法调节</string>
+    <string name="slider_vocals_label">人声音量</string>
+    <string name="slider_accompaniment_label">伴奏音量</string>
+    <string name="slider_vocal_disabled">人声分离未开启</string>
+</resources>

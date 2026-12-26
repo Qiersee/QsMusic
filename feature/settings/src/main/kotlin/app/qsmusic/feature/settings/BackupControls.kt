@@ -7,10 +7,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
+import app.qsmusic.core.designsystem.component.QsConfirmSheet
+import app.qsmusic.core.model.PhoneNotices
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -74,30 +74,24 @@ internal fun BackupControls(vm: BackupViewModel = hiltViewModel()) {
         }
     }
     pending?.let { uri ->
-        AlertDialog(
+        QsConfirmSheet(
+            title = UiText.BackupImport(),
+            message = UiText.BackupConfirm(),
+            confirmLabel = UiText.BackupImport(),
+            destructive = true,
+            onConfirm = { pending = null; vm.runTransfer(uri, true) },
             onDismissRequest = { pending = null },
-            title = { Text(UiText.BackupImport()) },
-            text = { Text(UiText.BackupConfirm()) },
-            confirmButton = {
-                TextButton(onClick = { pending = null; vm.runTransfer(uri, true) }) {
-                    Text(UiText.BackupImport(), color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = { pending = null }) { Text(UiText.Cancel()) } },
         )
     }
-    if (vm.busy) AlertDialog(
-        onDismissRequest = {},
-        title = { Text(UiText.BackupTitle()) },
-        text = { CircularProgressIndicator() },
-        confirmButton = {},
-    )
-    vm.result?.let { message ->
-        AlertDialog(
-            onDismissRequest = { vm.result = null },
-            title = { Text(UiText.BackupTitle()) },
-            text = { Text(message()) },
-            confirmButton = { TextButton(onClick = { vm.result = null }) { Text(UiText.Done()) } },
-        )
+    if (vm.busy) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            CircularProgressIndicator(color = Qs.colors.action)
+        }
+    }
+    LaunchedEffect(vm.result) {
+        val message = vm.result ?: return@LaunchedEffect
+        val failed = message == UiText.BackupInvalid || message == UiText.BackupFailed
+        PhoneNotices.show(message(), if (failed) PhoneNotices.Kind.Error else PhoneNotices.Kind.Done)
+        vm.result = null
     }
 }

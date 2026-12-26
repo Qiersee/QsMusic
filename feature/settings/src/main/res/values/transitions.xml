@@ -1,0 +1,4 @@
+<resources>
+    <string name="playlist_appearance">Playlist appearance</string>
+    <string name="track_blur">Blur on track change</string>
+</resources>

@@ -8,6 +8,7 @@ object ThemeFile {
     fun encode(theme: Personalization) = buildJsonObject {
         put("format", "QsMusic.theme.1")
         put("accent", theme.accent)
+        put("softenDarkAccent", theme.softenDarkAccent)
         put("home", theme.encode())
         put("tabs", theme.encodeTabs())
         put("start", theme.startup.name)
@@ -29,6 +30,7 @@ object ThemeFile {
             it.chinese.length <= 128 && it.latin.length <= 128
         })
         return Personalization.decode(field("accent"), field("home"), field("tabs"), field("start"),
-            field("mini"), field("player")).copy(display = display)
+            field("mini"), field("player")).copy(display = display,
+                softenDarkAccent = root["softenDarkAccent"]?.jsonPrimitive?.booleanOrNull ?: false)
     }
 }

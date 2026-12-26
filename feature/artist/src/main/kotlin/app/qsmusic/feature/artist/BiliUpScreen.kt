@@ -1,5 +1,7 @@
 package app.qsmusic.feature.artist
 
+import app.qsmusic.core.designsystem.component.currentTrack
+import app.qsmusic.core.designsystem.component.LocalHighlightTrackRow
 import app.qsmusic.core.designsystem.theme.QsText as Text
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -90,6 +92,7 @@ data class BiliUpUiState(
     val hasMore: Boolean = false,
     val loadingMore: Boolean = false,
     val error: String? = null,
+    val errorDetail: app.qsmusic.core.model.DiagnosticDetail? = null,
     val currentKey: String? = null,
 )
 
@@ -126,7 +129,7 @@ class BiliUpViewModel @Inject constructor(
 
     fun setOrder(order: BiliUpOrder) {
         if (order == content.value.order) return
-        content.update { it.copy(order = order, tracks = null, hasMore = false, error = null) }
+        content.update { it.copy(order = order, tracks = null, hasMore = false, error = null, errorDetail = null) }
         loadPage(reset = true)
     }
 
@@ -138,7 +141,7 @@ class BiliUpViewModel @Inject constructor(
 
     fun loadMore() {
         val s = content.value
-        if (!s.hasMore || s.loadingMore || s.tracks == null) return
+        if (!s.hasMore || s.loadingMore || s.tracks == null || s.errorDetail != null) return
         loadPage(reset = false)
     }
 
@@ -192,7 +195,7 @@ class BiliUpViewModel @Inject constructor(
         }
         val order = content.value.order
         val nextPage = currentPage + 1
-        content.update { it.copy(loadingMore = true, error = null) }
+        content.update { it.copy(loadingMore = true, error = null, errorDetail = null) }
         pageJob = viewModelScope.launch {
             runCatching { bilibili.upVideos(uid, order, page = nextPage, pageSize = 30) }
                 .onSuccess { res ->
@@ -212,7 +215,8 @@ class BiliUpViewModel @Inject constructor(
                     enrichAllLoaded()
                 }
                 .onFailure { e ->
-                    content.update { it.copy(loadingMore = false, error = e.message ?: UiText.CouldnTLoad()) }
+                    val detail = app.qsmusic.core.data.classifyDataError(e, Source.Bilibili)
+                    content.update { it.copy(loadingMore = false, error = UiText.CouldnTLoad(), errorDetail = detail) }
                 }
         }
     }
@@ -257,15 +261,15 @@ fun BiliUpScreen(
                 items = {
                     listOf(
                         MorphMenuItem(
-                            "按时间排序",
+                            UiText.BiliDate(),
                             checked = state.order == BiliUpOrder.PubDate,
                         ) { viewModel.setOrder(BiliUpOrder.PubDate) },
                         MorphMenuItem(
-                            "按热度排序",
+                            UiText.BiliPopularity(),
                             checked = state.order == BiliUpOrder.Click,
                         ) { viewModel.setOrder(BiliUpOrder.Click) },
                         MorphMenuItem(
-                            if (state.showRawInfo) "显示替换后的信息" else "显示原视频信息",
+                            if (state.showRawInfo) UiText.BiliEdited() else UiText.BiliOriginal(),
                             R.drawable.ic_info,
                         ) { viewModel.toggleRawInfo() },
                     )
@@ -275,12 +279,19 @@ fun BiliUpScreen(
     ) { padding ->
         val tracks = state.tracks
         when {
-            tracks == null && state.error != null -> {
+            tracks == null && (state.errorDetail != null || state.error != null) -> {
                 Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(state.error.orEmpty(), color = Qs.colors.secondaryLabel)
-                        PillButton(UiText.Retry(), viewModel::retry)
-                    }
+                    val detail = state.errorDetail
+                    app.qsmusic.core.designsystem.component.RecoveryFullState(
+                        title = detail?.let { app.qsmusic.core.designsystem.component.localizedFailureTitle(it.kind) } ?: UiText.CouldnTLoad(),
+                        showBrokenWave = true,
+                        primaryAction = app.qsmusic.core.designsystem.component.RecoveryActionSpec(
+                            label = androidx.compose.ui.res.stringResource(R.string.recovery_retry),
+                            onClick = viewModel::retry,
+                            primary = true,
+                        ),
+                        diagnostics = listOfNotNull(detail),
+                    )
                 }
             }
             tracks == null -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { Loading() }
@@ -307,8 +318,18 @@ fun BiliUpScreen(
                     if (state.loadingMore) {
                         item(key = "loadingMore") {
                             Box(Modifier.fillMaxWidth().padding(18.dp), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = Qs.colors.accent)
+                                CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = Qs.colors.action)
                             }
+                        }
+                    } else if (state.errorDetail != null && state.hasMore) {
+                        item(key = "moreError") {
+                            app.qsmusic.core.designsystem.component.RecoveryFooter(
+                                message = androidx.compose.ui.res.stringResource(R.string.recovery_load_more_failed),
+                                retryLabel = androidx.compose.ui.res.stringResource(R.string.recovery_retry),
+                                onRetry = viewModel::retry,
+                                busy = state.loadingMore,
+                                diagnostics = listOfNotNull(state.errorDetail),
+                            )
                         }
                     }
                     item(key = "bottomSpacer") { Spacer(Modifier.height(16.dp)) }
@@ -328,6 +349,7 @@ private fun BiliTrackRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .currentTrack(isCurrent)
             .clickable(onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -358,9 +380,9 @@ private fun BiliTrackRow(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyLarge.copy(
-                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                        fontWeight = FontWeight.Normal,
                     ),
-                    color = if (isCurrent) Qs.colors.accent else Qs.colors.label,
+                    color = if (!isCurrent) Qs.colors.label else if (LocalHighlightTrackRow.current) Qs.colors.onSelected else Qs.colors.action,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

@@ -1,0 +1,17 @@
+<resources>
+    <string name="confirm_queue_clear">Подтвердить очистку</string>
+    <string name="release_published">Вышла версия · %1$s</string>
+    <string name="recovery_title_missing">Трек не найден</string>
+    <string name="release_empty">Нет описания версии</string>
+    <string name="help_network">Проверьте подключение или смените сеть.</string>
+    <string name="help_timeout">Ответ задерживается. Повторите позже или смените источник.</string>
+    <string name="help_auth">Войдите в музыкальный сервис в настройках.</string>
+    <string name="help_expired">Сеанс истёк. Войдите в аккаунт снова.</string>
+    <string name="help_permission">Разрешите доступ к аудио или выберите файл заново.</string>
+    <string name="help_limit">Подождите перед повторной попыткой.</string>
+    <string name="help_server">Сервис недоступен. Смените источник или повторите позже.</string>
+    <string name="help_missing">Найдите трек заново или проверьте путь к файлу.</string>
+    <string name="help_unsupported">Смените источник или уменьшите качество.</string>
+    <string name="help_parse">Загрузите трек заново или выберите другое качество.</string>
+    <string name="help_unknown">Повторите загрузку. Если ошибка повторится, проверьте журнал и опишите действия в отзыве.</string>
+</resources>

@@ -27,10 +27,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -129,7 +129,7 @@ class ListeningStatsViewModel @Inject constructor(
             _lastFmStatus.value = null
             val auth = lastFm.authenticate(apiKey, apiSecret, username, password)
             if (auth.isFailure) {
-                _lastFmStatus.value = (auth.exceptionOrNull()?.message ?: "登录失败") to true
+                _lastFmStatus.value = (auth.exceptionOrNull()?.message ?: UiText.SignInFailed()) to true
                 _lastFmBusy.value = false
                 return@launch
             }
@@ -137,12 +137,12 @@ class ListeningStatsViewModel @Inject constructor(
             _lastFmStatus.value = upload.fold(
                 onSuccess = { res ->
                     when {
-                        res.total == 0 -> "已登录 ${auth.getOrNull()}，近 14 天暂无待上传记录" to false
-                        res.ignored > 0 -> "已上传 ${res.uploaded} 条记录（忽略 ${res.ignored} 条）" to false
-                        else -> "已成功上传 ${res.uploaded} 条记录到 Last.fm" to false
+                        res.total == 0 -> UiText.LastFmConnected(auth.getOrNull()) to false
+                        res.ignored > 0 -> UiText.LastFmPartial(res.uploaded, res.ignored) to false
+                        else -> UiText.LastFmDone(res.uploaded) to false
                     }
                 },
-                onFailure = { e -> (e.message ?: "上传失败") to true },
+                onFailure = { e -> (e.message ?: UiText.LastFmFailed()) to true },
             )
             _lastFmPending.value = runCatching { lastFm.pendingCount() }.getOrDefault(0)
             _lastFmBusy.value = false
@@ -158,12 +158,12 @@ class ListeningStatsViewModel @Inject constructor(
             _lastFmStatus.value = upload.fold(
                 onSuccess = { res ->
                     when {
-                        res.total == 0 -> "近 14 天没有待上传的新记录" to false
-                        res.ignored > 0 -> "已上传 ${res.uploaded} 条记录（忽略 ${res.ignored} 条）" to false
-                        else -> "已成功上传 ${res.uploaded} 条记录到 Last.fm" to false
+                        res.total == 0 -> UiText.LastFmNothing() to false
+                        res.ignored > 0 -> UiText.LastFmPartial(res.uploaded, res.ignored) to false
+                        else -> UiText.LastFmDone(res.uploaded) to false
                     }
                 },
-                onFailure = { e -> (e.message ?: "上传失败") to true },
+                onFailure = { e -> (e.message ?: UiText.LastFmFailed()) to true },
             )
             _lastFmPending.value = runCatching { lastFm.pendingCount() }.getOrDefault(0)
             _lastFmBusy.value = false
@@ -182,9 +182,18 @@ fun ListeningStatsScreen(
     contentPadding: PaddingValues,
     onBack: () -> Unit,
     viewModel: ListeningStatsViewModel = hiltViewModel(),
+    onContentReplaced: () -> Unit = {},
 ) {
     val range by viewModel.range.collectAsStateWithLifecycle()
     val stats by viewModel.stats.collectAsStateWithLifecycle()
+    val empty = stats?.let { it.totalListenMs == 0L && it.totalPlays == 0 }
+    // A static empty page no longer draws underneath the bar. Discard the previous chart capture.
+    LaunchedEffect(empty) {
+        if (empty == true) {
+            androidx.compose.runtime.withFrameNanos { }
+            onContentReplaced()
+        }
+    }
     val lastFmSession by viewModel.lastFmSession.collectAsStateWithLifecycle()
     val lastFmPending by viewModel.lastFmPending.collectAsStateWithLifecycle()
     val lastFmBusy by viewModel.lastFmBusy.collectAsStateWithLifecycle()
@@ -198,8 +207,8 @@ fun ListeningStatsScreen(
         }
     }
 
-    val scrollState = rememberScrollState()
-    OnScrollToTop { scrollState.animateScrollTo(0) }
+    val scrollState = rememberLazyListState()
+    OnScrollToTop { scrollState.animateScrollToItem(0) }
 
     GlassPage(
         onBack,
@@ -213,7 +222,7 @@ fun ListeningStatsScreen(
                 UiText.More(),
                 items = {
                     listOf(
-                        MorphMenuItem("上传到 Last.fm", R.drawable.ic_arrow_up) {
+                        MorphMenuItem(UiText.LastFmUpload(), R.drawable.ic_arrow_up) {
                             showLastFmSheet = true
                         },
                     )
@@ -221,39 +230,28 @@ fun ListeningStatsScreen(
             )
         },
     ) { padding ->
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState)
-                .padding(padding)
-                .padding(horizontal = 16.dp),
+        LazyColumn(
+            Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            state = scrollState,
+            contentPadding = padding,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Spacer(Modifier.height(2.dp))
-            RangeSegmentedBar(range, viewModel::setRange)
-
+            item("start") { Spacer(Modifier.height(2.dp)) }
+            item("range") { RangeSegmentedBar(range, viewModel::setRange) }
             val data = stats
             if (data == null) {
-                Box(Modifier.fillMaxWidth().height(200.dp))
-            } else if (data.totalListenMs == 0L && data.totalPlays == 0) {
-                EmptyState(UiText.NoListeningHistory(), "")
+                item("loading") { Box(Modifier.fillMaxWidth().height(200.dp)) }
+            } else if (empty == true) {
+                item("empty") { EmptyState(UiText.NoListeningHistory(), "") }
             } else {
-                AnimatedContent(
-                    targetState = data,
-                    transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(140)) },
-                    label = "statsRangeSwap",
-                ) { s ->
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        HeroSummaryCard(s)
-                        if (s.platforms.isNotEmpty()) PlatformBreakdownCard(s.platforms)
-                        if (s.timeBuckets.any { it > 0L }) TimeOfDayCard(s.timeBuckets)
-                        if (s.topArtists.isNotEmpty()) ArtistRankingCard(s.topArtists)
-                        if (s.topAlbums.isNotEmpty()) AlbumRankingCard(s.topAlbums)
-                        if (s.topTracks.isNotEmpty()) TrackRankingCard(s.topTracks)
-                    }
-                }
+                item("summary") { StatsChange(data) { HeroSummaryCard(it) } }
+                if (data.platforms.isNotEmpty()) item("sources") { StatsChange(data.platforms) { PlatformBreakdownCard(it) } }
+                if (data.timeBuckets.any { it > 0L }) item("times") { StatsChange(data.timeBuckets) { TimeOfDayCard(it) } }
+                if (data.topArtists.isNotEmpty()) item("artists") { StatsChange(data.topArtists) { ArtistRankingCard(it) } }
+                if (data.topAlbums.isNotEmpty()) item("albums") { StatsChange(data.topAlbums) { AlbumRankingCard(it) } }
+                if (data.topTracks.isNotEmpty()) item("tracks") { StatsChange(data.topTracks) { TrackRankingCard(it) } }
             }
-            Spacer(Modifier.height(12.dp))
+            item("end") { Spacer(Modifier.height(12.dp)) }
         }
     }
 
@@ -273,49 +271,19 @@ fun ListeningStatsScreen(
 }
 
 @Composable
+private fun <T> StatsChange(value: T, content: @Composable (T) -> Unit) {
+    AnimatedContent(
+        targetState = value,
+        transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(140)) },
+        label = "statsCard",
+    ) { content(it) }
+}
+
+@Composable
 private fun RangeSegmentedBar(selected: StatsRange, onSelect: (StatsRange) -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(38.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Qs.colors.fill)
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        StatsRange.entries.forEach { r ->
-            val active = r == selected
-            val cardBg = if (Qs.colors.isDark) Qs.colors.secondaryBackground else Qs.colors.background
-            val bg by animateColorAsState(
-                if (active) cardBg else Color.Transparent,
-                tween(200),
-                label = "rangeBg",
-            )
-            val textColor by animateColorAsState(
-                if (active) Qs.colors.label else Qs.colors.secondaryLabel,
-                tween(200),
-                label = "rangeTxt",
-            )
-            Box(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(bg)
-                    .clickable { onSelect(r) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    r.label,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = if (r.label.length > 9) 11.sp else 13.sp,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                    ),
-                    color = textColor,
-                    maxLines = 1,
-                )
-            }
-        }
+    val ranges = StatsRange.entries
+    app.qsmusic.core.designsystem.component.QsSegmentedControl(ranges.map { it.label }, ranges.indexOf(selected)) {
+        onSelect(ranges[it])
     }
 }
 
@@ -466,7 +434,7 @@ private fun TimeOfDayCard(buckets: List<Long>) {
                     Text(
                         if (ms > 0L) formatShortListenTime(ms) else "—",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (isPeak) Qs.colors.accent else Qs.colors.secondaryLabel,
+                        color = if (isPeak) Qs.colors.action else Qs.colors.secondaryLabel,
                         maxLines = 1,
                     )
                     Box(
@@ -482,7 +450,7 @@ private fun TimeOfDayCard(buckets: List<Long>) {
                                 .clip(RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp, bottomStart = 4.dp, bottomEnd = 4.dp))
                                 .background(
                                     if (isPeak) {
-                                        Brush.verticalGradient(listOf(Qs.colors.accent, Qs.colors.accent.copy(alpha = 0.65f)))
+                                        Brush.verticalGradient(listOf(Qs.colors.controlTint, Qs.colors.controlTint.copy(alpha = 0.65f)))
                                     } else {
                                         Brush.verticalGradient(listOf(Qs.colors.secondaryLabel.copy(alpha = 0.35f), Qs.colors.secondaryLabel.copy(alpha = 0.16f)))
                                     },
@@ -545,7 +513,7 @@ private fun ArtistRankingCard(artists: List<ArtistStat>) {
                                     .fillMaxWidth(ratio)
                                     .fillMaxHeight()
                                     .clip(CircleShape)
-                                    .background(if (idx == 0) Qs.colors.accent else Qs.colors.accent.copy(alpha = 0.58f)),
+                                    .background(if (idx == 0) Qs.colors.controlTint else Qs.colors.controlTint.copy(alpha = 0.58f)),
                             )
                         }
                     }

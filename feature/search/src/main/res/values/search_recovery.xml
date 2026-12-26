@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_no_enabled_sources">No searchable platforms enabled</string>
+    <string name="search_choose_platforms">Choose platforms</string>
+    <string name="search_partial_empty_title">No matches in checked platforms</string>
+    <string name="search_partial_empty_subtitle">Some platforms didn\'t respond.</string>
+    <string name="search_filtered_empty_title">No matches under current filter</string>
+    <string name="search_filtered_incomplete_note">Some platforms didn\'t respond.</string>
+    <string name="search_true_empty_all">No matching results</string>
+    <string name="search_true_empty_songs">No matching songs</string>
+    <string name="search_true_empty_albums">No matching albums</string>
+    <string name="search_true_empty_artists">No matching artists</string>
+    <string name="search_unknown_outcome">Couldn\'t confirm all search results</string>
+    <string name="search_slow_hint">Still searching…</string>
+    <string name="search_retry_unfinished">Retry unfinished</string>
+    <plurals name="search_platforms_unresponsive">
+        <item quantity="one">%d platform didn\'t respond</item>
+        <item quantity="other">%d platforms didn\'t respond</item>
+    </plurals>
+    <plurals name="search_retry_failed_platforms">
+        <item quantity="one">Retry platform</item>
+        <item quantity="other">Retry %d platforms</item>
+    </plurals>
+    <string name="search_stopped_with_results">Search stopped. Results may be incomplete.</string>
+</resources>

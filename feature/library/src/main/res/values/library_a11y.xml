@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_more_actions">More actions</string>
+    <string name="library_more_actions_for">More actions for %1$s</string>
+    <string name="library_edit">Edit</string>
+    <string name="library_move_earlier">Move earlier</string>
+    <string name="library_move_later">Move later</string>
+    <string name="library_move_up">Move up</string>
+    <string name="library_move_down">Move down</string>
+    <string name="library_position_of">Position %1$d of %2$d</string>
+    <string name="library_moved_to">Moved to position %1$d of %2$d</string>
+</resources>

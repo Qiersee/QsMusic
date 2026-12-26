@@ -127,6 +127,7 @@ data class PlatformHomeSnapshot(
     val sections: List<PlatformSection>,
     val loadedAtMs: Long = System.currentTimeMillis(),
     val error: String? = null,
+    val errorDetail: app.qsmusic.core.model.DiagnosticDetail? = null,
 )
 
 interface PlatformHomeProvider {

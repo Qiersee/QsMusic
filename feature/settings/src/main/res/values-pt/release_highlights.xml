@@ -1,15 +1,37 @@
 <resources>
     <string-array name="release_highlights">
         <item>Novidades</item>
-        <item>Spotify Soloist</item>
-        <item>Um novo modo de reprodução do Spotify sem WebView, com melhoria completa.</item>
-        <item>Início agora com modo claro</item>
-        <item>Normalização de volume aprimorada</item>
-        <item>Se você já usava antes, provavelmente notou vários problemas — agora corrigidos.</item>
-        <item>Quebra de linha das letras aprimorada</item>
-        <item>Sem quebras estranhas no meio das palavras.</item>
-        <item>Diversas melhorias de interface</item>
-        <item>Correção de vários detalhes</item>
+        <item>Modelos de separação de voz</item>
+        <item>Escolha entre dois modelos da comunidade conforme seu aparelho. Ajuste voz e acompanhamento separadamente.</item>
+        <item>Efeitos de áudio</item>
+        <item>Seis efeitos com intensidade ajustável e mais a caminho. Aplique à voz e ao acompanhamento em separado e salve por música.</item>
+        <item>Novos modelos locais</item>
+        <item>Depois de instalar o novo mecanismo e os modelos correspondentes, remova as versões antigas para liberar espaço.</item>
+        <item>Player mais fluido</item>
+        <item>Transições suaves e sem espaços vazios para a letra na introdução, no final e em pausas longas.</item>
+        <item>Novos avisos</item>
+        <item>Mais bonitos e eficientes.</item>
+        <item>Busca mais rápida</item>
+        <item>Veja os primeiros resultados sem esperar pelos serviços mais lentos.</item>
+        <item>Biblioteca mais prática</item>
+        <item>Mais fácil de explorar e editar.</item>
+        <item>Melhor nivelamento de volume</item>
+        <item>Cada vez melhor.</item>
+        <item>Qualidade automática</item>
+        <item>A maior qualidade que sua conexão permite tocar sem interrupções.</item>
+        <item>Controles mais práticos</item>
+        <item>Alguns botões agora estão à vista.</item>
+        <item>Interface renovada</item>
+        <item>Mais bonita e consistente.</item>
+        <item>Melhor reprodução</item>
+        <item>Várias correções em diferentes serviços de música.</item>
+        <item>Recuperação mais fácil</item>
+        <item>Mantenha os resultados e tente novamente no mesmo lugar.</item>
+        <item>Outras melhorias e correções</item>
+        <item>Toque para ver todas as alterações</item>
         <item>Entendi</item>
     </string-array>
+    <string name="dim_single_track">Desativar anterior e próxima com só uma música na fila</string>
+    <string name="full_changelog">Todas as alterações</string>
+    <string name="about_changelog">Histórico de alterações</string>
 </resources>

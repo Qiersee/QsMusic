@@ -1,5 +1,6 @@
 package app.qsmusic.feature.settings
 
+import app.qsmusic.core.model.SoundScenes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.qsmusic.core.data.kugou.KugouApi
@@ -105,6 +106,11 @@ class SettingsViewModel @Inject constructor(
 
     val bilibiliProfile: StateFlow<app.qsmusic.core.data.bilibili.BilibiliProfile?> = bilibili.profile
 
+    fun previewScenes(value: SoundScenes?) = settingsRepository.previewScenes(value)
+    fun saveScenes(value: SoundScenes) {
+        viewModelScope.launch { settingsRepository.setScenes(value) }
+    }
+
     val settings: StateFlow<AppSettings> = settingsRepository.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
     val profile: StateFlow<NeteaseProfile?> = account.profile
@@ -165,7 +171,7 @@ class SettingsViewModel @Inject constructor(
     fun setDownloadQuality(value: AudioQuality) = viewModelScope.launch { settingsRepository.setDownloadQuality(value) }
     fun setDownloadDir(value: String?) = viewModelScope.launch { settingsRepository.setDownloadDir(value) }
     fun retryDownload(id: String) = offlineDownloads.retry(id)
-    fun cancelDownload(id: String) = offlineDownloads.cancel(id)
+    fun cancelDownload(id: String): app.qsmusic.core.data.offline.CancelDownloadResult = offlineDownloads.cancel(id)
     fun removeDownload(id: String, deleteFile: Boolean) = offlineDownloads.remove(id, deleteFile)
     fun clearFinishedDownloads() = offlineDownloads.clearFinished()
     fun openDownload(item: app.qsmusic.core.model.DownloadItem) = offlineDownloads.openIntent(item)
@@ -191,8 +197,9 @@ class SettingsViewModel @Inject constructor(
 
     fun unhidePlaylist(p: app.qsmusic.core.model.HiddenPlaylist) = viewModelScope.launch { settingsRepository.setPlaylistHidden(p, false) }
     fun setPinnedSources(sources: Set<Source>) = viewModelScope.launch { settingsRepository.setPinnedSources(sources) }
-    fun setWifiQuality(value: AudioQuality) = viewModelScope.launch { settingsRepository.setWifiQuality(value) }
-    fun setCellularQuality(value: AudioQuality) = viewModelScope.launch { settingsRepository.setCellularQuality(value) }
+    fun setDimSingleTrack(value: Boolean) = viewModelScope.launch { settingsRepository.setDimSingleTrack(value) }
+    fun setWifiQuality(value: AudioQuality?) = viewModelScope.launch { settingsRepository.setWifiQuality(value) }
+    fun setCellularQuality(value: AudioQuality?) = viewModelScope.launch { settingsRepository.setCellularQuality(value) }
     fun setBiliSponsorBlock(value: Boolean) = viewModelScope.launch { settingsRepository.setBiliSponsorBlock(value) }
     fun setBiliReportHistory(value: Boolean) = viewModelScope.launch { settingsRepository.setBiliReportHistory(value) }
     fun setAutoSkipUnavailable(value: Boolean) = viewModelScope.launch { settingsRepository.setAutoSkipUnavailable(value) }
@@ -221,6 +228,10 @@ class SettingsViewModel @Inject constructor(
     fun setFloatingLyricStroke(enabled: Boolean) = viewModelScope.launch { settingsRepository.setFloatingLyricStroke(enabled) }
     fun setFloatingLyricStrokeColor(argb: Int) = viewModelScope.launch { settingsRepository.setFloatingLyricStrokeColor(argb) }
     fun setAutoCheckUpdates(value: Boolean) = viewModelScope.launch { settingsRepository.setAutoCheckUpdates(value) }
+    fun resetLyricsPosition() = desktopLyricsOverlay.resetPosition()
+    fun moveLyricsPosition(dx: Int, dy: Int) =
+        desktopLyricsOverlay.movePosition(dx, dy, settings.value.floatingLyricWidthFrac)
+
     fun resetFloatingLyrics() = viewModelScope.launch {
         settingsRepository.resetFloatingLyrics()
         desktopLyricsOverlay.resetPosition()

@@ -36,6 +36,8 @@ data class RecognizeUiState(
     val level: Float = 0f,
     val results: List<RecognizedSong> = emptyList(),
     val error: String? = null,
+    val needsPermission: Boolean = false,
+    val needsSharing: Boolean = false,
     val resolvingKey: String? = null,
     val message: String? = null,
 )
@@ -57,7 +59,18 @@ class RecognizeViewModel @Inject constructor(
 
     fun screenCaptureIntent(): Intent = capture.screenCaptureIntent()
 
-    fun setSource(source: CaptureSource) = _state.update { it.copy(source = source) }
+    fun setSource(source: CaptureSource) = _state.update {
+        if (it.needsSharing && source != CaptureSource.System) it.copy(
+            source = source, phase = if (it.results.isEmpty()) RecognizePhase.Idle else RecognizePhase.Done,
+            needsSharing = false, error = null,
+        ) else it.copy(source = source)
+    }
+
+    fun screenSharingDeclined() = _state.update {
+        if (it.source == CaptureSource.System) it.copy(
+            phase = RecognizePhase.Error, needsSharing = true, error = UiText.ScreenSharingPermissionRequired(),
+        ) else it
+    }
 
     fun autoStartIfIdle(begin: () -> Unit) {
         if (autoStarted) return
@@ -65,7 +78,16 @@ class RecognizeViewModel @Inject constructor(
         if (_state.value.phase == RecognizePhase.Idle && _state.value.source == CaptureSource.Microphone) begin()
     }
 
-    fun permissionDenied() = _state.update { it.copy(phase = RecognizePhase.Error, error = UiText.MicrophonePermissionRequired()) }
+    fun permissionDenied() = _state.update {
+        it.copy(phase = RecognizePhase.Error, needsPermission = true, needsSharing = false, error = UiText.MicrophonePermissionRequired())
+    }
+
+    fun permissionRestored() = _state.update {
+        if (it.needsPermission) it.copy(
+            phase = if (it.results.isEmpty()) RecognizePhase.Idle else RecognizePhase.Done,
+            needsPermission = false, error = null,
+        ) else it
+    }
 
     fun stop() {
         job?.cancel()
@@ -75,7 +97,7 @@ class RecognizeViewModel @Inject constructor(
 
     fun start(source: CaptureSource, projection: Intent?) {
         job?.cancel()
-        _state.update { it.copy(source = source, phase = RecognizePhase.Listening, results = emptyList(), error = null, level = 0f) }
+        _state.update { it.copy(source = source, phase = RecognizePhase.Listening, results = emptyList(), error = null, needsPermission = false, needsSharing = false, level = 0f) }
         job = viewModelScope.launch {
             val pcm = ShortArray(MAX_SECONDS * RATE)
             var size = 0
@@ -144,6 +166,7 @@ class RecognizeViewModel @Inject constructor(
             }
         }
     }
+
 
     fun play(song: RecognizedSong) {
         val key = song.title + "|" + song.artistText

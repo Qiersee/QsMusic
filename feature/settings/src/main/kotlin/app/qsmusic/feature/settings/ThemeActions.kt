@@ -1,7 +1,6 @@
 package app.qsmusic.feature.settings
 
 import android.content.Intent
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
@@ -24,7 +23,7 @@ internal fun ThemeActions(theme: Personalization, viewModel: SettingsViewModel) 
         scope.launch {
             try { action() }
             catch (e: CancellationException) { throw e }
-            catch (_: Exception) { Toast.makeText(context, UiText.ActionFailed(), Toast.LENGTH_SHORT).show() }
+            catch (_: Exception) { app.qsmusic.core.model.PhoneNotices.show(UiText.ActionFailed(), app.qsmusic.core.model.PhoneNotices.Kind.Error) }
         }
     }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -34,7 +33,7 @@ internal fun ThemeActions(theme: Personalization, viewModel: SettingsViewModel) 
                     it.write(ThemeFile.encode(theme))
                 }
             }
-            Toast.makeText(context, UiText.Done(), Toast.LENGTH_SHORT).show()
+            app.qsmusic.core.model.PhoneNotices.show(UiText.Done(), app.qsmusic.core.model.PhoneNotices.Kind.Done)
         }
     }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="eq_band_hz">%1$s Hz</string>
+    <string name="eq_band_khz">%1$s kHz</string>
+    <string name="eq_gain_db">Gain %1$s dB</string>
+    <string name="eq_reset_band">Reset this band to 0 dB</string>
+    <string name="eq_disabled_hint">Equalizer is turned off</string>
+</resources>

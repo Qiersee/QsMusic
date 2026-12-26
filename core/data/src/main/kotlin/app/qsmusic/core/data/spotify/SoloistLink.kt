@@ -2,6 +2,7 @@ package app.qsmusic.core.data.spotify
 
 import android.content.*
 import android.os.*
+
 import kotlinx.coroutines.flow.MutableStateFlow
 
 object SoloistSettings {
@@ -71,10 +72,13 @@ internal class SoloistLink(
                             data.getInt("rate"), data.getInt("channels"), data.getInt("bits"),
                             data.getString("tier").orEmpty(), data.getInt("depth")
                         ) else null
-                        val delay = data.getLong("queued").coerceIn(0L, 500L)
-                        SoloistSettings.audible = AudiblePosition(id, (pos - delay).coerceAtLeast(0L),
+                        val received = now()
+                        val duration = data.getLong("duration")
+                        val heardPos = heardPosition(pos, data.getLong("queued"),
+                            received - data.getLong("observed", received), duration)
+                        SoloistSettings.audible = AudiblePosition(id, heardPos,
                             app.qsmusic.core.model.monotonicMs())
-                        sample(SpotifyPlayback(id, false, pos, data.getLong("duration"), now()), output)
+                        sample(SpotifyPlayback(id, false, heardPos, duration, received), output)
                     }
                 }
             }

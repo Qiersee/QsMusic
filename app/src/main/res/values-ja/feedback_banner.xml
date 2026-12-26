@@ -1,3 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="feedback_reply_banner">フィードバックに新しい返信があります →</string>
+    <string name="feedback_reply_banner">フィードバックに新しい返信 →</string>
+    <string name="update_available_banner">新しいバージョンがあります →</string>
+    <string name="banner_dismiss">閉じる</string>
 </resources>

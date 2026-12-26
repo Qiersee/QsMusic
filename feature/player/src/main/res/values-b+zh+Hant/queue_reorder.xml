@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="queue_move_up">上移</string>
+    <string name="queue_move_down">下移</string>
+    <string name="queue_position_of">第 %1$d 首，共 %2$d 首</string>
+    <string name="queue_moved_to">已移動到第 %1$d 首，共 %2$d 首</string>
+    <string name="queue_current_playing">目前播放</string>
+    <string name="queue_current_paused">目前歌曲，已暫停</string>
+    <string name="queue_reorder_for">調整 %1$s 的順序</string>
+</resources>

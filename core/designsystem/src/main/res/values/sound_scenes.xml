@@ -1,0 +1,19 @@
+<resources>
+    <string name="scene_title">Sound effects</string>
+    <string name="scene_mix">Full mix</string>
+    <string name="scene_vocal">Vocals</string>
+    <string name="scene_backing">Backing</string>
+    <string name="scene_room">Room</string>
+    <string name="scene_hall">Hall</string>
+    <string name="scene_air">Air</string>
+    <string name="scene_echo">Echo</string>
+    <string name="scene_warm">Warm</string>
+    <string name="scene_clear">Clear</string>
+    <string name="scene_intensity">Intensity</string>
+    <string name="scene_master">All sound effects</string>
+    <string name="scene_scope">Apply to</string>
+    <string name="scene_global">All songs</string>
+    <string name="scene_track">This song</string>
+    <string name="scene_remember">Remember this song’s settings and keep effects on</string>
+    <string name="scene_preset">Preset</string>
+</resources>

@@ -23,7 +23,9 @@ private object AmbientEpoch {
 internal fun rememberAmbientTime(): FloatState {
     val paused = LocalAmbientMotionPaused.current
     val time = remember { mutableFloatStateOf(AmbientEpoch.seconds) }
-    LaunchedEffect(paused) {
+    val reduced = app.qsmusic.core.designsystem.component.rememberReducedMotion()
+    LaunchedEffect(paused, reduced) {
+        if (reduced) return@LaunchedEffect
         while (true) {
             if (paused.value) snapshotFlow { paused.value }.first { !it }
             var last = 0L

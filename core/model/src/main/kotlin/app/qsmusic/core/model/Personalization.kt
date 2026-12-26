@@ -13,6 +13,7 @@ data class PlayerStyle(
     val volume: Boolean = true,
     val actions: List<PlayerAction> = PlayerAction.entries,
     val compactCover: Boolean = false,
+    val trackBlur: Boolean = true,
 ) {
     fun move(action: PlayerAction, shift: Int): PlayerStyle {
         val from = actions.indexOf(action)
@@ -21,7 +22,7 @@ data class PlayerStyle(
     }
 
     fun encode() = listOf(shape.name, background.name, lyricSize, lineGap, shrink, volume,
-        actions.joinToString(",") { it.name }, compactCover).joinToString("|")
+        actions.joinToString(",") { it.name }, compactCover, trackBlur).joinToString("|")
 
     companion object {
         val sizes = listOf(80, 90, 100, 110, 120, 135)
@@ -40,6 +41,7 @@ data class PlayerStyle(
                 parts.getOrNull(5) != "false",
                 (order + PlayerAction.entries).distinct(),
                 parts.getOrNull(7) == "true",
+                parts.getOrNull(8) != "false",
             )
         }
     }
@@ -96,6 +98,9 @@ data class Personalization(
     val display: DisplayOptions = DisplayOptions(),
     val hiddenTabs: Set<NavigationTab> = emptySet(),
     val homeTheme: HomeTheme = HomeTheme.Dark,
+    val playlistTheme: HomeTheme = HomeTheme.Dark,
+    val highlightTrackRow: Boolean = true,
+    val softenDarkAccent: Boolean = false,
 ) {
     val visibleTabs get() = tabs.filter { it == NavigationTab.Me || it !in hiddenTabs }
 

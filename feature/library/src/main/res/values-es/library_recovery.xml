@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_scan_local">Escanear música local</string>
+    <string name="library_action_edit">Editar</string>
+    <string name="library_action_remove">Quitar</string>
+    <string name="library_playlist_empty_title">Aún no hay canciones en esta lista</string>
+    <string name="library_playlist_filter_empty_title">No hay canciones que coincidan en esta lista</string>
+    <plurals name="library_playlist_filter_empty_count">
+        <item quantity="one">0 coincidencias de %d canción</item>
+        <item quantity="other">0 coincidencias de %d canciones</item>
+    </plurals>
+    <string name="library_local_perm_title">Se necesita permiso de audio</string>
+    <string name="library_local_perm_subtitle">Concede acceso para escanear archivos de audio locales.</string>
+    <string name="library_local_perm_settings_subtitle">Permite el acceso al audio en Ajustes para escanear música local.</string>
+    <string name="library_local_grant_access">Conceder acceso</string>
+    <string name="library_local_empty">No se encontró música local</string>
+    <plurals name="library_local_found">
+        <item quantity="one">%d canción local encontrada</item>
+        <item quantity="other">%d canciones locales encontradas</item>
+    </plurals>
+    <string name="library_local_scan_failed">No se pudo escanear la música local</string>
+    <string name="library_local_scan_failed_cached">Mostrando música local escaneada anteriormente</string>
+    <string name="library_local_retry_scan">Volver a escanear</string>
+    <string name="library_refresh_failed_cached">Mostrando listas guardadas</string>
+    <string name="library_playlist_refresh_failed">Mostrando canciones guardadas</string>
+</resources>

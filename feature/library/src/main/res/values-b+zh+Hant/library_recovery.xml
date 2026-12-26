@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_scan_local">掃描本機音樂</string>
+    <string name="library_action_edit">編輯</string>
+    <string name="library_action_remove">移除</string>
+    <string name="library_playlist_empty_title">歌單裡還沒有歌曲</string>
+    <string name="library_playlist_filter_empty_title">歌單裡沒有相符的歌曲</string>
+    <plurals name="library_playlist_filter_empty_count">
+        <item quantity="other">共 %d 首，目前無相符項目</item>
+    </plurals>
+    <string name="library_local_perm_title">需要音訊讀取權限</string>
+    <string name="library_local_perm_subtitle">授權後即可掃描裝置上的本機音樂。</string>
+    <string name="library_local_perm_settings_subtitle">請在系統設定中允許存取音訊檔案以掃描本機音樂。</string>
+    <string name="library_local_grant_access">前往授權</string>
+    <string name="library_local_empty">找不到本機音樂</string>
+    <plurals name="library_local_found">
+        <item quantity="other">已掃描 %d 首本機音樂</item>
+    </plurals>
+    <string name="library_local_scan_failed">無法掃描本機音樂</string>
+    <string name="library_local_scan_failed_cached">已保留上次掃描到的本機音樂</string>
+    <string name="library_local_retry_scan">重新掃描</string>
+    <string name="library_refresh_failed_cached">已顯示上次載入的歌單</string>
+    <string name="library_playlist_refresh_failed">已顯示上次載入的歌曲</string>
+</resources>

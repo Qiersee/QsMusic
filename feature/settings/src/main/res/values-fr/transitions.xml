@@ -1,0 +1,4 @@
+<resources>
+    <string name="playlist_appearance">Apparence de la playlist</string>
+    <string name="track_blur">Flou au changement de titre</string>
+</resources>

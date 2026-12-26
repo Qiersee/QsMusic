@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="playback_switch_source">음원 전환</string>
+    <string name="playback_selection_failed">“%s”을(를) 재생할 수 없습니다</string>
+    <string name="playback_selection_sign_in">“%2$s”을(를) 재생하려면 %1$s에 로그인하세요</string>
+    <string name="playback_notice_skipped_segment">비음악 구간을 건너뛰었습니다</string>
+</resources>

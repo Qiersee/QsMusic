@@ -1,3 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="feedback_reply_banner">Nova resposta ao seu feedback →</string>
+    <string name="update_available_banner">Nova versão disponível →</string>
+    <string name="banner_dismiss">Fechar</string>
 </resources>

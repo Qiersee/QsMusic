@@ -1,0 +1,11 @@
+<resources>
+    <string name="soften_dark_accent">Soften theme color in dark mode</string>
+    <string name="notice_update">Tap to update</string>
+    <string name="notice_reply">Tap to read reply</string>
+    <string name="notice_actions">Tap for more options</string>
+    <string name="notice_problem">Playback issue</string>
+    <string name="notice_logs">View logs</string>
+    <string name="notice_feedback">Send feedback</string>
+    <string name="notice_help">Troubleshooting</string>
+    <string name="notice_advice">Check the connection, then try again. If this keeps happening, check your account or try another source.</string>
+</resources>

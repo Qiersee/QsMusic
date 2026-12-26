@@ -1,23 +1,18 @@
 package app.qsmusic.core.designsystem.component
 
-import android.app.Activity
 import android.graphics.Bitmap
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.core.graphics.ColorUtils
-import androidx.core.view.WindowCompat
-import app.qsmusic.core.designsystem.theme.Qs
+import app.qsmusic.core.designsystem.theme.QsColorContrast
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -42,29 +37,61 @@ data class TintPalette(
 
 private val NeutralTint = Color(0xFF3A3A3E)
 
-fun tintPalette(base: Color): TintPalette = TintPalette(
-    background = base,
-    accent = lerp(base, Color.White, 0.58f),
-    band = lerp(base, Color.Black, 0.16f),
-)
+fun tintPalette(base: Color): TintPalette {
+    val opaqueBase = base.copy(alpha = 1f)
+    val band = lerp(opaqueBase, Color.Black, 0.16f)
+    val label = QsColorContrast.pickReadableOnColor(opaqueBase)
+    val secondaryCandidate = label.copy(alpha = 0.78f)
+    val secondary = if (QsColorContrast.contrastRatio(secondaryCandidate, opaqueBase) >= QsColorContrast.MIN_TEXT_CONTRAST) {
+        secondaryCandidate
+    } else {
+        label.copy(alpha = 0.88f)
+    }
+    val rawAccent = lerp(opaqueBase, label, 0.62f)
+    val accent = QsColorContrast.solveReadableForeground(
+        seed = rawAccent,
+        surfaces = listOf(opaqueBase, band),
+        isDark = label == QsColorContrast.LightInk,
+        fallback = label,
+        minRatio = QsColorContrast.MIN_TEXT_CONTRAST,
+    )
+    return TintPalette(
+        background = opaqueBase,
+        label = label,
+        secondary = secondary,
+        accent = accent,
+        band = band,
+    )
+}
 
 private val tintCache = LruCache<String, Int>(512)
 
 @Composable
-fun rememberCoverTint(url: String?): Color? {
+fun rememberCoverTint(url: String?, ownerKey: String? = url): Color? {
     val context = LocalContext.current
-    if (url == null) return null
+    if (url.isNullOrBlank()) return null
     val cached = remember(url) { tintCache[url]?.let { Color(it) } }
-    val color by produceState(cached, url) {
+    val color by produceState<Color?>(initialValue = cached, key1 = url, key2 = ownerKey) {
         if (cached != null) {
             value = cached
             return@produceState
         }
-        val request = ImageRequest.Builder(context).data(sizedCover(url, 96)).size(96).allowHardware(false).build()
-        val bitmap = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image?.toBitmap() ?: return@produceState
-        val argb = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { dominantTint(bitmap) }
-        tintCache.put(url, argb)
-        value = Color(argb)
+        value = null
+        val result = try {
+            val request = ImageRequest.Builder(context).data(sizedCover(url, 96)).size(96).allowHardware(false).build()
+            val bitmap = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image?.toBitmap()
+            if (bitmap != null) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { dominantTint(bitmap) }
+            } else null
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        if (result != null) {
+            tintCache.put(url, result)
+            value = Color(result)
+        }
     }
     return color
 }
@@ -101,33 +128,4 @@ private fun dominantTint(bitmap: Bitmap): Int {
     hsl[1] = hsl[1].coerceAtMost(0.72f)
     hsl[2] = hsl[2].coerceIn(0.24f, 0.40f)
     return ColorUtils.HSLToColor(hsl)
-}
-
-@Composable
-fun LightStatusBarIcons(enabled: Boolean = true) {
-    val view = LocalView.current
-    val dark = Qs.colors.isDark
-    DisposableEffect(enabled, dark) {
-        val token = Any()
-        if (enabled) StatusBarRequests.tokens.add(token)
-        StatusBarRequests.apply(view, dark)
-        onDispose {
-            StatusBarRequests.tokens.remove(token)
-            StatusBarRequests.apply(view, dark)
-        }
-    }
-}
-
-fun reapplyStatusBarIconRequests(window: android.view.Window) {
-    if (StatusBarRequests.tokens.isNotEmpty()) {
-        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = false
-    }
-}
-
-private object StatusBarRequests {
-    val tokens = mutableStateListOf<Any>()
-    fun apply(view: android.view.View, dark: Boolean) {
-        val window = (view.context as? Activity)?.window ?: return
-        WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = tokens.isEmpty() && !dark
-    }
 }

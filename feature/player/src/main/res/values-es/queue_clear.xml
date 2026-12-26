@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="queue_clear_others">
+        <item quantity="one">Quitar %d canción más</item>
+        <item quantity="other">Quitar otras %d</item>
+    </plurals>
+    <string name="queue_clear_others_short">Quitar otras</string>
+    <plurals name="queue_clear_confirm_title">
+        <item quantity="one">¿Quitar %d canción más?</item>
+        <item quantity="other">¿Quitar otras %d canciones?</item>
+    </plurals>
+    <string name="queue_clear_keep_playing_named">Se conserva «%1$s» sin cambiar el progreso de reproducción.</string>
+    <string name="queue_clear_keep_playing_unnamed">Se conserva la canción actual sin cambiar el progreso de reproducción.</string>
+    <string name="queue_clear_keep_paused_named">Se conserva «%1$s» en su posición en pausa actual.</string>
+    <string name="queue_clear_keep_paused_unnamed">Se conserva la canción actual en su posición en pausa actual.</string>
+    <plurals name="queue_clear_confirm_button">
+        <item quantity="one">Quitar %d</item>
+        <item quantity="other">Quitar %d</item>
+    </plurals>
+    <string name="queue_clear_changed">La cola cambió. Confirma de nuevo.</string>
+    <string name="queue_clear_unavailable">No se puede editar la cola en este momento.</string>
+    <string name="queue_clear_failed">No se pudieron quitar todas las canciones. Se actualizó la cola.</string>
+    <plurals name="queue_clear_done">
+        <item quantity="one">Se quitó %d canción más</item>
+        <item quantity="other">Se quitaron otras %d canciones</item>
+    </plurals>
+</resources>

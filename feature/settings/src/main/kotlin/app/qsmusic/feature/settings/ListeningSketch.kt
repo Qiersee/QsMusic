@@ -22,6 +22,7 @@ import kotlin.random.Random
 internal enum class Sketch {
     Notice, Lyrics, Radio, Download, Performance, Repairs, Rocket, Navigation,
     Soloist, LightHome, Loudness, LyricWrap, UiPolish,
+    Voice, Effects, Model, Search, Library, Network, Touch, Retry, Notes,
 }
 
 private val sketches = listOf(
@@ -76,14 +77,12 @@ private val sketches = listOf(
         "M45 28 C51 26 54 34 47 36 C41 36 40 30 45 28 Z",
         "M10 33 Q10 24 18 24 C29 24 29 41 18 41 Q10 41 10 33 Z",
     ),
-    // Soloist：手绘圆形声波唱片 + 三道渐变扩散声波（顶部主声波强调色）
     listOf(
         "M32 9 C46 9 55 19 55 32 C55 45 45 55 32 55 C19 55 9 45 9 32 C9 19 19 9 32 9 Z",
         "M21 41 Q31 37 43 42",
         "M18 32 Q31 27 46 33",
         "M16 23 Q31 17 48 24",
     ),
-    // LightHome：手绘极简小屋 + 屋檐上方升起的暖阳（太阳强调色）
     listOf(
         "M9 37 L31 18 L53 37",
         "M16 35 L16 54 L46 54 L46 35",
@@ -93,7 +92,6 @@ private val sketches = listOf(
         "M59 25 L55 25",
         "M47 14 C54 14 54 26 47 26 C40 26 40 14 47 14 Z",
     ),
-    // Loudness：整齐对标上限线的五柱音频电平（顶部最大响度上限线强调色）
     listOf(
         "M12 49 L12 31",
         "M22 49 L22 22",
@@ -103,14 +101,12 @@ private val sketches = listOf(
         "M8 52 Q32 51 56 52",
         "M8 14 Q32 13 56 14",
     ),
-    // LyricWrap：三行整齐歌词线条 + 右侧优雅回折换行箭头（换行箭头强调色）
     listOf(
         "M9 17 Q27 16 46 17",
         "M9 33 Q24 32 37 33",
         "M9 48 Q22 47 35 48",
         "M48 17 Q57 25 48 33 L41 33 L46 28 L41 33 L46 38",
     ),
-    // UiPolish：圆角界面卡片 + 胶囊控件 + 右下角星芒润色（星芒强调色）
     listOf(
         "M9 45 L9 18 Q9 11 16 11 L46 11 Q53 11 53 18 L53 36",
         "M9 45 Q9 51 16 51 L36 51",
@@ -118,6 +114,23 @@ private val sketches = listOf(
         "M16 32 L32 32 C37 32 37 40 32 40 L16 40 C11 40 11 32 16 32 Z",
         "M47 34 Q47 43 39 45 Q47 46 47 55 Q48 46 56 45 Q48 43 47 34",
     ),
+    listOf("M24 15 C24 3 40 3 40 15 L40 30 C40 43 24 43 24 30 Z", "M16 27 C15 54 49 54 48 27",
+        "M32 47 L32 56 L21 56 L43 56", "M8 18 L8 29", "M55 15 L55 25", "M29 21 L35 21"),
+    listOf("M8 17 L55 17", "M8 32 L55 32", "M8 47 L55 47", "M17 13 C25 6 32 24 19 22 Q13 21 17 13",
+        "M41 27 C54 25 52 42 41 37 Q36 32 41 27", "M23 43 C34 36 39 55 25 53 Q19 49 23 43"),
+    listOf("M10 18 L32 6 L54 18 L54 44 L32 57 L10 44 Z", "M10 18 L32 31 L54 18",
+        "M32 31 L32 57", "M22 12 L44 25 L44 35"),
+    listOf("M28 8 C0 7 2 48 28 47 C55 47 53 7 28 8", "M42 42 L55 56 L58 53 L45 39",
+        "M16 26 Q18 16 26 16", "M28 30 L28 22 L37 19 L37 25 L28 27 L28 33 Q20 39 20 33 Q21 29 28 30"),
+    listOf("M7 15 L19 15 L19 51 L7 51 Z", "M22 10 L34 10 L34 51 L22 51 Z",
+        "M37 18 L46 14 L57 48 L47 51 Z", "M10 24 L16 24", "M25 42 L31 42", "M41 23 L47 21"),
+    listOf("M6 21 Q31 -1 58 21", "M13 30 Q31 13 51 30", "M21 39 Q31 28 43 39",
+        "M29 48 Q32 43 36 48 Q37 55 31 54 Q26 53 29 48"),
+    listOf("M23 52 L10 38 Q7 31 14 31 L23 37 L23 14 C23 7 31 6 31 14 L32 31 Q35 18 40 28 Q44 22 48 30 Q52 26 54 34 L51 48 L47 56 L25 56 Z",
+        "M11 18 Q8 6 19 4", "M36 4 Q45 8 43 17", "M8 24 L15 22"),
+    listOf("M12 22 C22 -1 58 4 55 35 C52 58 21 62 12 41", "M10 9 L11 24 L26 23", "M23 32 L30 40 L44 24"),
+    listOf("M13 6 L40 6 L52 19 L52 55 L12 56 Z", "M39 6 L39 20 L52 20",
+        "M21 28 L43 28", "M21 36 L43 36", "M21 44 L34 44"),
 )
 
 private fun points(data: String, seed: Int): FloatArray {
@@ -167,7 +180,7 @@ internal fun ListeningSketch(modifier: Modifier, pencil: IntState, subject: Sket
     val path = remember { Path() }
     val stroke = remember(subject) { Stroke(if (subject == Sketch.Rocket) 1.85f else 2.65f, cap = StrokeCap.Round, join = StrokeJoin.Round) }
     val ink = Qs.colors.label
-    val accent = Qs.colors.accent
+    val accent = Qs.colors.controlTint
     Canvas(modifier) {
         val frame = (pencil.intValue + subject.ordinal) % 4
         val strokes = frames[subject.ordinal][frame]

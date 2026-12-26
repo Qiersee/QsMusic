@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_menu_collapsed">折りたたみ中、展開可能</string>
+    <string name="nav_menu_expanded">ナビゲーションメニューを展開中</string>
+    <string name="mini_player_open">プレーヤーを開く</string>
+    <string name="mini_player_playing">再生中</string>
+    <string name="mini_player_paused">一時停止中</string>
+    <string name="mini_player_no_previous">前の曲はありません</string>
+    <string name="mini_player_no_next">次の曲はありません</string>
+</resources>

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_title_network">Verbindung zu Musikplattformen fehlgeschlagen</string>
+    <string name="recovery_title_timeout">Zeitüberschreitung der Verbindung</string>
+    <string name="recovery_title_auth_required">Anmeldung erforderlich</string>
+    <string name="recovery_title_auth_expired">Anmeldung abgelaufen</string>
+    <string name="recovery_title_permission">Berechtigung für Audiozugriff erforderlich</string>
+    <string name="recovery_title_rate_limited">Derzeit zu viele Anfragen</string>
+    <string name="recovery_title_server">Dienst vorübergehend nicht verfügbar</string>
+    <string name="recovery_title_unsupported">Für diese Quelle nicht verfügbar</string>
+    <string name="recovery_title_parse">Inhalt konnte nicht gelesen werden</string>
+    <string name="recovery_title_unknown">Kann derzeit nicht geladen werden</string>
+
+    <string name="recovery_cat_network">Netzwerk</string>
+    <string name="recovery_cat_timeout">Zeitüberschreitung</string>
+    <string name="recovery_cat_auth_required">Anmeldung nötig</string>
+    <string name="recovery_cat_auth_expired">Anmeldung abgelaufen</string>
+    <string name="recovery_cat_permission">Berechtigung fehlt</string>
+    <string name="recovery_cat_rate_limited">Zu viele Anfragen</string>
+    <string name="recovery_cat_server">Dienst nicht verfügbar</string>
+    <string name="recovery_cat_not_found">Nicht gefunden</string>
+    <string name="recovery_cat_unsupported">Nicht unterstützt</string>
+    <string name="recovery_cat_parse">Formatfehler</string>
+    <string name="recovery_cat_unknown">Nicht verfügbar</string>
+
+    <string name="recovery_retry">Erneut versuchen</string>
+    <string name="recovery_retrying">Wird erneut versucht…</string>
+    <string name="recovery_cancel">Abbrechen</string>
+    <string name="recovery_dismiss">Schließen</string>
+    <string name="recovery_show_details">Details</string>
+    <string name="recovery_hide_details">Details ausblenden</string>
+    <string name="recovery_showing_saved">Zuletzt geladene Inhalte werden angezeigt</string>
+    <string name="recovery_sign_in">Anmelden</string>
+    <string name="recovery_open_settings">Einstellungen öffnen</string>
+    <string name="recovery_clear_filter">Filter zurücksetzen</string>
+    <string name="recovery_load_more_failed">Weitere Einträge konnten nicht geladen werden</string>
+</resources>

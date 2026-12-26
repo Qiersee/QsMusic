@@ -1,5 +1,7 @@
 package app.qsmusic.feature.player
 
+import app.qsmusic.core.model.SoundScenes
+import app.qsmusic.core.model.PhoneNotices.Kind as NoticeKind
 import app.qsmusic.core.model.UiText
 
 import androidx.lifecycle.ViewModel
@@ -51,18 +53,31 @@ class PlayerViewModel @Inject constructor(
     private val youtubeMusic: app.qsmusic.core.data.youtube.YouTubeMusicApi,
     private val catalog: app.qsmusic.core.data.player.AudioCatalog,
     val alignment: app.qsmusic.core.data.alignment.LyricAlignment,
+    val vocal: app.qsmusic.core.data.vocal.VocalSeparationManager,
     private val offlineCache: app.qsmusic.core.data.offline.OfflineCache,
 ) : ViewModel() {
     internal val youtubeModes = youtubeStreams.modes
     val state: StateFlow<PlaybackState> = player.state
+    val vocalState: StateFlow<app.qsmusic.core.data.vocal.VocalSeparationState> = vocal.state
+    fun toggleVocal() = vocal.toggle()
+    fun setVocalEnabled(enabled: Boolean) = vocal.setEnabled(enabled)
+    fun setVocalLevel(level: Float) = vocal.setLevel(level)
+    fun setAccompanimentLevel(level: Float) = vocal.setAccompanimentLevel(level)
+    fun applyVocalPreset(preset: app.qsmusic.core.data.vocal.VocalPreset) = vocal.applyPreset(preset)
+    fun setVocalPreferUltra(prefer: Boolean) = vocal.setPreferUltra(prefer)
+    val vocalThreadChoices get() = vocal.threadChoices
+    fun setVocalThreads(count: Int) = vocal.setThreads(count)
+    fun previewScenes(value: SoundScenes?) = settingsRepository.previewScenes(value)
+    fun saveScenes(value: SoundScenes) {
+        viewModelScope.launch { settingsRepository.setScenes(value) }
+    }
+
     val settings: StateFlow<AppSettings> = settingsRepository.settings
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
-    val sessionQuality: StateFlow<AudioQuality?> = settingsRepository.sessionQuality
+    val wifiNetwork = settingsRepository.wifiNetwork
     val sleepTimer: StateFlow<Int?> = player.sleepTimer
     val liked: StateFlow<Set<String>> = likes.liked
-    /** 按音源 + 歌曲 ID 持久化的歌词时间偏移表（ms）。 */
     val lyricOffsets: StateFlow<Map<String, Long>> = lyrics.offsets
-    /** 按曲目持久化的手动歌词源选择。 */
     val lyricProviders: StateFlow<Map<String, LyricsRepository.LyricProvider>> = lyrics.preferredProviders
     val customLyricsVersion: StateFlow<Int> = lyrics.customVersion
 
@@ -74,10 +89,54 @@ class PlayerViewModel @Inject constructor(
     suspend fun searchLyricsCandidates(query: String): List<LyricsRepository.LyricSearchCandidate> =
         runCatching { lyrics.searchCandidates(query) }.getOrDefault(emptyList())
 
+    suspend fun searchLyricsCandidatesWithStatus(query: String): app.qsmusic.core.data.lyrics.CandidateSearchResult =
+        try {
+            lyrics.searchCandidatesWithStatus(query)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            app.qsmusic.core.data.lyrics.CandidateSearchResult.Failed(app.qsmusic.core.data.classifyDataError(e))
+        }
+
+    suspend fun applyLyricCandidateWithResult(
+        trackKey: String,
+        candidate: LyricsRepository.LyricSearchCandidate,
+    ): app.qsmusic.core.data.lyrics.LyricApplyResult = try {
+        lyrics.applyCandidateWithResult(trackKey, candidate)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        app.qsmusic.core.data.lyrics.LyricApplyResult.Failed(app.qsmusic.core.data.classifyDataError(e, candidate.source))
+    }
+
+    suspend fun saveCustomLrcWithResult(
+        trackKey: String,
+        rawLrc: String,
+    ): app.qsmusic.core.data.lyrics.LyricImportResult =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            lyrics.saveCustomLrcWithResult(trackKey, rawLrc)
+        }
+
+    suspend fun importTimedLyricsWithResult(
+        trackKey: String,
+        uri: android.net.Uri,
+    ): app.qsmusic.core.data.lyrics.LyricImportResult = try {
+        lyrics.importTimedWithResult(trackKey, uri)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        app.qsmusic.core.data.lyrics.LyricImportResult.UnreadableFile
+    }
+
+    fun restoreAutoLyrics(trackKey: String, message: String) {
+        lyrics.clearCustomLyrics(trackKey)
+        notifyUser(NoticeKind.Lyrics, message)
+    }
+
     fun applyLyricCandidate(trackKey: String, candidate: LyricsRepository.LyricSearchCandidate) {
         viewModelScope.launch {
             val res = runCatching { lyrics.applyCandidate(trackKey, candidate) }.getOrDefault(Lyrics.Empty)
-            _message.value = if (res.lines.isNotEmpty()) "已应用歌词" else "该候选暂无可用歌词"
+            notifyUser(NoticeKind.Lyrics, if (res.lines.isNotEmpty()) "已应用歌词" else "该候选暂无可用歌词")
         }
     }
 
@@ -86,7 +145,7 @@ class PlayerViewModel @Inject constructor(
             val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 lyrics.saveCustomLrc(trackKey, rawLrc)
             }
-            _message.value = if (res.lines.isNotEmpty()) "已保存自定义歌词" else "歌词内容为空或无法解析"
+            notifyUser(NoticeKind.Lyrics, if (res.lines.isNotEmpty()) "已保存自定义歌词" else "歌词内容为空或无法解析")
         }
     }
 
@@ -97,19 +156,19 @@ class PlayerViewModel @Inject constructor(
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) { false }
-            _message.value = if (ok) saved else invalid
+            notifyUser(NoticeKind.Lyrics, if (ok) saved else invalid)
         }
     }
 
     fun clearCustomLyrics(trackKey: String) {
         lyrics.clearCustomLyrics(trackKey)
-        _message.value = "已恢复自动匹配歌词"
+        notifyUser(NoticeKind.Lyrics, "已恢复自动匹配歌词")
     }
 
     fun hasMoreBiliParts(): Boolean = player.hasMoreBiliParts()
     fun skipRemainingBiliParts() {
         player.skipRemainingBiliParts()
-        _message.value = "已跳过本视频剩余分 P"
+        notifyUser(NoticeKind.Skip, "已跳过本视频剩余分 P")
     }
 
     fun setKeepScreenOn(enabled: Boolean) {
@@ -134,8 +193,10 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    private val _message = MutableStateFlow<String?>(null)
-    val message: StateFlow<String?> = _message.asStateFlow()
+    data class PlayerMessage(val text: String, val kind: NoticeKind)
+    private fun notifyUser(kind: NoticeKind, text: String) { _message.value = PlayerMessage(text, kind) }
+    private val _message = MutableStateFlow<PlayerMessage?>(null)
+    val message: StateFlow<PlayerMessage?> = _message.asStateFlow()
 
     init {
         likes.observe()
@@ -146,19 +207,34 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             spotifyAuth.loggedIn.collect { ok -> if (ok) runCatching { library.allPlaylists(account.profile.value?.userId) } }
         }
-        viewModelScope.launch { likes.error.collect { e -> if (e != null) { _message.value = UiText.CouldnTSaveFavorite() + ": " + e; likes.clearError() } } }
+        viewModelScope.launch { likes.error.collect { e -> if (e != null) { notifyUser(NoticeKind.Error, UiText.CouldnTSaveFavorite() + ": " + e); likes.clearError() } } }
+    }
+
+    suspend fun fetchLyricsWithResult(track: Track): app.qsmusic.core.data.lyrics.LyricsFetchResult {
+        var fetchOutcome: app.qsmusic.core.data.lyrics.LyricsFetchResult? = null
+        val aligned = alignment.show(track, customEditedAt = lyrics.customEditTime(track.key)) {
+            val res = try {
+                lyrics.fetchLyrics(track)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                app.qsmusic.core.data.lyrics.LyricsFetchResult.Failed(
+                    app.qsmusic.core.data.classifyDataError(e, track.source),
+                    lyrics.preferredProviders.value[track.key] ?: LyricsRepository.LyricProvider.Auto,
+                )
+            }
+            fetchOutcome = res
+            (res as? app.qsmusic.core.data.lyrics.LyricsFetchResult.Found)?.lyrics ?: Lyrics.Empty
+        }
+        return when {
+            aligned.lines.isNotEmpty() -> app.qsmusic.core.data.lyrics.LyricsFetchResult.Found(aligned)
+            else -> fetchOutcome ?: app.qsmusic.core.data.lyrics.LyricsFetchResult.NotFound
+        }
     }
 
     suspend fun lyricsFor(track: Track): Lyrics =
-        alignment.show(track, customEditedAt = lyrics.customEditTime(track.key)) {
-            try {
-                lyrics.lyricsFor(track)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (_: Exception) { Lyrics.Empty }
-        }
+        (fetchLyricsWithResult(track) as? app.qsmusic.core.data.lyrics.LyricsFetchResult.Found)?.lyrics ?: Lyrics.Empty
 
-    /** Apple Music 动态封面（没有就是 null）。 */
     suspend fun motionArtFor(track: Track): MotionArtworkRepository.MotionArt? = motionArtwork.find(track)
 
     suspend fun catalogTrack(t: Track): Track {
@@ -166,23 +242,22 @@ class PlayerViewModel @Inject constructor(
         if (t.source != Source.AppleMusic || (t.albumId != null && t.artists.any { it.id.isNotBlank() })) return t
         return runCatching { appleMusic.details(t.id) }.getOrNull() ?: t
     }
-    // 边听边存 / 立即缓存。
     val cacheProgress: StateFlow<Map<String, Float>> = offlineCache.caching
     val cacheVersion: StateFlow<Int> = offlineCache.version
     fun canCache(t: Track) = t.source.supportsCache
     fun cachedQuality(t: Track): AudioQuality? = offlineCache.cachedQuality(t.source, t.id)
     fun cacheNow(t: Track) {
-        if (offlineCache.cacheNow(t)) _message.value = UiText.CachingSong()
+        if (offlineCache.cacheNow(t)) notifyUser(NoticeKind.Offline, UiText.CachingSong())
     }
     fun removeFromCache(t: Track) {
         offlineCache.removeFromCache(t)
-        _message.value = UiText.RemovedFromCache()
+        notifyUser(NoticeKind.Offline, UiText.RemovedFromCache())
     }
 
     fun saveCover(t: Track) {
         viewModelScope.launch {
-            _message.value = runCatching { saver.save(t.source, t.album.ifBlank { t.title }, t.coverUrl ?: error(UiText.NoAlbumCover())) }
-                .getOrElse { UiText.CouldnTSaveCover() }
+            notifyUser(NoticeKind.Download, runCatching { saver.save(t.source, t.album.ifBlank { t.title }, t.coverUrl ?: error(UiText.NoAlbumCover())) }
+                .getOrElse { UiText.CouldnTSaveCover() })
         }
     }
 
@@ -193,6 +268,21 @@ class PlayerViewModel @Inject constructor(
     fun playAt(index: Int) = player.playAt(index)
     fun removeAt(index: Int) = player.removeAt(index)
     fun move(from: Int, to: Int) = player.move(from, to)
+    val queueVersion: StateFlow<Long> = player.queueVersion
+    val canEditQueue: StateFlow<Boolean> = player.canEditQueue
+    fun createQueueClearSnapshot(): app.qsmusic.core.data.player.QueueClearSnapshot? =
+        player.createQueueClearSnapshot()
+    fun clearOtherTracks(
+        snapshot: app.qsmusic.core.data.player.QueueClearSnapshot,
+        onOutcome: (app.qsmusic.core.data.player.QueueClearOutcome) -> Unit,
+    ) {
+        viewModelScope.launch {
+            onOutcome(player.clearOtherTracks(snapshot))
+        }
+    }
+    fun showMessage(text: String) {
+        notifyUser(NoticeKind.Music, text)
+    }
     fun toggleShuffle() = player.toggleShuffle()
     fun cycleRepeat() = player.cycleRepeat()
     private var queueJob: kotlinx.coroutines.Job? = null
@@ -202,59 +292,64 @@ class PlayerViewModel @Inject constructor(
     }
     fun toggleHeartMode() {
         queueJob?.cancel()
-        player.toggleHeartMode { _message.value = it }
+        player.toggleHeartMode { notifyUser(NoticeKind.Favorite, it) }
     }
     fun platformQueue() {
         if (queueJob?.isActive == true) {
             queueJob?.cancel()
-            _message.value = UiText.LoadingCanceled()
+            notifyUser(NoticeKind.Playlist, UiText.LoadingCanceled())
             return
         }
         if (state.value.context?.kind == PlayContextKind.PlatformQueue) {
             normalMode(false, app.qsmusic.core.model.RepeatMode.Off)
-            _message.value = UiText.ServiceMixOff()
+            notifyUser(NoticeKind.Playlist, UiText.ServiceMixOff())
             return
         }
         queueJob = viewModelScope.launch {
             val cfg = settingsRepository.currentSettings()
             val seed = state.value.track
             val sources = cfg.playbackPriority.filter { it in player.allowedPlaybackSources() && (cfg.pinnedSources.isEmpty() || it in cfg.pinnedSources) }
-            _message.value = UiText.LoadingQueuesAndPlaylists()
+            notifyUser(NoticeKind.Playlist, UiText.LoadingQueuesAndPlaylists())
             val tracks = runCatching { library.platformQueue(sources, seed) }.getOrDefault(emptyList())
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             if (state.value.track?.key != seed?.key || settings.value.pinnedSources != cfg.pinnedSources) return@launch
             if (tracks.isEmpty()) {
-                _message.value = UiText.NoQueuesOrPlaylistsAvailable()
+                notifyUser(NoticeKind.Playlist, UiText.NoQueuesOrPlaylistsAvailable())
                 return@launch
             }
             val label = tracks.map { it.source }.distinct().singleOrNull()?.label ?: UiText.MixedSources()
             player.playTracks(tracks, context = app.qsmusic.core.model.PlayContext(label, PlayContextKind.PlatformQueue))
-            _message.value = UiText.ServiceMix() + " · " + label + " · " + UiText.SongCount(tracks.size)
+            notifyUser(NoticeKind.Playlist, UiText.ServiceMix() + " · " + label + " · " + UiText.SongCount(tracks.size))
         }
     }
     fun clearError() = player.clearError()
+    fun retryFailedCurrentTrack(operationId: Long, trackKey: String): Boolean =
+        player.retryFailedCurrentTrack(operationId, trackKey)
+    fun dismissFailure(operationId: Long) = player.dismissFailure(operationId)
+    fun consumeNotice(id: Long) = player.consumeNotice(id)
 
-    // —— 音质切换与睡眠定时 ——
-    fun effectiveQuality(s: AppSettings, override: AudioQuality?): AudioQuality =
-        override ?: settingsRepository.effectiveQuality(s)
+    fun effectiveQuality(s: AppSettings): AudioQuality =
+        settingsRepository.effectiveQuality(s)
 
     suspend fun availableQuality(track: Track) = catalog.options(track)
 
-    fun switchQuality(track: Track, quality: AudioQuality) {
+    fun automaticQuality(s: AppSettings) = settingsRepository.automatic(s)
+
+    fun switchQuality(track: Track, quality: AudioQuality?) {
         if (track.key != state.value.track?.key) return
         viewModelScope.launch {
             settingsRepository.rememberQualityForCurrentNetwork(quality)
-            if (track.key == state.value.track?.key) player.reloadCurrentTrack()
+            if (track.key == state.value.track?.key) player.switchStreamQuality(track.key)
         }
     }
 
     fun setSleepTimer(minutes: Int?) {
         player.setSleepTimer(minutes)
-        _message.value = when (minutes) {
+        notifyUser(NoticeKind.Settings, when (minutes) {
             null -> UiText.SleepTimerOff()
             0 -> UiText.PausingAfterThisSong()
             else -> UiText.PausingInMin(minutes)
-        }
+        })
     }
 
     fun shareLyricsText(track: Track, lyrics: Lyrics?): String {
@@ -264,7 +359,6 @@ class PlayerViewModel @Inject constructor(
         return if (body.isBlank()) shareText(track) else "${track.title} - ${track.artistText}\n\n$body"
     }
 
-    // —— 固定音源（可多选；多个时按默认播放优先级取第一个找得到的） ——
     fun togglePinnedSource(source: Source) = viewModelScope.launch {
         val cur = settings.value.pinnedSources
         settingsRepository.setPinnedSources(if (source in cur) cur - source else cur + source)
@@ -274,7 +368,6 @@ class PlayerViewModel @Inject constructor(
 
     fun pinnableSources(): List<Source> = settings.value.playbackPriority.filter { it in player.allowedPlaybackSources() }
 
-    // —— 4 平台换源 & 长按收藏同步 ——
     fun otherSourceOf(source: Source): Source = if (source == Source.Netease) Source.Spotify else Source.Netease
 
     fun otherSourcesOf(source: Source): List<Source> = Source.entries.filter { it != source && it != Source.Local }
@@ -293,27 +386,27 @@ class PlayerViewModel @Inject constructor(
             val match = if (entry.supports(track.source)) track else
                 app.qsmusic.core.data.lx.LxSources.platforms.keys.filter(entry::supports)
                     .firstNotNullOfOrNull { findMatchingTrack(track, it) }
-            if (match == null) _message.value = UiText.NoMatchOn(entry.name)
+            if (match == null) notifyUser(NoticeKind.Error, UiText.NoMatchOn(entry.name))
             else player.replaceCurrentTrack(match.copy(lxId = entry.id))
         }
     }
 
     fun switchSource(track: Track, target: Source = otherSourceOf(track.source)) {
         if (target == Source.Spotify && !spotifyAuth.loggedIn.value) {
-            _message.value = UiText.SignInToInSettings("Spotify")
+            notifyUser(NoticeKind.Account, UiText.SignInToInSettings("Spotify"))
             return
         }
         if (target == Source.AppleMusic && !appleMusic.loggedIn.value) {
-            _message.value = UiText.SignInToInSettings("Apple Music")
+            notifyUser(NoticeKind.Account, UiText.SignInToInSettings("Apple Music"))
             return
         }
         viewModelScope.launch {
             val match = findMatchingTrack(track, target)
             if (match == null) {
-                _message.value = UiText.NoMatchOn(target.label)
+                notifyUser(NoticeKind.Error, UiText.NoMatchOn(target.label))
             } else {
                 player.replaceCurrentTrack(match)
-                _message.value = UiText.SwitchedTo(target.label)
+                notifyUser(NoticeKind.Music, UiText.SwitchedTo(target.label))
             }
         }
     }
@@ -321,16 +414,16 @@ class PlayerViewModel @Inject constructor(
     fun syncLikeToOtherPlatform(track: Track) {
         val target = otherSourceOf(track.source)
         if (!isSourceLoggedIn(target)) {
-            _message.value = UiText.SignInTo(target.label)
+            notifyUser(NoticeKind.Account, UiText.SignInTo(target.label))
             return
         }
         viewModelScope.launch {
             val match = findMatchingTrack(track, target)
             if (match == null) {
-                _message.value = UiText.NoMatchOn(target.label)
+                notifyUser(NoticeKind.Error, UiText.NoMatchOn(target.label))
             } else {
                 if (!likes.isLiked(match)) likes.toggle(match)
-                _message.value = UiText.LikedOn(target.label)
+                notifyUser(NoticeKind.Favorite, UiText.LikedOn(target.label))
             }
         }
     }
@@ -339,11 +432,11 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             val match = if (track.source == playlist.source) track else findMatchingTrack(track, playlist.source)
             if (match == null) {
-                _message.value = UiText.NoMatchOn(playlist.source.label)
+                notifyUser(NoticeKind.Error, UiText.NoMatchOn(playlist.source.label))
             } else {
                 runCatching { library.addToPlaylist(playlist.id, match) }
-                    .onSuccess { _message.value = UiText.SyncedTo(playlist.name) }
-                    .onFailure { _message.value = it.message ?: UiText.SyncFailed() }
+                    .onSuccess { notifyUser(NoticeKind.Playlist, UiText.SyncedTo(playlist.name)) }
+                    .onFailure { notifyUser(NoticeKind.Error, it.message ?: UiText.SyncFailed()) }
             }
         }
     }
@@ -354,22 +447,19 @@ class PlayerViewModel @Inject constructor(
         return result.hits.flatMap { it.all }.firstOrNull { it.source == target }
     }
 
-    // —— 双平台星标收藏与「…」菜单 ——
     fun toggleLike(track: Track) {
         when (track.source) {
-            Source.Netease -> if (account.profile.value == null) { _message.value = UiText.SignInTo(UiText.NetEaseMusic()); return }
-            Source.Spotify -> if (!spotifyAuth.loggedIn.value) { _message.value = UiText.SignInTo("Spotify"); return }
-            Source.AppleMusic -> if (!appleMusic.loggedIn.value) { _message.value = UiText.SignInTo("Apple Music"); return }
-            Source.YouTube -> if (!youtubeMusic.loggedIn.value) { _message.value = UiText.SignInTo("YouTube Music"); return }
-            Source.QQ -> if (!isSourceLoggedIn(Source.QQ)) { _message.value = UiText.SignInTo(UiText.QqMusic()); return }
-            Source.Kugou, Source.Bilibili, Source.Qishui, Source.Local -> { _message.value = UiText.HoldTheStarToLikeOnOther(); return }
+            Source.Netease -> if (account.profile.value == null) { notifyUser(NoticeKind.Account, UiText.SignInTo(UiText.NetEaseMusic())); return }
+            Source.Spotify -> if (!spotifyAuth.loggedIn.value) { notifyUser(NoticeKind.Account, UiText.SignInTo("Spotify")); return }
+            Source.AppleMusic -> if (!appleMusic.loggedIn.value) { notifyUser(NoticeKind.Account, UiText.SignInTo("Apple Music")); return }
+            Source.YouTube -> if (!youtubeMusic.loggedIn.value) { notifyUser(NoticeKind.Account, UiText.SignInTo("YouTube Music")); return }
+            Source.QQ -> if (!isSourceLoggedIn(Source.QQ)) { notifyUser(NoticeKind.Account, UiText.SignInTo(UiText.QqMusic())); return }
+            Source.Kugou, Source.Bilibili, Source.Qishui, Source.Local -> { notifyUser(NoticeKind.Favorite, UiText.HoldTheStarToLikeOnOther()); return }
         }
         likes.toggle(track)
     }
 
-    // —— 长按星标，逐个平台收藏 / 取消收藏 ——
 
-    /** 每个可收藏平台上对应的那首：不在 map 里 = 还在找，值为 null = 没找到。 */
     private val _likeTargets = MutableStateFlow<Map<Source, Track?>>(emptyMap())
     val readingLikes = likes.reading
     val likeTargets: StateFlow<Map<Source, Track?>> = _likeTargets.asStateFlow()
@@ -409,19 +499,17 @@ class PlayerViewModel @Inject constructor(
     fun toggleLikeOn(source: Source) {
         val targets = _likeTargets.value
         if (source !in targets || source in readingLikes.value) return
-        if (!isSourceLoggedIn(source)) { _message.value = UiText.SignInTo(source.label); return }
-        val t = targets[source] ?: run { _message.value = UiText.NoMatchOn(source.label); return }
+        if (!isSourceLoggedIn(source)) { notifyUser(NoticeKind.Account, UiText.SignInTo(source.label)); return }
+        val t = targets[source] ?: run { notifyUser(NoticeKind.Error, UiText.NoMatchOn(source.label)); return }
         likes.toggle(t)
     }
 
-    /** 自己创建的同平台歌单 + 全部本地自定义歌单（本地歌单支持混排任意平台歌曲）。 */
     fun ownPlaylists(source: Source): List<Playlist> =
         library.cachedPlaylists().orEmpty().filter {
             !it.subscribed && !it.isLiked &&
                 (it.source == source || app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(it.id))
         }
 
-    /** 正在播放的歌单是自己创建的同平台歌单、平台喜欢歌单或本地自定义歌单，才能「从歌单中移除」。 */
     fun removablePlaylist(track: Track): Playlist? {
         val ctx = state.value.context ?: return null
         if (ctx.kind != PlayContextKind.Playlist && ctx.kind != PlayContextKind.Liked) return null
@@ -439,17 +527,17 @@ class PlayerViewModel @Inject constructor(
         if (playlist.isLiked) likes.unlike(track) else library.removeFromPlaylist(playlist.id, track)
     }
 
-    fun enqueue(track: Track) { player.enqueue(listOf(track)); _message.value = UiText.AddedToQueue() }
+    fun enqueue(track: Track) { player.enqueue(listOf(track)); notifyUser(NoticeKind.Playlist, UiText.AddedToQueue()) }
 
-    fun playNext(track: Track) { player.playNext(track); _message.value = UiText.PlayingNext() }
+    fun playNext(track: Track) { player.playNext(track); notifyUser(NoticeKind.Music, UiText.PlayingNext()) }
 
     fun consumeMessage() { _message.value = null }
 
     private fun edit(done: String, block: suspend () -> Unit) {
         viewModelScope.launch {
             runCatching { block() }
-                .onSuccess { _message.value = done }
-                .onFailure { _message.value = it.message ?: UiText.ActionFailed() }
+                .onSuccess { notifyUser(NoticeKind.Done, done) }
+                .onFailure { notifyUser(NoticeKind.Error, it.message ?: UiText.ActionFailed()) }
         }
     }
 

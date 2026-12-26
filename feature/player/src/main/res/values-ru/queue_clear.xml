@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="queue_clear_others">
+        <item quantity="one">Удалить ещё %d трек</item>
+        <item quantity="few">Удалить ещё %d трека</item>
+        <item quantity="many">Удалить ещё %d треков</item>
+        <item quantity="other">Удалить ещё %d треков</item>
+    </plurals>
+    <string name="queue_clear_others_short">Удалить остальные</string>
+    <plurals name="queue_clear_confirm_title">
+        <item quantity="one">Удалить ещё %d трек?</item>
+        <item quantity="few">Удалить ещё %d трека?</item>
+        <item quantity="many">Удалить ещё %d треков?</item>
+        <item quantity="other">Удалить ещё %d треков?</item>
+    </plurals>
+    <string name="queue_clear_keep_playing_named">Текущий трек «%1$s» и позиция воспроизведения сохранятся.</string>
+    <string name="queue_clear_keep_playing_unnamed">Текущий трек и позиция воспроизведения сохранятся.</string>
+    <string name="queue_clear_keep_paused_named">Текущий трек «%1$s» и позиция на паузе сохранятся.</string>
+    <string name="queue_clear_keep_paused_unnamed">Текущий трек и позиция на паузе сохранятся.</string>
+    <plurals name="queue_clear_confirm_button">
+        <item quantity="one">Удалить %d</item>
+        <item quantity="few">Удалить %d</item>
+        <item quantity="many">Удалить %d</item>
+        <item quantity="other">Удалить %d</item>
+    </plurals>
+    <string name="queue_clear_changed">Очередь изменилась. Подтвердите ещё раз.</string>
+    <string name="queue_clear_unavailable">Сейчас невозможно изменить очередь.</string>
+    <string name="queue_clear_failed">Не удалось очистить все треки. Очередь обновлена.</string>
+    <plurals name="queue_clear_done">
+        <item quantity="one">Удалён ещё %d трек</item>
+        <item quantity="few">Удалено ещё %d трека</item>
+        <item quantity="many">Удалено ещё %d треков</item>
+        <item quantity="other">Удалено ещё %d треков</item>
+    </plurals>
+</resources>

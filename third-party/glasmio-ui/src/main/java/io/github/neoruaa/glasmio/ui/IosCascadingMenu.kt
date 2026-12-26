@@ -126,9 +126,7 @@ internal data class MenuItemColumns(val checks: Boolean, val icons: Boolean, val
 internal fun menuItemColumns(items: List<GlasmioCascadingMenuItem>, header: GlasmioCascadingMenuItem? = null): MenuItemColumns {
     val checks = header?.checked != null || items.any { it.checked != null }
     val icons = header?.icon != null || header?.systemName != null || items.any { it.icon != null || it.systemName != null }
-    val hasBothOnSameRow = (header?.checked != null && (header.icon != null || header.systemName != null)) ||
-        items.any { it.checked != null && (it.icon != null || it.systemName != null) }
-    return MenuItemColumns(checks, icons, sharedSlot = checks && icons && !hasBothOnSameRow)
+    return MenuItemColumns(checks, icons, sharedSlot = false)
 }
 
 /** Prefer the original row. A unique title also survives callers rebuilding their entry objects. */

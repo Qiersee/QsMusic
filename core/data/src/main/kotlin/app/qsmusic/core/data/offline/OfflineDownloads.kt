@@ -113,18 +113,25 @@ class OfflineDownloads @Inject constructor(
         return added.size
     }
 
+    private val cancelCoordinator = DownloadCancelCoordinator()
+
     fun retry(id: String) {
         val item = _items.value.firstOrNull { it.id == id && it.status == DownloadStatus.Failed } ?: return
+        cancelCoordinator.reset(id)
         change(id) { it.copy(status = DownloadStatus.Queued, progress = 0f, error = null) }
         DownloadService.start(context)
         persist()
         launchJob(item)
     }
 
-    fun cancel(id: String) {
-        jobs.remove(id)?.cancel()
-        _items.update { list -> list.filterNot { it.id == id && it.status != DownloadStatus.Done } }
-        persist()
+    fun cancel(id: String): CancelDownloadResult {
+        val current = _items.value.firstOrNull { it.id == id }
+        val result = cancelCoordinator.requestCancel(id, current?.status) {
+            jobs.remove(id)?.cancel()
+            _items.update { list -> list.filterNot { it.id == id && it.status != DownloadStatus.Done } }
+            persist()
+        }
+        return result
     }
 
     fun remove(id: String, deleteFile: Boolean) {
@@ -219,9 +226,14 @@ class OfflineDownloads @Inject constructor(
                     }
                 }
                 currentCoroutineContext().ensureActive()
+                if (!cancelCoordinator.tryMarkFinalizing(item.id)) {
+                    throw kotlinx.coroutines.CancellationException("Download canceled before finalize")
+                }
                 finishOutput(uri)
             } catch (e: Throwable) {
-                runCatching { context.contentResolver.delete(uri, null, null) }
+                if (!cancelCoordinator.isFinalized(item.id)) {
+                    runCatching { context.contentResolver.delete(uri, null, null) }
+                }
                 throw e
             }
             val size = runCatching { context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } }.getOrNull() ?: audio.length()

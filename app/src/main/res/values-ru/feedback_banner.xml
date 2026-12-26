@@ -1,3 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="feedback_reply_banner">Новый ответ на ваш отзыв →</string>
+    <string name="update_available_banner">Доступна новая версия →</string>
+    <string name="banner_dismiss">Закрыть</string>
 </resources>

@@ -97,7 +97,6 @@ internal fun StarButton(
                     .graphicsLayer {
                         val k = 0.65f + g * 0.95f
                         scaleX = k; scaleY = k
-
                         val env = if (g < 0.18f) g / 0.18f else (1f - g) / 0.82f
                         alpha = env.coerceIn(0f, 1f) * 0.65f
                         renderEffect = BlurEffect(6.dp.toPx(), 6.dp.toPx(), TileMode.Decal)
@@ -112,7 +111,6 @@ internal fun StarButton(
                 )
             }
         }
-
         val fill by animateFloatAsState(if (liked) 1f else 0f, tween(180), label = "starFill")
         Box(Modifier.size(23.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }) {
             Icon(painterResource(R.drawable.ic_star_outline), null, tint = Color.White, modifier = Modifier.matchParentSize().graphicsLayer { alpha = 1f - fill })
@@ -133,10 +131,10 @@ internal fun PlayingFrom(
     modifier: Modifier = Modifier,
 ) {
     if (context == null && (lyricSource == null || lyricSourceSplit <= 0.01f)) return
-    val p = compactProgress.coerceIn(0f, 1f)
-    val split = lyricSourceSplit.coerceIn(0f, 1f)
     val density = LocalDensity.current
-
+    val singleLine = with(density) { 14.sp.toDp() + 3.dp + 18.sp.toDp() > 42.dp }
+    val p = if (singleLine) 1f else compactProgress.coerceIn(0f, 1f)
+    val split = lyricSourceSplit.coerceIn(0f, 1f)
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
@@ -223,7 +221,7 @@ internal fun PlayingFrom(
                         Spacer(Modifier.width(6.dp))
                     }
                     Text(
-                        "Playing From · ${context.label}",
+                        if (singleLine) context.label else "Playing From · ${context.label}",
                         style = TextStyle(
                             color = Color.White.copy(alpha = 0.80f),
                             fontSize = 12.sp,

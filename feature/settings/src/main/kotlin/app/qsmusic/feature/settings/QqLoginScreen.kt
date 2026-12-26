@@ -45,6 +45,8 @@ class QqLoginViewModel @Inject constructor(
     private val _state = MutableStateFlow(QqLoginState())
     val state: StateFlow<QqLoginState> = _state
 
+    val expired get() = qq.profile.value?.expired == true
+
     fun save(cookie: String, uin: String) {
         qq.saveCookie(cookie, uin)
         _state.value = QqLoginState(done = true)
@@ -72,7 +74,7 @@ fun QqLoginScreen(
         }
     }
     LaunchedEffect(Unit) {
-        if (!launched) { launched = true; launcher.launch(Unit) }
+        if (!launched) { launched = true; launcher.launch(viewModel.expired) }
     }
     LaunchedEffect(state.done) { if (state.done) onLoggedIn() }
 
@@ -90,9 +92,9 @@ fun QqLoginScreen(
             if (error != null) {
                 Text(error, style = MaterialTheme.typography.bodyLarge, color = Qs.colors.secondaryLabel, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(20.dp))
-                PillButton(UiText.Retry(), onClick = { viewModel.clearError(); launcher.launch(Unit) })
+                PillButton(UiText.Retry(), onClick = { viewModel.clearError(); launcher.launch(viewModel.expired) })
             } else {
-                CircularProgressIndicator(color = Qs.colors.accent)
+                CircularProgressIndicator(color = Qs.colors.action)
             }
         }
     }

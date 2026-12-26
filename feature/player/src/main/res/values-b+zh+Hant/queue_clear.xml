@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="queue_clear_others">
+        <item quantity="other">清除其餘 %d 首</item>
+    </plurals>
+    <string name="queue_clear_others_short">清除其餘</string>
+    <plurals name="queue_clear_confirm_title">
+        <item quantity="other">清除其餘 %d 首歌曲？</item>
+    </plurals>
+    <string name="queue_clear_keep_playing_named">保留目前歌曲《%1$s》，播放進度不變。</string>
+    <string name="queue_clear_keep_playing_unnamed">保留目前歌曲，播放進度不變。</string>
+    <string name="queue_clear_keep_paused_named">保留目前歌曲《%1$s》，目前暫停位置不變。</string>
+    <string name="queue_clear_keep_paused_unnamed">保留目前歌曲，目前暫停位置不變。</string>
+    <plurals name="queue_clear_confirm_button">
+        <item quantity="other">清除 %d 首</item>
+    </plurals>
+    <string name="queue_clear_changed">佇列已變更，請重新確認。</string>
+    <string name="queue_clear_unavailable">目前無法編輯佇列，請稍後再試。</string>
+    <string name="queue_clear_failed">清除未完成，已同步目前佇列。</string>
+    <plurals name="queue_clear_done">
+        <item quantity="other">已清除其餘 %d 首歌曲</item>
+    </plurals>
+</resources>

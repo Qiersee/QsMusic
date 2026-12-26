@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_menu_collapsed">Contraído, desplegable</string>
+    <string name="nav_menu_expanded">Menú de navegación desplegado</string>
+    <string name="mini_player_open">Abrir reproductor</string>
+    <string name="mini_player_playing">Reproduciendo</string>
+    <string name="mini_player_paused">En pausa</string>
+    <string name="mini_player_no_previous">No hay canción anterior</string>
+    <string name="mini_player_no_next">No hay canción siguiente</string>
+</resources>

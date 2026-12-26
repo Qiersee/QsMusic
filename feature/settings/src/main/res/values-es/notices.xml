@@ -1,0 +1,11 @@
+<resources>
+    <string name="soften_dark_accent">Suavizar el color del tema en modo oscuro</string>
+    <string name="notice_update">Toca para actualizar</string>
+    <string name="notice_reply">Toca para leer la respuesta</string>
+    <string name="notice_actions">Toca para ver más opciones</string>
+    <string name="notice_problem">Error de reproducción</string>
+    <string name="notice_logs">Ver registros</string>
+    <string name="notice_feedback">Enviar comentarios</string>
+    <string name="notice_help">Solucionar problemas</string>
+    <string name="notice_advice">Comprueba la conexión y vuelve a intentarlo. Si el problema persiste, revisa tu sesión o prueba otra fuente.</string>
+</resources>

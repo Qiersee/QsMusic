@@ -2,7 +2,6 @@ package app.qsmusic.feature.settings
 
 import app.qsmusic.core.designsystem.theme.QsText as Text
 import android.content.Intent
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -80,7 +79,7 @@ fun LogSettingsScreen(
                 }.isSuccess
             }
             val msg = if (ok) UiText.LogsExported() else UiText.CouldnTSave()
-            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            app.qsmusic.core.model.PhoneNotices.show(msg, app.qsmusic.core.model.PhoneNotices.Kind.Log)
         }
     }
 
@@ -104,7 +103,7 @@ fun LogSettingsScreen(
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             }.onFailure {
-                Toast.makeText(context, UiText.ActionFailed(), Toast.LENGTH_SHORT).show()
+                app.qsmusic.core.model.PhoneNotices.show(UiText.ActionFailed(), app.qsmusic.core.model.PhoneNotices.Kind.Error)
             }
         }
     }
@@ -126,21 +125,19 @@ fun LogSettingsScreen(
             SettingsRow(
                 title = UiText.ExportLogs(),
                 icon = R.drawable.ic_download,
-                iconColor = Color(0xFF0A84FF),
                 onClick = { exportLauncher.launch(AppLogger.defaultExportFileName()) },
             )
             SettingsDivider()
             SettingsRow(
                 title = UiText.ShareLogs(),
                 icon = R.drawable.ic_share,
-                iconColor = Color(0xFF34C759),
                 onClick = ::shareLogs,
             )
             SettingsDivider()
             SettingsRow(
                 title = UiText.ClearLogs(),
                 icon = R.drawable.ic_trash,
-                iconColor = Color(0xFFFF3B30),
+                destructive = true,
                 value = sizeLabel,
                 onClick = {
                     scope.launch(Dispatchers.IO) { AppLogger.clear() }

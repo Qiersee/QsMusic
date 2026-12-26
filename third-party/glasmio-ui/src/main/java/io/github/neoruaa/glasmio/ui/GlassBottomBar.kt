@@ -46,17 +46,25 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
@@ -199,6 +207,7 @@ private val NavigationLabelStyle: TextStyle
     get() = IosTypography.caption.copy(
         fontSize = 10.sp,
         lineHeight = 12.sp,
+        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
     )
 
 @Composable
@@ -318,6 +327,7 @@ fun <T> GlasmioNavigationBar(
     onItemBoundsChanged: ((T, Rect) -> Unit)? = null,
     compactItem: GlasmioTabItem<T>? = null,
     onItemIconBoundsChanged: ((T, Rect) -> Unit)? = null,
+    barHeight: Dp = NavigationBarSurfaceHeight,
 ) {
     require(items.isNotEmpty())
     val compactState = remember(compactProgress) {
@@ -374,19 +384,21 @@ fun <T> GlasmioNavigationBar(
     val selectedItemIndexState = rememberUpdatedState(selectedItemIndex)
     val tabItemsState = rememberUpdatedState(tabItems)
 
+    val surfaceHeight = barHeight.coerceAtLeast(NavigationBarSurfaceHeight)
+    val itemSlotHeight = (surfaceHeight - 8.dp).coerceAtLeast(ExpandedNavigationItemHeight)
     val dragCoordinateSpace = remember { mutableStateOf<LayoutCoordinates?>(null) }
     ProvideGlassMaterialContext(materialContext) {
     BoxWithConstraints(
-        modifier.height(NavigationBarSurfaceHeight).onGloballyPositioned { dragCoordinateSpace.value = it },
+        modifier.height(surfaceHeight).onGloballyPositioned { dragCoordinateSpace.value = it },
         contentAlignment = Alignment.CenterStart,
     ) {
         val density = LocalDensity.current
         val fullWidthPx = constraints.maxWidth.toFloat()
         val compactWidthPx = with(density) { compactSize.toPx() }
-        val compactInsetPx = with(density) { (NavigationBarSurfaceHeight - compactSize).toPx() / 2f }
-        val expandedHeightPx = with(density) { NavigationBarSurfaceHeight.toPx() }
+        val compactInsetPx = with(density) { (surfaceHeight - compactSize).toPx() / 2f }
+        val expandedHeightPx = with(density) { surfaceHeight.toPx() }
         val surfaceGeometry = remember(
-            compactProgress, fullWidthPx, compactWidthPx, expandedHeightPx, compactInsetPx, density, compactSize,
+            compactProgress, fullWidthPx, compactWidthPx, expandedHeightPx, compactInsetPx, density, compactSize, surfaceHeight,
         ) {
             derivedStateOf {
                 val progress = compactProgress.value
@@ -395,7 +407,7 @@ fun <T> GlasmioNavigationBar(
                     layoutSize = Size(
                         lerp(fullWidthPx, compactWidthPx, layoutProgress),
                         with(density) {
-                            androidx.compose.ui.unit.lerp(NavigationBarSurfaceHeight, compactSize, layoutProgress).toPx()
+                            androidx.compose.ui.unit.lerp(surfaceHeight, compactSize, layoutProgress).toPx()
                         },
                     ),
                     visualSize = Size(
@@ -441,7 +453,7 @@ fun <T> GlasmioNavigationBar(
         val expandedTabWidthPx = expandedTabs.widthPx
         val labelMaxWidth = expandedTabs.labelMaxWidth(tabItems.size, density)
         val compactInnerWidthPx = (compactWidthPx - paddingPx * 2f).coerceAtLeast(1f)
-        val indicatorHeightPx = with(density) { ExpandedNavigationItemHeight.toPx() }
+        val indicatorHeightPx = with(density) { itemSlotHeight.toPx() }
         val currentExpandedTabs = rememberUpdatedState(expandedTabs)
         val currentFullWidthPx = rememberUpdatedState(fullWidthPx)
         val currentPaddingPx = rememberUpdatedState(paddingPx)
@@ -537,7 +549,7 @@ fun <T> GlasmioNavigationBar(
             derivedStateOf { compactIndicatorVisibility(compactState.value) }
         }
         val indicatorSizeModifier = remember(
-            compactState, selectionMotion, compactInnerWidthPx, compactWidthPx, compactSize,
+            compactState, selectionMotion, compactInnerWidthPx, compactWidthPx, compactSize, itemSlotHeight,
         ) {
             Modifier.layout { measurable, constraints ->
                 val progress = compactState.value
@@ -545,7 +557,7 @@ fun <T> GlasmioNavigationBar(
                 val width = constraints.constrainWidth((if (settled) compactWidthPx else
                     lerp(selectionMotion.widthPx, compactInnerWidthPx, progress)).roundToInt())
                 val height = constraints.constrainHeight((if (settled) compactSize else
-                    androidx.compose.ui.unit.lerp(ExpandedNavigationItemHeight, compactSize - 8.dp, progress)).roundToPx())
+                    androidx.compose.ui.unit.lerp(itemSlotHeight, compactSize - 8.dp, progress)).roundToPx())
                 val placeable = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(width, height))
                 layout(width, height) { placeable.placeRelative(0, 0) }
             }
@@ -605,7 +617,7 @@ fun <T> GlasmioNavigationBar(
         }
         val pressProgressState = selectionMotion.pressProgressState
         val expandedWidth = fullWidthPx / density.density
-        val platterLength = if (compactMode) compactSize.value else maxOf(expandedWidth, NavigationBarSurfaceHeight.value)
+        val platterLength = if (compactMode) compactSize.value else maxOf(expandedWidth, surfaceHeight.value)
         val flexSpringProgress = if (platterLength < 120f) 0f else ((platterLength - 44f) / 116f).coerceIn(0f, 1f)
         val puffPressSpring = remember(flexSpringProgress) {
             val response = .262 + (.314 - .262) * flexSpringProgress
@@ -665,11 +677,11 @@ fun <T> GlasmioNavigationBar(
         val selectedContentLateScaleProvider: () -> Float = remember {
             { 1f }
         }
-        val panelPressScale = remember(platterPuff, compactProgress, expandedWidth, compactSize) {
+        val panelPressScale = remember(platterPuff, compactProgress, expandedWidth, compactSize, surfaceHeight) {
             derivedStateOf {
                 navigationPlatterPressScale(
                     expandedWidth = expandedWidth,
-                    expandedHeight = NavigationBarSurfaceHeight.value,
+                    expandedHeight = surfaceHeight.value,
                     compactSize = compactSize.value,
                     compactProgress = compactProgress.value,
                     pressProgress = platterPuff.value,
@@ -778,14 +790,14 @@ fun <T> GlasmioNavigationBar(
                 if (drawContext.graphicsLayer === tabsBackdrop.graphicsLayer) drawContent()
             }
         }
-        val hiddenSourceSizeModifier = remember(compactState, fullWidthPx, compactWidthPx, compactSize, density) {
+        val hiddenSourceSizeModifier = remember(compactState, fullWidthPx, compactWidthPx, compactSize, density, surfaceHeight) {
             Modifier.layout { measurable, constraints ->
                 val progress = compactState.value
                 val width = constraints.constrainWidth(
                     morphSurfaceWidthPx(fullWidthPx, compactWidthPx, progress).roundToInt(),
                 )
                 val height = constraints.constrainHeight(lerp(
-                    NavigationBarSurfaceHeight.toPx(),
+                    surfaceHeight.toPx(),
                     compactSize.toPx(),
                     progress,
                 ).roundToInt())
@@ -979,43 +991,51 @@ fun <T> GlasmioNavigationBar(
                             onItemIconBoundsChanged = onItemIconBoundsChanged,
                         )
                     }
-                    if (hasSelection || compactMode) MorphingSelectedNavigationItem(
-                        item = selectedItem,
-                        compactProgress = compactState,
-                        fullWidthPx = fullWidthPx,
-                        compactWidthPx = compactWidthPx,
-                        itemCount = tabItems.size,
-                        selectedIndex = selectedIndex,
-                        isLtr = isLtr,
-                        horizontalInsetPx = paddingPx,
-                        expandedTabWidthPx = expandedTabWidthPx,
-                        selectedContentLateScale = selectedContentLateScaleProvider,
-                        labelAlpha = tabContentAlpha,
-                        selectedIconColorFilter = selectedIconColorFilterState,
-                        contentColor = colors.content,
-                        panelScale = selectedTabPanelScale,
-                        iconAlpha = if (compactItem != null) tabContentAlpha else null,
-                        onIconBoundsChanged = onItemIconBoundsChanged?.let { callback ->
-                            { bounds -> callback(selectedItem.key, bounds) }
-                        },
-                    )
-                    if (compactItem != null) MorphingSelectedNavigationItem(
-                        item = compactItem,
-                        compactProgress = compactState,
-                        fullWidthPx = fullWidthPx,
-                        compactWidthPx = compactWidthPx,
-                        itemCount = tabItems.size,
-                        selectedIndex = 0,
-                        isLtr = isLtr,
-                        horizontalInsetPx = paddingPx,
-                        expandedTabWidthPx = expandedTabWidthPx,
-                        selectedContentLateScale = selectedContentLateScaleProvider,
-                        labelAlpha = { 0f },
-                        iconAlpha = { compactState.value },
-                        selectedIconColorFilter = null,
-                        contentColor = colors.content,
-                        panelScale = selectedTabPanelScale,
-                    )
+                    if (hasSelection || compactMode) Box(
+                        Modifier.matchParentSize().clearAndSetSemantics {}.focusProperties { canFocus = false },
+                    ) {
+                        MorphingSelectedNavigationItem(
+                            item = selectedItem,
+                            compactProgress = compactState,
+                            fullWidthPx = fullWidthPx,
+                            compactWidthPx = compactWidthPx,
+                            itemCount = tabItems.size,
+                            selectedIndex = selectedIndex,
+                            isLtr = isLtr,
+                            horizontalInsetPx = paddingPx,
+                            expandedTabWidthPx = expandedTabWidthPx,
+                            selectedContentLateScale = selectedContentLateScaleProvider,
+                            labelAlpha = tabContentAlpha,
+                            selectedIconColorFilter = selectedIconColorFilterState,
+                            contentColor = colors.content,
+                            panelScale = selectedTabPanelScale,
+                            iconAlpha = if (compactItem != null) tabContentAlpha else null,
+                            onIconBoundsChanged = onItemIconBoundsChanged?.let { callback ->
+                                { bounds -> callback(selectedItem.key, bounds) }
+                            },
+                        )
+                    }
+                    if (compactItem != null) Box(
+                        Modifier.matchParentSize().clearAndSetSemantics {}.focusProperties { canFocus = false },
+                    ) {
+                        MorphingSelectedNavigationItem(
+                            item = compactItem,
+                            compactProgress = compactState,
+                            fullWidthPx = fullWidthPx,
+                            compactWidthPx = compactWidthPx,
+                            itemCount = tabItems.size,
+                            selectedIndex = 0,
+                            isLtr = isLtr,
+                            horizontalInsetPx = paddingPx,
+                            expandedTabWidthPx = expandedTabWidthPx,
+                            selectedContentLateScale = selectedContentLateScaleProvider,
+                            labelAlpha = { 0f },
+                            iconAlpha = { compactState.value },
+                            selectedIconColorFilter = null,
+                            contentColor = colors.content,
+                            panelScale = selectedTabPanelScale,
+                        )
+                    }
                 }
             }
         }
@@ -1028,6 +1048,7 @@ fun <T> GlasmioNavigationBar(
                 Row(
                     modifier = Modifier
                         .clearAndSetSemantics {}
+                        .focusProperties { canFocus = false }
                         .alpha(0f)
                         .then(hiddenLayerBackdropModifier)
                         .then(hiddenSourceSizeModifier)
@@ -1112,6 +1133,7 @@ fun <T> GlasmioNavigationBar(
                 Modifier.then(surfaceSizeModifier)
                     .then(commonTransform)
                     .then(interactiveHighlight.gestureModifier)
+                    .glasmioFocusRing(Capsule(), isLight = isLight)
                     .clickable(
                         interactionSource = null,
                         indication = null,
@@ -1188,6 +1210,7 @@ private fun <T> FullTabContent(
     onItemIconBoundsChanged: ((T, Rect) -> Unit)? = null,
 ) {
     val scale = LocalLiquidTabScale.current
+    val isLight = !LocalGlassColors.current.isDark
     Layout(
         modifier = Modifier.fillMaxSize(),
         content = {
@@ -1199,14 +1222,18 @@ private fun <T> FullTabContent(
                         .then(
                             // A disabled clickable still participates in pointer hit testing.
                             // The invisible source plane must never cover the real tab targets.
-                            if (selectedContentSource || !enabled) Modifier else Modifier
+                            if (selectedContentSource || !enabled) Modifier.focusProperties { canFocus = false } else Modifier
+                                .glasmioFocusRing(Capsule(), isLight = isLight)
                                 .clickable(
                                     interactionSource = null,
                                     indication = null,
                                     role = Role.Tab,
                                     onClick = { onSelected(item.key) },
                                 )
-                                .semantics { this.selected = selected },
+                                .semantics(mergeDescendants = true) {
+                                    this.selected = selected
+                                    this.contentDescription = item.contentDescription
+                                },
                         )
                         .then(
                             if (onItemBoundsChanged != null) Modifier.onGloballyPositioned { coordinates ->
@@ -1518,3 +1545,27 @@ val LocalNavigationText = androidx.compose.runtime.staticCompositionLocalOf<(Str
 }
 
 val LocalNavigationSurfaceOverride = androidx.compose.runtime.staticCompositionLocalOf<Modifier?> { null }
+
+@Composable
+private fun Modifier.glasmioFocusRing(shape: Shape, isLight: Boolean): Modifier {
+    val inputModeManager = LocalInputModeManager.current
+    var focused by remember { mutableStateOf(false) }
+    val ringColor = if (isLight) Color(0xFF141418) else Color(0xF7FFFFFF)
+    val haloColor = if (isLight) Color(0xEBFFFFFF) else Color(0xCC000000)
+    return this
+        .drawWithContent {
+            drawContent()
+            if (!focused || inputModeManager.inputMode == InputMode.Touch) return@drawWithContent
+            val strokePx = 2.dp.toPx()
+            val haloPx = 4.dp.toPx()
+            val insetPx = (2.dp.toPx() + strokePx * 0.5f).coerceAtMost(minOf(size.width, size.height) * 0.25f)
+            val w = (size.width - insetPx * 2f).coerceAtLeast(1f)
+            val h = (size.height - insetPx * 2f).coerceAtLeast(1f)
+            val outline = shape.createOutline(Size(w, h), layoutDirection, this)
+            translate(left = insetPx, top = insetPx) {
+                drawOutline(outline = outline, color = haloColor, style = Stroke(width = haloPx))
+                drawOutline(outline = outline, color = ringColor, style = Stroke(width = strokePx))
+            }
+        }
+        .onFocusChanged { focused = it.isFocused }
+}

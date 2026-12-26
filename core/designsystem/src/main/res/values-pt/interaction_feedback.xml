@@ -1,0 +1,17 @@
+<resources>
+    <string name="confirm_queue_clear">Confirmar limpeza</string>
+    <string name="release_published">Nova versão · %1$s</string>
+    <string name="recovery_title_missing">Faixa não encontrada</string>
+    <string name="release_empty">Sem notas de versão</string>
+    <string name="help_network">Confira a conexão ou mude de rede.</string>
+    <string name="help_timeout">Tempo esgotado. Tente mais tarde ou mude de fonte.</string>
+    <string name="help_auth">Entre no serviço de música nas configurações.</string>
+    <string name="help_expired">Sessão expirada. Entre novamente na conta.</string>
+    <string name="help_permission">Permita o acesso ao áudio ou selecione o arquivo de novo.</string>
+    <string name="help_limit">Aguarde antes de tentar novamente.</string>
+    <string name="help_server">Serviço indisponível. Mude de fonte ou tente mais tarde.</string>
+    <string name="help_missing">Busque a faixa novamente ou confira o arquivo local.</string>
+    <string name="help_unsupported">Mude de fonte ou reduza a qualidade.</string>
+    <string name="help_parse">Recarregue a faixa ou altere a qualidade.</string>
+    <string name="help_unknown">Recarregue a faixa. Se falhar, consulte o registro e envie os passos.</string>
+</resources>

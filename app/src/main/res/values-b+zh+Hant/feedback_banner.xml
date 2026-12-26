@@ -1,3 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="feedback_reply_banner">你的回饋有新回覆 →</string>
+    <string name="feedback_reply_banner">收到新的意見回饋回覆 →</string>
+    <string name="update_available_banner">偵測到新版本 →</string>
+    <string name="banner_dismiss">關閉</string>
 </resources>

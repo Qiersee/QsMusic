@@ -1,15 +1,37 @@
 <resources>
     <string-array name="release_highlights">
         <item>Nouveautés</item>
-        <item>Spotify Soloist</item>
-        <item>Un nouveau mode de lecture Spotify sans WebView, entièrement amélioré.</item>
-        <item>L’accueil prend désormais en charge le mode clair</item>
-        <item>Normalisation du volume optimisée</item>
-        <item>Si vous l’aviez activée avant, ses défauts sont enfin corrigés.</item>
-        <item>Retour à la ligne amélioré pour les paroles</item>
-        <item>Fini les coupures maladroites en plein mot.</item>
-        <item>Nombreuses améliorations d’interface</item>
-        <item>Corrections de divers détails</item>
+        <item>Modèles de séparation vocale</item>
+        <item>Deux modèles de la communauté selon votre appareil. Réglez la voix et l’accompagnement séparément.</item>
+        <item>Effets audio</item>
+        <item>Six effets à intensité réglable, et bientôt plus. Appliquez-les séparément et mémorisez le mix de chaque titre.</item>
+        <item>Nouveaux modèles locaux</item>
+        <item>Après avoir installé le nouveau moteur et les modèles associés, vous pouvez supprimer les anciens.</item>
+        <item>Un lecteur plus fluide</item>
+        <item>Transitions douces et aucun espace vide pour les paroles pendant les intros, les fins et les longues pauses.</item>
+        <item>Nouvelles fenêtres</item>
+        <item>Plus claires et plus efficaces.</item>
+        <item>Recherche accélérée</item>
+        <item>Les premiers résultats arrivent sans attendre les autres services.</item>
+        <item>Bibliothèque plus pratique</item>
+        <item>Navigation et édition simplifiées.</item>
+        <item>Volume mieux équilibré</item>
+        <item>Toujours mieux.</item>
+        <item>Qualité automatique</item>
+        <item>La meilleure qualité pour une lecture fluide selon votre connexion.</item>
+        <item>Commandes pratiques</item>
+        <item>Certains boutons sont désormais bien visibles.</item>
+        <item>Interface revisitée</item>
+        <item>Une présentation plus harmonieuse.</item>
+        <item>Lecture améliorée</item>
+        <item>De nombreuses corrections sur plusieurs services musicaux.</item>
+        <item>Reprise simplifiée</item>
+        <item>Vos résultats restent visibles pendant un nouvel essai.</item>
+        <item>Autres améliorations et correctifs</item>
+        <item>Voir la liste complète des changements</item>
         <item>Compris</item>
     </string-array>
+    <string name="dim_single_track">Désactiver précédent et suivant avec un seul titre en file</string>
+    <string name="full_changelog">Tous les changements</string>
+    <string name="about_changelog">Journal des modifications</string>
 </resources>

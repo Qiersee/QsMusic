@@ -1,24 +1,35 @@
 package app.qsmusic.feature.player
 
+import app.qsmusic.core.designsystem.component.SoundSceneControls
+import app.qsmusic.core.designsystem.component.SceneMasterSwitch
+import app.qsmusic.core.designsystem.theme.LocalQsColors
+import app.qsmusic.core.designsystem.theme.qsColorsForSurface
+import app.qsmusic.core.designsystem.component.rememberOverlayControl
+import app.qsmusic.core.designsystem.component.panelOffset
+import app.qsmusic.core.designsystem.component.SurfaceMotion
+import app.qsmusic.core.designsystem.component.qsDepthTransition
+import app.qsmusic.core.designsystem.component.rememberPanelMotion
 import app.qsmusic.core.designsystem.theme.QsText as Text
 import android.content.Intent
-import android.net.Uri
-import android.os.Build
-import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -53,10 +64,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -65,7 +72,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -81,7 +87,7 @@ import app.qsmusic.core.data.player.selectedTier
 import app.qsmusic.core.designsystem.component.MorphMenuItem
 import app.qsmusic.core.designsystem.component.PlatformLogo
 import app.qsmusic.core.designsystem.component.WheelPicker
-import app.qsmusic.core.designsystem.component.rememberTintPalette
+import app.qsmusic.core.designsystem.component.qsFocusRing
 import app.qsmusic.core.designsystem.theme.Qs
 import app.qsmusic.core.model.AppSettings
 import app.qsmusic.core.model.Lyrics
@@ -94,18 +100,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import app.qsmusic.core.model.UiText
 import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.vibrancy
-import com.kyant.backdrop.highlight.Highlight
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-/**
- * 播放页底部功能面板。
- * - 低透磨砂玻璃材质（Kyant blur + vibrancy），底色与文字色随当前播放歌曲背景自适应；
- * - 下滑手势（含顶部拖动区与列表到顶时的嵌套下滑）仅关闭本功能菜单，不再穿透关闭播放器。
- */
 @Composable
 internal fun PlayerToolsSheet(
     visible: Boolean,
@@ -117,21 +114,20 @@ internal fun PlayerToolsSheet(
     sleepTimer: Int?,
     currentLyricProvider: LyricsRepository.LyricProvider,
     player: PlayerViewModel,
+    onOpenModels: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val anim = remember { Animatable(0f) }
-    val dragOffset = remember { Animatable(0f) }
+    val motion = rememberPanelMotion(visible, onDismiss)
     var shown by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(visible) {
         if (visible) {
-            dragOffset.snapTo(0f)
             shown = true
-            anim.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 380f))
+            anim.animateTo(1f, SurfaceMotion.present)
         } else if (shown) {
-            anim.animateTo(0f, spring(dampingRatio = 0.96f, stiffness = 540f))
-            dragOffset.snapTo(0f)
+            anim.animateTo(0f, SurfaceMotion.dismiss)
             shown = false
         }
     }
@@ -170,19 +166,32 @@ internal fun PlayerToolsSheet(
     fun selectRecording(input: android.net.Uri?) {
         importingFor = track?.key
         pendingLyrics = input
-        android.widget.Toast.makeText(pickerContext, extra[5], android.widget.Toast.LENGTH_LONG).show()
+        app.qsmusic.core.model.PhoneNotices.show(extra[5], app.qsmusic.core.model.PhoneNotices.Kind.Music)
         audioFile.launch(arrayOf("audio/*"))
     }
+    var timedImportError by remember(track?.key) { mutableStateOf<app.qsmusic.core.data.lyrics.LyricImportResult?>(null) }
+    var timedImporting by remember(track?.key) { mutableStateOf(false) }
     val timedFile = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null && track != null && track.key == importingFor) {
-            player.importTimedLyrics(track.key, uri,
-                pickerContext.getString(app.qsmusic.core.data.R.string.timed_lyrics_saved),
-                pickerContext.getString(app.qsmusic.core.data.R.string.timed_lyrics_invalid))
-            onDismiss()
-        }
+        val targetKey = importingFor
         importingFor = null
+        if (uri == null || track == null || track.key != targetKey) return@rememberLauncherForActivityResult
+        timedImportError = null
+        timedImporting = true
+        scope.launch {
+            val res = player.importTimedLyricsWithResult(track.key, uri)
+            timedImporting = false
+            when (res) {
+                is app.qsmusic.core.data.lyrics.LyricImportResult.Saved -> {
+                    player.showMessage(pickerContext.getString(app.qsmusic.core.data.R.string.timed_lyrics_saved))
+                    onDismiss()
+                }
+                else -> {
+                    timedImportError = res
+                }
+            }
+        }
     }
     val lyricFile = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
@@ -200,7 +209,9 @@ internal fun PlayerToolsSheet(
     val lyricsTitle = stringResource(PlayerR.string.player_lyric_source)
     val infoTitle = stringResource(PlayerR.string.player_audio_info)
     val title = menu?.title ?: when (page) {
+        ToolPage.Vocal -> UiText.VocalSeparation()
         ToolPage.Lyrics -> lyricsTitle
+        ToolPage.Scenes -> stringResource(R.string.scene_title)
         ToolPage.Audio -> infoTitle
         ToolPage.Manual -> stringResource(PlayerR.string.player_match_lyrics)
         ToolPage.Duration -> UiText.CustomTimer()
@@ -209,19 +220,15 @@ internal fun PlayerToolsSheet(
     }
 
     val context = LocalContext.current
+    val overlay = rememberOverlayControl(settings.desktopLyrics) { player.setDesktopLyrics(it) }
     val trackActions = LocalTrackActions.current
     val density = LocalDensity.current
     val screenH = LocalConfiguration.current.screenHeightDp.dp
-    val dismissThresholdPx = with(density) { 100.dp.toPx() }
 
-    val palette = rememberTintPalette(track?.coverUrl)
-    val baseTint = lerp(palette.background, Color(0xFF121216), 0.36f)
-    val isLightSurface = baseTint.luminance() > 0.56f
-    val onSurface = if (isLightSurface) Color(0xFF141418) else Color.White
-    val onSurfaceMuted = onSurface.copy(alpha = 0.62f)
-    val groupBg = onSurface.copy(alpha = if (isLightSurface) 0.065f else 0.085f)
-    val hairline = onSurface.copy(alpha = if (isLightSurface) 0.09f else 0.10f)
-    val borderTint = onSurface.copy(alpha = 0.05f)
+    val onSurface = Color.White
+    val onSurfaceMuted = PlayerPanel.secondary
+    val groupBg = PlayerPanel.group
+    val hairline = PlayerPanel.line
 
     val lxEntries by app.qsmusic.core.data.lx.LxSources.entries.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(context) {
@@ -229,139 +236,56 @@ internal fun PlayerToolsSheet(
             app.qsmusic.core.data.lx.LxSources.init(context)
         }
     }
-    val cacheProgress by player.cacheProgress.collectAsStateWithLifecycle()
-    val cacheVersion by player.cacheVersion.collectAsStateWithLifecycle()
     val offsets by player.lyricOffsets.collectAsStateWithLifecycle()
     val lyricOffsetMs = track?.let { offsets[it.key] } ?: 0L
 
 
     val mainScroll = rememberScrollState()
     val detailScroll = rememberScrollState()
-    val audioPage = page == ToolPage.Audio || page == ToolPage.Timing
-    val slide = remember { Animatable(1f) }
-    var wasAudio by remember { mutableStateOf(audioPage) }
-    LaunchedEffect(audioPage) {
-        if (wasAudio != audioPage) {
-            wasAudio = audioPage
-            slide.snapTo(0f)
-            slide.animateTo(1f, tween(240))
-        }
-    }
+    var disclosureSized by remember(page) { mutableStateOf(false) }
     val scrollState = if (nested) detailScroll else mainScroll
     LaunchedEffect(title) { if (nested) detailScroll.scrollTo(0) }
-    val nestedDismiss = remember(scrollState, dismissThresholdPx) {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                // 当面板已经被拖下来一部分时，往上拖先把它拖回原位
-                if (dragOffset.value > 0f && available.y < 0f) {
-                    val consumed = available.y.coerceAtLeast(-dragOffset.value)
-                    scope.launch { dragOffset.snapTo((dragOffset.value + consumed).coerceAtLeast(0f)) }
-                    return Offset(0f, consumed)
-                }
-                return Offset.Zero
-            }
 
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                // 列表已经滚到顶部且手指继续向下拖 -> 顺滑拖拽关闭功能菜单
-                if (source == NestedScrollSource.UserInput && available.y > 0f && scrollState.value == 0) {
-                    scope.launch { dragOffset.snapTo((dragOffset.value + available.y).coerceAtLeast(0f)) }
-                    return Offset(0f, available.y)
-                }
-                return Offset.Zero
-            }
-
-            override suspend fun onPreFling(available: Velocity): Velocity {
-                if (dragOffset.value > 0f) {
-                    if (dragOffset.value > dismissThresholdPx || available.y > 900f) {
-                        onDismiss()
-                    } else {
-                        dragOffset.animateTo(0f, spring(dampingRatio = 0.82f, stiffness = 420f))
-                    }
-                    return available
-                }
-                return Velocity.Zero
-            }
-        }
-    }
-
-    val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-
-    Box(if (page == ToolPage.Manual) Modifier.fillMaxSize().imePadding() else Modifier.fillMaxSize()) {
-        // 遮罩：点击关闭，下滑同样只关闭本菜单不穿透到底层播放器
+    BoxWithConstraints(if (page == ToolPage.Manual) Modifier.fillMaxSize().imePadding() else Modifier.fillMaxSize()) {
+        val status = WindowInsets.statusBars
+        val navigation = WindowInsets.navigationBars
+        val topInset = with(density) { status.getTop(this).toDp() }
+        val bottomInset = with(density) { navigation.getBottom(this).toDp() }
+        val shortWindow = maxHeight - topInset - bottomInset < 360.dp
+        val sheetLimit = if (shortWindow) (maxHeight - topInset - 8.dp).coerceAtLeast(0.dp)
+            else screenH * (if (nested) .88f else .80f)
+        // Keep the sampled surface in sync even when the paused player does not redraw.
+        val openness = anim.value.coerceIn(0f, 1f)
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.38f * anim.value))
+                .graphicsLayer { alpha = 1f - motion.dragFraction }
+                .background(Color.Black.copy(alpha = PlayerPanel.scrim * openness))
                 .pointerInput(Unit) { detectTapGestures { onDismiss() } }
-                .pointerInput(Unit) {
-                    detectVerticalDragGestures(
-                        onDragEnd = {
-                            if (dragOffset.value > dismissThresholdPx) onDismiss()
-                            else scope.launch { dragOffset.animateTo(0f, spring(dampingRatio = 0.82f, stiffness = 420f)) }
-                        },
-                        onDragCancel = {
-                            scope.launch { dragOffset.animateTo(0f, spring(dampingRatio = 0.82f, stiffness = 420f)) }
-                        },
-                    ) { _, dy ->
-                        scope.launch { dragOffset.snapTo((dragOffset.value + dy).coerceAtLeast(0f)) }
-                    }
-                },
+                .then(motion.handle),
         )
 
-        val slidePx = with(density) { 460.dp.toPx() }
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .heightIn(max = screenH * (if (nested) .88f else .80f))
-                .offset { IntOffset(0, (((1f - anim.value) * slidePx) + dragOffset.value).roundToInt().coerceAtLeast(0)) }
-                .graphicsLayer { alpha = anim.value.coerceIn(0f, 1f) }
-                .drawBackdrop(
-                    backdrop = app.qsmusic.core.designsystem.component.rememberFrostedBackdrop(backdrop),
-                    shape = { shape },
-                    effects = {
-                        vibrancy()
-                        blur(36.dp.toPx())
-                    },
-                    highlight = { Highlight.Default.copy(alpha = 0.14f) },
-                    onDrawSurface = {
-                        drawRect(baseTint.copy(alpha = 0.86f))
-                    },
-                )
-                .clip(shape)
-                .border(0.5.dp, borderTint, shape)
-                .nestedScroll(nestedDismiss)
-                .navigationBarsPadding(),
+                .heightIn(max = sheetLimit)
+                .panelOffset(motion) { 1f - openness }
+                .graphicsLayer { alpha = (anim.value * 1.5f).coerceIn(0f, 1f) }
+                .playerPanel(backdrop, track?.coverUrl, openness, motion)
+                .then(motion.container)
+                .navigationBarsPadding()
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
         ) {
-            // 顶部拖动把手 + 歌曲头栏（可直接按住下拉关闭功能菜单）
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .pointerInput(Unit) {
-                        detectVerticalDragGestures(
-                            onDragEnd = {
-                                if (dragOffset.value > dismissThresholdPx) onDismiss()
-                                else scope.launch { dragOffset.animateTo(0f, spring(dampingRatio = 0.82f, stiffness = 420f)) }
-                            },
-                            onDragCancel = {
-                                scope.launch { dragOffset.animateTo(0f, spring(dampingRatio = 0.82f, stiffness = 420f)) }
-                            },
-                        ) { _, dy ->
-                            scope.launch { dragOffset.snapTo((dragOffset.value + dy).coerceAtLeast(0f)) }
-                        }
-                    },
+                    .then(motion.handle),
             ) {
                 Spacer(Modifier.height(10.dp))
-                Box(
-                    Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .width(36.dp)
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(onSurface.copy(alpha = 0.26f)),
-                )
+                PlayerPanelHandle(Modifier.align(Alignment.CenterHorizontally))
 
-                if (track != null) {
+                if (!shortWindow && track != null) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -393,38 +317,73 @@ internal fun PlayerToolsSheet(
                     }
                     HorizontalDivider(thickness = 0.5.dp, color = hairline)
                 } else {
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(if (shortWindow) 2.dp else 12.dp))
                 }
             }
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .animateContentSize(animationSpec = tween(240), alignment = Alignment.BottomCenter)
-                    .graphicsLayer {
-                        alpha = slide.value
-                        translationX = (1f - slide.value) * (if (audioPage) 32.dp else (-32).dp).toPx()
-                    }
+                    .animateContentSize(
+                        // Runtime details already animate their own measured height.
+                        animationSpec = if (disclosureSized) androidx.compose.animation.core.snap() else tween(240),
+                        alignment = Alignment.BottomCenter,
+                    )
+                    .qsDepthTransition(if (nested) 1f else -1f, page to menu)
                     .verticalScroll(scrollState)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(horizontal = 16.dp, vertical = if (shortWindow) 8.dp else 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // —— 分组 1：播放与音源 ——
                 if (nested && track != null) {
-                    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (initialPage == ToolPage.Main || page == ToolPage.Manual) {
-                            Box(Modifier.size(40.dp).clip(CircleShape).clickable { back() },
-                                contentAlignment = Alignment.Center) {
+                            Box(
+                                Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .qsFocusRing(shape = CircleShape, onDark = true)
+                                    .clickable { back() },
+                                contentAlignment = Alignment.Center,
+                            ) {
                                 Icon(painterResource(R.drawable.ic_back), UiText.Back(), Modifier.size(18.dp), tint = onSurface)
                             }
                         } else Spacer(Modifier.width(12.dp))
-                        Text(title, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = onSurface)
+                        Text(title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = onSurface)
+                        if (page == ToolPage.Vocal) {
+                            val vocal by player.vocalState.collectAsStateWithLifecycle()
+                            VocalPowerSwitch(vocal.enabled, player::setVocalEnabled)
+                        } else if (page == ToolPage.Scenes) {
+                            androidx.compose.runtime.CompositionLocalProvider(LocalQsColors provides qsColorsForSurface(true)) {
+                                SceneMasterSwitch(settings.soundScenes, player::saveScenes)
+                            }
+                        }
                     }
                     val active = menu
                     if (page == ToolPage.Audio) {
                         SheetGroup(groupBg) { StreamRows(track, player, onSurface, onSurfaceMuted, hairline) }
                     }
-                    if (page == ToolPage.Manual) {
+                    if (page == ToolPage.Vocal) {
+                        val vocal by player.vocalState.collectAsStateWithLifecycle()
+                        VocalSeparationContent(
+                            panelScroll = detailScroll,
+                            onDisclosure = { disclosureSized = true },
+                            onToggle = player::setVocalEnabled,
+                            vocalState = vocal,
+                            onVocalLevelChange = player::setVocalLevel,
+                            onAccompanimentLevelChange = player::setAccompanimentLevel,
+                            onSelectPreset = player::applyVocalPreset,
+                            onPreferUltraChange = player::setVocalPreferUltra,
+                            threadChoices = player.vocalThreadChoices,
+                            onSetThreads = player::setVocalThreads,
+                            onOpenModels = onOpenModels,
+                        )
+                    } else if (page == ToolPage.Scenes) {
+                        val cover = app.qsmusic.core.designsystem.component.rememberTintPalette(track.coverUrl).background
+                        androidx.compose.runtime.CompositionLocalProvider(LocalQsColors provides qsColorsForSurface(true)) {
+                            SoundSceneControls(settings.soundScenes, player::saveScenes, player::previewScenes,
+                                panelTint = playerPanelTint(cover))
+                        }
+                    } else if (page == ToolPage.Manual) {
                         val timedImportLabel = stringResource(app.qsmusic.core.data.R.string.timed_lyrics_import)
                         val lyricImportLabel = if (webAudio) extra[3] else modelLabels[11]
                         ManualLyricsContent(
@@ -432,8 +391,10 @@ internal fun PlayerToolsSheet(
                             track = track,
                             player = player,
                             onDismiss = onDismiss,
+                            isDarkSurface = true,
                             importTimedLabel = timedImportLabel,
                             onImportTimed = {
+                                timedImportError = null
                                 importingFor = track.key
                                 timedFile.launch(arrayOf("*/*"))
                             },
@@ -442,6 +403,9 @@ internal fun PlayerToolsSheet(
                                 importingFor = track.key
                                 lyricFile.launch(arrayOf("*/*"))
                             }) else null,
+                            timedImportError = timedImportError,
+                            timedImporting = timedImporting,
+                            onClearTimedImportError = { timedImportError = null },
                         )
                     } else if (page == ToolPage.Timing) {
                         TimingPanel(player, track.key, lyrics, groupBg, onSurface, onSurfaceMuted, hairline)
@@ -476,10 +440,19 @@ internal fun PlayerToolsSheet(
                                 page == ToolPage.Lyrics -> {
                                     val match = stringResource(PlayerR.string.player_match_lyrics)
                                     OptionRows(player.availableLyricProviders().map { provider ->
-                                        MorphMenuItem(provider.label, checked = provider == currentLyricProvider) {
+                                        MorphMenuItem(
+                                            label = provider.label,
+                                            checked = provider == currentLyricProvider,
+                                            role = app.qsmusic.core.designsystem.component.MenuItemRole.Radio,
+                                        ) {
                                             player.setLyricProvider(track.key, provider)
                                         }
-                                    } + MorphMenuItem(match, R.drawable.ic_search, keepOpen = true) { page = ToolPage.Manual },
+                                    } + MorphMenuItem(
+                                        label = match,
+                                        icon = R.drawable.ic_search,
+                                        keepOpen = true,
+                                        role = app.qsmusic.core.designsystem.component.MenuItemRole.Action,
+                                    ) { page = ToolPage.Manual },
                                         onSurface, hairline, onDismiss)
                                 }
                             }
@@ -503,6 +476,34 @@ internal fun PlayerToolsSheet(
                             needsDivider = true
                         }
 
+                        run {
+                            val vs by player.vocalState.collectAsStateWithLifecycle()
+                            val vocalVal = if (!vs.enabled) UiText.Off() else {
+                                val vPct = "${(vs.level * 100f).roundToInt()}%"
+                                val aPct = "${(vs.accompanimentLevel * 100f).roundToInt()}%"
+                                "$vPct / $aPct"
+                            }
+                            if (needsDivider) SheetInsetDivider(hairline)
+                            ToolsRow(
+                                icon = R.drawable.ic_vocal_sing,
+                                title = UiText.VocalSeparation(),
+                                value = vocalVal,
+                                onSurface = onSurface,
+                                onSurfaceMuted = onSurfaceMuted,
+                            ) {
+                                page = ToolPage.Vocal
+                            }
+                            SheetInsetDivider(hairline)
+                            ToolsRow(R.drawable.ic_volume_up, stringResource(R.string.scene_title),
+                                trailing = {
+                                    androidx.compose.runtime.CompositionLocalProvider(LocalQsColors provides qsColorsForSurface(true)) {
+                                        SceneMasterSwitch(settings.soundScenes, player::saveScenes)
+                                    }
+                                }, onSurface = onSurface,
+                                onSurfaceMuted = onSurfaceMuted) { page = ToolPage.Scenes }
+                            needsDivider = true
+                        }
+
                         val otherSources = remember(track?.source, settings) {
                             track?.let { t ->
                                 player.otherSourcesOf(t.source)
@@ -521,12 +522,20 @@ internal fun PlayerToolsSheet(
                             ) {
                                 menu = ToolMenu(UiText.SwitchSource(),
                                     otherSources.map { target ->
-                                        MorphMenuItem(target.label) {
+                                        MorphMenuItem(
+                                            label = target.label,
+                                            checked = false,
+                                            role = app.qsmusic.core.designsystem.component.MenuItemRole.Radio,
+                                        ) {
                                             player.switchSource(track, target)
                                             onDismiss()
                                         }
                                     } + lxOptions.map { entry ->
-                                        MorphMenuItem(entry.name, checked = track.lxId == entry.id) {
+                                        MorphMenuItem(
+                                            label = entry.name,
+                                            checked = track.lxId == entry.id,
+                                            role = app.qsmusic.core.designsystem.component.MenuItemRole.Radio,
+                                        ) {
                                             player.switchLx(track, entry)
                                             onDismiss()
                                         }
@@ -591,10 +600,15 @@ internal fun PlayerToolsSheet(
                                     60 to UiText.Minutes(60),
                                     0 to UiText.EndOfSong(),
                                 ).map { (mins, lbl) ->
-                                    MorphMenuItem(lbl, checked = sleepTimer == mins) { player.setSleepTimer(mins) }
+                                    MorphMenuItem(
+                                        label = lbl,
+                                        checked = sleepTimer == mins,
+                                        role = app.qsmusic.core.designsystem.component.MenuItemRole.Radio,
+                                    ) { player.setSleepTimer(mins) }
                                 } + MorphMenuItem(
-                                    if (custom != null) UiText.CustomTimer() + " · " + formatTimerMinutes(custom) else UiText.CustomTimer() + "…",
+                                    label = if (custom != null) UiText.CustomTimer() + " · " + formatTimerMinutes(custom) else UiText.CustomTimer() + "…",
                                     checked = custom != null,
+                                    role = app.qsmusic.core.designsystem.component.MenuItemRole.Radio,
                                 ) {
                                     page = ToolPage.Duration
                                 },
@@ -602,7 +616,6 @@ internal fun PlayerToolsSheet(
                         }
                     }
 
-                    // —— 分组 2：歌词 ——
                     if (track != null) {
                         SheetGroup(groupBg) {
                             ToolsRow(
@@ -614,7 +627,11 @@ internal fun PlayerToolsSheet(
                             ) {
                                 menu = ToolMenu(lyricsTitle,
                                     player.availableLyricProviders().map { prov ->
-                                        MorphMenuItem(prov.label, checked = prov == currentLyricProvider) {
+                                        MorphMenuItem(
+                                            label = prov.label,
+                                            checked = prov == currentLyricProvider,
+                                            role = app.qsmusic.core.designsystem.component.MenuItemRole.Radio,
+                                        ) {
                                             player.setLyricProvider(track.key, prov)
                                         }
                                     },
@@ -623,13 +640,13 @@ internal fun PlayerToolsSheet(
 
                             SheetInsetDivider(hairline)
                             if (analysis.key != null) {
-                                ToolsRow(R.drawable.ic_lyrics, modelLabels[23] + " · " + modelLabels[10],
+                                ToolsRow(PlayerR.drawable.ic_lyric_wave, modelLabels[23] + " · " + modelLabels[10],
                                     "${analysis.progress}%", false, onSurface = onSurface, onSurfaceMuted = onSurfaceMuted) {
                                     player.alignment.cancel()
                                 }
                                 SheetInsetDivider(hairline)
                             } else if (generated == track.key) {
-                                ToolsRow(R.drawable.ic_lyrics, modelLabels[12], showChevron = false,
+                                ToolsRow(PlayerR.drawable.ic_lyric_wave, modelLabels[12], showChevron = false,
                                     onSurface = onSurface, onSurfaceMuted = onSurfaceMuted) {
                                     player.alignment.restore(track)
                                     onDismiss()
@@ -637,7 +654,7 @@ internal fun PlayerToolsSheet(
                                 SheetInsetDivider(hairline)
                             } else {
                                 if (lyrics != null && lyrics.lines.isNotEmpty() && !lyrics.isWordSynced) {
-                                    ToolsRow(R.drawable.ic_lyrics, if (webAudio) extra[2] else modelLabels[10], modelLabels[18], false,
+                                    ToolsRow(PlayerR.drawable.ic_lyric_wave, if (webAudio) extra[2] else modelLabels[10], modelLabels[18], false,
                                         onSurface = onSurface, onSurfaceMuted = onSurfaceMuted) {
                                         if (webAudio) selectRecording(null) else {
                                             player.alignment.start(track, lyrics, null)
@@ -659,7 +676,6 @@ internal fun PlayerToolsSheet(
                             }
 
                             SheetInsetDivider(hairline)
-                            // 手动匹配歌词
                             ToolsRow(
                                 icon = R.drawable.ic_search,
                                 title = stringResource(PlayerR.string.player_match_lyrics),
@@ -670,44 +686,42 @@ internal fun PlayerToolsSheet(
                             }
 
                             SheetInsetDivider(hairline)
-                            // 悬浮歌词
                             ToolsRow(
-                                icon = R.drawable.ic_lyrics,
+                                icon = PlayerR.drawable.ic_floating_lyrics,
                                 title = words[11],
-                                value = if (settings.desktopLyrics) UiText.On() else UiText.Off(),
+                                toggle = overlay.enabled,
                                 showChevron = false,
                                 onSurface = onSurface,
                                 onSurfaceMuted = onSurfaceMuted,
                             ) {
-                                val want = !settings.desktopLyrics
-                                if (want && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) {
-                                    Toast.makeText(context, words[12], Toast.LENGTH_SHORT).show()
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(
-                                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                                Uri.parse("package:${context.packageName}"),
-                                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                        )
-                                    }
-                                } else {
-                                    player.setDesktopLyrics(want)
-                                }
+                                overlay.change(!overlay.enabled)
                             }
                         }
 
-                        // —— 分组 3：离线与分享 ——
                         SheetGroup(groupBg) {
                             ToolsRow(icon = R.drawable.ic_info, title = infoTitle,
                                 onSurface = onSurface, onSurfaceMuted = onSurfaceMuted) { page = ToolPage.Audio }
                             if (player.canCache(track)) {
                                 SheetInsetDivider(hairline)
-                                val prog = cacheProgress[track.key]
-                                val cached = cacheVersion.let { player.cachedQuality(track) }
+                                val cacheProgress = player.cacheProgress.collectAsStateWithLifecycle()
+                                val prog by remember(track.key, cacheProgress) {
+                                    androidx.compose.runtime.derivedStateOf { cacheProgress.value[track.key] }
+                                }
+                                val version by player.cacheVersion.collectAsStateWithLifecycle()
+                                // Never scan cache spans on the UI thread or once per sheet animation frame.
+                                val result by androidx.compose.runtime.key(track.key, version, prog != null) {
+                                    androidx.compose.runtime.produceState<Result<AudioQuality?>?>(null) {
+                                        if (prog == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                            runCatching { player.cachedQuality(track) }
+                                        }
+                                    }
+                                }
+                                val cached = result?.getOrNull()
                                 ToolsRow(
                                     icon = R.drawable.ic_cache,
                                     title = when {
-                                        prog != null -> UiText.CachingProgress((prog * 100).toInt())
+                                        prog != null -> UiText.CachingProgress(((prog ?: 0f) * 100).toInt())
+                                        result == null -> "…"
                                         cached != null -> UiText.RemoveFromCache()
                                         else -> UiText.CacheThisSong()
                                     },
@@ -717,7 +731,7 @@ internal fun PlayerToolsSheet(
                                     onSurfaceMuted = onSurfaceMuted,
                                 ) {
                                     when {
-                                        prog != null -> Unit
+                                        prog != null || result == null -> Unit
                                         cached != null -> player.removeFromCache(track)
                                         else -> player.cacheNow(track)
                                     }
@@ -799,7 +813,7 @@ internal fun PlayerToolsSheet(
 
 private val LocalToolTint = androidx.compose.runtime.staticCompositionLocalOf { Color.White }
 
-internal enum class ToolPage { Main, Lyrics, Audio, Manual, Duration, Timing }
+internal enum class ToolPage { Main, Lyrics, Audio, Manual, Duration, Timing, Scenes, Vocal }
 private data class ToolMenu(val title: String, val items: List<MorphMenuItem>)
 
 @Composable
@@ -893,7 +907,6 @@ private fun StreamRows(track: Track, player: PlayerViewModel, foreground: Color,
 @Composable
 internal fun qualityMenu(track: Track?, player: PlayerViewModel, settings: AppSettings, title: String, enabled: Boolean): Modifier {
     val anchor = app.qsmusic.core.designsystem.component.rememberMorphAnchor()
-    val session by player.sessionQuality.collectAsStateWithLifecycle()
     val info by app.qsmusic.core.data.player.PlaybackDetails.format.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -908,20 +921,29 @@ internal fun qualityMenu(track: Track?, player: PlayerViewModel, settings: AppSe
         try {
             val options = kotlinx.coroutines.withTimeoutOrNull(8000L) { player.availableQuality(track) }
             if (options.isNullOrEmpty()) {
-                android.widget.Toast.makeText(context, if (options == null) PlayerR.string.player_failed
-                    else PlayerR.string.player_no_choices, android.widget.Toast.LENGTH_SHORT).show()
+                app.qsmusic.core.model.PhoneNotices.show(context.getString(if (options == null) PlayerR.string.player_failed
+                    else PlayerR.string.player_no_choices), app.qsmusic.core.model.PhoneNotices.Kind.Error)
                 return@LaunchedEffect
             }
-            val preferred = player.effectiveQuality(settings, session)
+            val preferred = player.effectiveQuality(settings)
             val chosen = options.selectedTier(preferred, info?.takeIf { it.key == track.key && track.source != Source.Qishui })
-            val items = options.map { option ->
+            val automatic = player.automaticQuality(settings)
+            val autoItem = MorphMenuItem(
+                label = UiText.Automatic(),
+                checked = automatic,
+                role = app.qsmusic.core.designsystem.component.MenuItemRole.Radio,
+            ) { if (!automatic) player.switchQuality(track, null) }
+            val items = listOf(autoItem) + options.map { option ->
                 val label = if (track.source == Source.Qishui) context.getString(when (option.quality) {
                     AudioQuality.Standard -> PlayerR.string.player_low
                     AudioQuality.Exhigh -> PlayerR.string.player_medium
                     else -> PlayerR.string.player_highest
                 }) else option.quality.label
-                MorphMenuItem(listOf(label, option.rate).filter { it.isNotBlank() }.joinToString("  ·  "),
-                    checked = option == chosen) {
+                MorphMenuItem(
+                    label = listOf(label, option.rate).filter { it.isNotBlank() }.joinToString("  ·  "),
+                    checked = !automatic && option == chosen,
+                    role = app.qsmusic.core.designsystem.component.MenuItemRole.Radio,
+                ) {
                     player.switchQuality(track, option.quality)
                 }
             }
@@ -941,7 +963,7 @@ internal fun qualityMenu(track: Track?, player: PlayerViewModel, settings: AppSe
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {
-            android.widget.Toast.makeText(context, PlayerR.string.player_failed, android.widget.Toast.LENGTH_SHORT).show()
+            app.qsmusic.core.model.PhoneNotices.show(context.getString(PlayerR.string.player_failed), app.qsmusic.core.model.PhoneNotices.Kind.Error)
         } finally {
             loading = false
         }
@@ -991,7 +1013,6 @@ private fun TimingPanel(
     val nextText = nextLine?.text?.takeIf { it.isNotBlank() }
     val currentRanges = remember(currentLine) { currentLine?.let(::sungRanges).orEmpty() }
 
-    // 计算本句起止时间与剩余倒计时（与 VocalTimeline 口径一致）
     val lineWindow = remember(currentLine, nextLine, lines, curIdx) {
         if (currentLine == null) null else {
             val start = currentLine.startMs
@@ -1020,7 +1041,6 @@ private fun TimingPanel(
         ((effectiveMs - lineWindow.first).toFloat() / (lineWindow.second - lineWindow.first).coerceAtLeast(1L)).coerceIn(0f, 1f)
     } else 0f
 
-    // 逐字高亮（有逐字时间轴时按真实词/字进度平滑点亮）
     val previewAnnotated = if (currentText != null && currentRanges.isNotEmpty()) {
         androidx.compose.ui.text.buildAnnotatedString {
             append(currentText)
@@ -1057,16 +1077,17 @@ private fun TimingPanel(
         }
     } else null
 
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     fun fmtClock(ms: Long): String {
         val total = ms.coerceAtLeast(0L)
         val min = total / 60_000L
         val sec = (total % 60_000L) / 1000L
         val tenth = (total % 1000L) / 100L
-        return "%d:%02d.%d".format(min, sec, tenth)
+        return "%d:%02d%s%d".format(locale, min, sec, java.text.DecimalFormatSymbols.getInstance(locale).decimalSeparator, tenth)
     }
     fun fmtCountdown(ms: Long): String {
         val sec = ms.coerceAtLeast(0L) / 1000.0
-        return "%.1fs".format(java.util.Locale.US, sec)
+        return UiText.SecondsShort("%.1f".format(locale, sec))
     }
 
     SheetGroup(background) {
@@ -1093,9 +1114,9 @@ private fun TimingPanel(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (remainingMs != null) {
-                        val prefix = if (lineWindow != null) "本句剩余 " else "即将开始 "
+                        val countdown = if (lineWindow != null) UiText.LineRemaining else UiText.LineUpcoming
                         Text(
-                            prefix + fmtCountdown(remainingMs),
+                            countdown(fmtCountdown(remainingMs)),
                             color = tint.copy(alpha = 0.88f),
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium,
@@ -1214,15 +1235,13 @@ private fun TimingPanel(
                 editing = null
                 AudioOutputTiming.setOffset(device.key, if (device.manualMs == null) 0 else null)
             }
-            androidx.compose.material3.Slider(
+            app.qsmusic.core.designsystem.component.QsLevelBar(
                 value = device.offsetMs.toFloat(), valueRange = -500f..500f, steps = 99,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).semantics {
                     contentDescription = words[0]
                     stateDescription = signedMillis(device.offsetMs)
                 },
-                colors = androidx.compose.material3.SliderDefaults.colors(
-                    thumbColor = tint, activeTrackColor = tint, inactiveTrackColor = tint.copy(alpha = .18f),
-                    activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent),
+                color = tint, rail = tint.copy(alpha = .18f),
                 onValueChange = {
                     val next = kotlin.math.round(it / 10f).toInt() * 10
                     editing = next
@@ -1275,18 +1294,20 @@ private fun ToolsRow(
     showChevron: Boolean = true,
     toggle: Boolean? = null,
     valueAnchor: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
     onSurface: Color,
     onSurfaceMuted: Color,
-    titleLines: Int = 1,
     onClick: () -> Unit,
 ) {
+    val interaction = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
+            .qsFocusRing(RoundedCornerShape(12.dp), onDark = true)
             .then(if (toggle == null) Modifier.clickable(onClick = onClick)
-                else Modifier.toggleable(toggle, role = androidx.compose.ui.semantics.Role.Switch) { onClick() })
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+                else Modifier.toggleable(toggle, interactionSource = interaction, indication = null, role = androidx.compose.ui.semantics.Role.Switch) { onClick() })
+            .padding(horizontal = 16.dp, vertical = if (trailing == null) 12.dp else 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -1296,39 +1317,35 @@ private fun ToolsRow(
             modifier = Modifier.size(20.dp),
         )
         Spacer(Modifier.width(14.dp))
-        Text(
-            text = title,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Normal,
-            color = onSurface,
-            maxLines = titleLines,
-            overflow = TextOverflow.Ellipsis,
+        app.qsmusic.core.designsystem.component.AdaptiveLabelValue(
             modifier = Modifier.weight(1f),
+            label = { Text(title, fontSize = 15.sp, fontWeight = FontWeight.Normal, color = onSurface) },
+            value = {
+                if (!value.isNullOrBlank()) {
+                    Text(
+                        value,
+                        modifier = valueAnchor,
+                        fontSize = 13.sp,
+                        color = onSurfaceMuted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            },
         )
-        Row(
-            modifier = valueAnchor,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (!value.isNullOrBlank()) {
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = value,
-                    fontSize = 13.sp,
-                    color = onSurfaceMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (toggle != null) app.qsmusic.core.designsystem.component.QsSwitch(toggle)
-            if (showChevron) {
-                Spacer(Modifier.width(6.dp))
-                Icon(
-                    painterResource(R.drawable.ic_chevron_right),
-                    contentDescription = null,
-                    tint = onSurfaceMuted.copy(alpha = 0.72f),
-                    modifier = Modifier.size(14.dp),
-                )
-            }
+        if (toggle != null) {
+            Spacer(Modifier.width(8.dp))
+            app.qsmusic.core.designsystem.component.QsSwitch(toggle, pressed = interaction, offTrack = PlayerPanel.offTrack)
+        }
+        trailing?.invoke()
+        if (toggle == null && showChevron) {
+            Spacer(Modifier.width(6.dp))
+            Icon(
+                painterResource(R.drawable.ic_chevron_right),
+                contentDescription = null,
+                tint = onSurfaceMuted.copy(alpha = 0.72f),
+                modifier = Modifier.size(14.dp),
+            )
         }
     }
 }

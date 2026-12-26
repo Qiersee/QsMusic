@@ -6,6 +6,14 @@ import org.junit.Test
 class SoloistProgressTest {
     private val progress = SoloistProgress("new", 800).apply { resume(100) }
 
+    @Test fun shortAndLongAudioQueuesUseTheSameClock() {
+        assertEquals(4812L, heardPosition(5000, 200, 12, 8000))
+        assertEquals(4500L, heardPosition(5000, 500, 0, 8000))
+        assertEquals(4499L, heardPosition(5000, 501, 0, 8000))
+        assertEquals(0L, heardPosition(1000, 3500, 0, 8000))
+        assertEquals(8000L, heardPosition(8000, 0, 60, 8000))
+    }
+
     @Test fun coldTimeoutFallsBackOnce() {
         assertNull(progress.fallback(9099))
         assertEquals(800L, progress.fallback(9100))

@@ -58,7 +58,7 @@ internal fun preloadSeconds(bitsPerSecond: Long, rebuffering: Boolean): Int = wh
 }
 
 internal fun AppSettings.canOffload() =
-    powerSaving && !eqEnabled && !loudnessNormalization && crossfadeSec == 0
+    powerSaving && (soundScenes.bypass || !soundScenes.mix.active) && !eqEnabled && !loudnessNormalization && crossfadeSec == 0
 
 internal fun exposesAudioFormat(id: String, mime: String?): Boolean =
     mixable(id) || id.startsWith("bilibili:", true) ||

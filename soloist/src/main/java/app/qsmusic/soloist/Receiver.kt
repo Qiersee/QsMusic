@@ -77,6 +77,7 @@ class Receiver : Service() {
     private var requested = ""
     private var seekAfterStart = 0L
     private var playing = false
+    private var nearEnd = false
     private var failed = false
     private var setup = false
     private var announcement: Pair<Int, String>? = null
@@ -106,6 +107,7 @@ class Receiver : Service() {
                         putString("tier", tier)
                         putInt("depth", depth)
                         putLong("queued", sound.delayMs())
+                        putLong("observed", SystemClock.elapsedRealtime())
                     }
                 }
             })
@@ -115,25 +117,25 @@ class Receiver : Service() {
     private val binder = Messenger(Handler(Looper.getMainLooper()) { msg ->
         if (msg.sendingUid == applicationInfo.uid && msg.what == 10) {
             setup = true
-            sound.allowed = true
+            if (requested.isEmpty()) sound.allowed = true
             refreshPairing()
         } else if (msg.sendingUid == applicationInfo.uid) {
             if (msg.what in 2..8 && reply?.binder != msg.replyTo?.binder) return@Handler true
             when (msg.what) {
                 1 -> {
                     val next = msg.data.getString("id").orEmpty()
-                    val follow = next == continuing && playing && connected
+                    val follow = next == continuing && playing && connected && sound.allowed
                     continuing = null
                     handoff?.cancel()
                     queue = QueueBridge()
                     tier = ""
                     depth = 0
-                    if (!follow && requested.isNotEmpty()) sound.silence()
+                    if (!follow && sound.allowed) sound.silence()
+                    nearEnd = false
                     reply = msg.replyTo
                     requested = next
                     seekAfterStart = msg.data.getLong("position")
                     sound.gain = msg.data.getFloat("gain", 1f).coerceIn(0f, 1f)
-                    sound.allowed = true
                     playing = true
                     if (failed || !requested.matches(Regex("[a-zA-Z0-9]{22}"))) reportFailure()
                     else if (follow) {
@@ -149,7 +151,7 @@ class Receiver : Service() {
                 }
                 2 -> { handoff?.cancel(); probe?.cancel(); playing = false; poll?.cancel(); sound.silence(); command("pause") }
                 3 -> {
-                    sound.allowed = true
+                    // Wait for the transport to confirm the requested URI before resuming PCM.
                     playing = true
                     if (connected) { command("play"); watchPlayback(); probeState() }
                 }
@@ -199,13 +201,14 @@ class Receiver : Service() {
         if (!playing || requested.isEmpty()) return
         command("play", uri = "spotify:track:$requested")
         watchPlayback()
+        probeState()
     }
 
     private fun watchPlayback() {
         poll?.cancel()
         poll = scope.launch {
             while (isActive) {
-                delay(500)
+                delay(if (nearEnd || !sound.allowed) 125 else 400)
                 if (playing) command("get_state")
             }
         }
@@ -249,8 +252,15 @@ class Receiver : Service() {
             }
             "playback_state" -> {
                 if (!playing || e.optString("status") != "playing") return
-                val item = e.optJSONObject("item") ?: return
-                if (item.optString("uri") != "spotify:track:$requested") return
+                val item = e.optJSONObject("item")
+                val uri = item?.optString("uri")
+                // An inspected queue is not permission to play it. Only message 8
+                // authorizes the short natural handoff while the new owner binds.
+                if (item == null || !acceptsPlaybackUri(uri, requested, continuing)) {
+                    if (sound.allowed) sound.silence()
+                    return
+                }
+                if (reply == null) return
                 handoff?.cancel()
                 e.optJSONObject("audio_quality")?.let { quality ->
                     tier = quality.optString("tier")
@@ -261,12 +271,14 @@ class Receiver : Service() {
                     seekAfterStart = 0
                     return
                 }
+                sound.allowed = true
                 val p = e.optJSONObject("position") ?: return
                 if (SystemClock.elapsedRealtime() - sound.lastWrite !in 0..2000 || sound.lastWrite == 0L) return
                 val now = System.currentTimeMillis()
                 val duration = item.optJSONObject("decorations")?.optJSONObject("playback")?.optLong("duration_ms") ?: 0L
                 if (p.optDouble("speed", 1.0) <= 0.0) return
                 val position = Frames.position(now, p.optLong("position_ms"), p.optLong("timestamp_ms", now), duration)
+                nearEnd = duration > 0 && duration - position <= 3000L
                 if (reply != null && queue.inspect(SoloistTimeline.next(requested), duration - position,
                         e.optJSONObject("available_actions")?.has("add_to_queue") == true)) command("get_queue")
                 respond(2, requested, position, duration)

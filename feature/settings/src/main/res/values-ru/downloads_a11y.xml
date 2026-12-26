@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="download_cancel_for">Отменить загрузку «%1$s»</string>
+    <string name="download_state_waiting">Ожидание</string>
+    <string name="download_state_progress">%1$d%%</string>
+    <string name="download_state_indeterminate">Загрузка…</string>
+    <string name="download_cancel_done">Загрузка «%1$s» отменена</string>
+    <string name="download_cancel_already_done">«%1$s» уже загружен; файл сохранён</string>
+    <string name="download_cancel_failed">Не удалось отменить «%1$s»</string>
+    <string name="download_retry_for">Повторить загрузку «%1$s»</string>
+</resources>

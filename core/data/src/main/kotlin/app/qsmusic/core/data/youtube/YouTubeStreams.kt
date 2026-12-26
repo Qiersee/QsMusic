@@ -110,10 +110,11 @@ class YouTubeStreams @Inject constructor() {
         }
         val status = root["playabilityStatus"]?.jsonObject?.get("status")?.jsonPrimitive?.contentOrNull
         if (status != "OK") {
-
             visitor = null
             throw IOException("playability $status")
         }
+        val reportedId = root["videoDetails"]?.jsonObject?.get("videoId")?.jsonPrimitive?.contentOrNull
+        if (!reportedId.isNullOrBlank() && reportedId != videoId) throw IOException("Unexpected video")
         val formats = root["streamingData"]?.jsonObject?.get("adaptiveFormats") as? JsonArray ?: throw IOException("no formats")
         val best = formats.mapNotNull { it as? JsonObject }
             .filter { it["mimeType"]?.jsonPrimitive?.contentOrNull?.startsWith("audio/") == true }

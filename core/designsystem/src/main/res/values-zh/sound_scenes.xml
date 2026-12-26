@@ -1,0 +1,19 @@
+<resources>
+    <string name="scene_title">音效</string>
+    <string name="scene_mix">全曲</string>
+    <string name="scene_vocal">人声</string>
+    <string name="scene_backing">伴奏</string>
+    <string name="scene_room">房间</string>
+    <string name="scene_hall">音乐厅</string>
+    <string name="scene_air">空灵</string>
+    <string name="scene_echo">回声</string>
+    <string name="scene_warm">暖声</string>
+    <string name="scene_clear">清透</string>
+    <string name="scene_intensity">强度</string>
+    <string name="scene_master">音效总开关</string>
+    <string name="scene_scope">生效范围</string>
+    <string name="scene_global">全局</string>
+    <string name="scene_track">本曲</string>
+    <string name="scene_remember">记忆此曲设置并保持开启</string>
+    <string name="scene_preset">预设</string>
+</resources>

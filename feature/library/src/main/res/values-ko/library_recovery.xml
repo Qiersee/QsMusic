@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_scan_local">로컬 음악 스캔</string>
+    <string name="library_action_edit">편집</string>
+    <string name="library_action_remove">제거</string>
+    <string name="library_playlist_empty_title">이 재생목록에 아직 곡이 없습니다</string>
+    <string name="library_playlist_filter_empty_title">이 재생목록에 일치하는 곡이 없습니다</string>
+    <plurals name="library_playlist_filter_empty_count">
+        <item quantity="other">전체 %d곡 중 0곡 일치</item>
+    </plurals>
+    <string name="library_local_perm_title">오디오 접근 권한이 필요합니다</string>
+    <string name="library_local_perm_subtitle">기기의 로컬 음악을 스캔하려면 권한을 허용하세요.</string>
+    <string name="library_local_perm_settings_subtitle">설정에서 오디오 접근을 허용하면 로컬 음악을 스캔할 수 있습니다.</string>
+    <string name="library_local_grant_access">권한 허용</string>
+    <string name="library_local_empty">로컬 음악을 찾을 수 없습니다</string>
+    <plurals name="library_local_found">
+        <item quantity="other">로컬 음악 %d곡을 찾았습니다</item>
+    </plurals>
+    <string name="library_local_scan_failed">로컬 음악을 스캔할 수 없습니다</string>
+    <string name="library_local_scan_failed_cached">이전 스캔된 로컬 음악을 표시 중입니다</string>
+    <string name="library_local_retry_scan">다시 스캔</string>
+    <string name="library_refresh_failed_cached">저장된 재생목록을 표시 중입니다</string>
+    <string name="library_playlist_refresh_failed">저장된 곡을 표시 중입니다</string>
+</resources>

@@ -43,6 +43,16 @@ class ListeningOptionsTest {
         assertEquals(18000000L, bufferTargetUs(6000000, 1f))
     }
 
+    @Test fun darkToneIsOptInAndRoundTripsWithoutChangingTheSeed() {
+        val vivid = Personalization(accent = "1CB7E4")
+        assertFalse(vivid.softenDarkAccent)
+        val soft = vivid.copy(softenDarkAccent = true)
+        val json = ThemeFile.encode(soft)
+        assertEquals(soft, ThemeFile.decode(json))
+        val legacy = json.replace("\"softenDarkAccent\":true,", "")
+        assertEquals(vivid, ThemeFile.decode(legacy))
+    }
+
     @Test fun themeRoundTrip() {
         val theme = Personalization(accent = "9245AB", player = app.qsmusic.core.model.PlayerStyle(compactCover = true))
         val text = ThemeFile.encode(theme)

@@ -143,8 +143,36 @@ class OfflineCache @Inject constructor(
         override fun createDataSource(): DataSource = TaggingDataSource(upstream)
     }
 
+    // Exclude local/cache reads and first-byte latency. Measure in bounded windows
+    // so a long track can inform preloading before the entire file has arrived.
+    private inner class PlaybackSpeed : TransferListener {
+        private var since = 0L
+        private var bytes = 0L
+        private var network = -1L
+        override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+        override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+            network = if (isNetwork) settings.networkId() else -1L
+            since = android.os.SystemClock.elapsedRealtime()
+            bytes = 0
+        }
+        override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
+            if (!isNetwork || network == -1L) return
+            bytes += bytesTransferred
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - since >= 800 && bytes >= 32_768) flush(now)
+        }
+        override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+            if (isNetwork && bytes >= 32_768) flush(android.os.SystemClock.elapsedRealtime())
+        }
+        private fun flush(now: Long) {
+            settings.sampleSpeed(network, bytes, now - since)
+            bytes = 0
+            since = now
+        }
+    }
+
     private inner class TaggingDataSource(private val upstream: DataSource.Factory) : DataSource {
-        private val listeners = mutableListOf<TransferListener>()
+        private val listeners = mutableListOf<TransferListener>(PlaybackSpeed())
         private var active: DataSource? = null
         private var selected: Pair<Uri, AudioQuality>? = null
         private var external: Pair<Uri, String>? = null
@@ -161,8 +189,10 @@ class OfflineCache @Inject constructor(
                 active = plain
                 return plain.open(dataSpec)
             }
-            val manual = settings.sessionQuality.value
-            val want = manual ?: wanted(s)
+            val decision = settings.playbackQuality(s, source)
+            val manual = decision.tier.takeIf { decision.manual }
+            val want = if (decision.automatic || decision.manual || !s.cacheEnabled) decision.tier
+                else s.cacheQuality ?: decision.tier
             val lx = app.qsmusic.core.data.lx.LxSources
             lx.init(context)
             val continuing = dataSpec.position > 0 && external?.first == uri

@@ -1,0 +1,11 @@
+<resources>
+    <string name="soften_dark_accent">Снизить насыщенность темы в тёмном режиме</string>
+    <string name="notice_update">Нажмите для обновления</string>
+    <string name="notice_reply">Нажмите, чтобы прочитать ответ</string>
+    <string name="notice_actions">Нажмите для выбора действия</string>
+    <string name="notice_problem">Ошибка воспроизведения</string>
+    <string name="notice_logs">Посмотреть журнал</string>
+    <string name="notice_feedback">Отправить отзыв</string>
+    <string name="notice_help">Как решить проблему</string>
+    <string name="notice_advice">Проверьте соединение и повторите попытку. Если ошибка повторяется, проверьте вход в аккаунт или выберите другой источник.</string>
+</resources>

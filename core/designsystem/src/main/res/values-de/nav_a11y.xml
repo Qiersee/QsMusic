@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_menu_collapsed">Eingeklappt, erweiterbar</string>
+    <string name="nav_menu_expanded">Navigationsmenü geöffnet</string>
+    <string name="mini_player_open">Player öffnen</string>
+    <string name="mini_player_playing">Wiedergabe läuft</string>
+    <string name="mini_player_paused">Pausiert</string>
+    <string name="mini_player_no_previous">Kein vorheriger Titel</string>
+    <string name="mini_player_no_next">Kein nächster Titel</string>
+</resources>

@@ -1,7 +1,6 @@
 // Adapted from Kyant0/AndroidLiquidGlass LiquidBottomTabs.kt (Apache-2.0), Backdrop catalog,
-
+// via the MorningOS port (press-anywhere tracking).
 // https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/components/LiquidBottomTabs.kt
-
 package app.qsmusic.core.designsystem.component.liquid
 
 import app.qsmusic.core.designsystem.theme.QsText as Text
@@ -47,10 +46,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import app.qsmusic.core.designsystem.component.qsFocusRing
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -84,10 +85,16 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sign
 
+/** The tab bar is the original catalog component scaled down uniformly to this factor. */
 const val LiquidTabScale = 0.9f
 
 private val S = LiquidTabScale
 
+/**
+ * Floating liquid-glass tab bar: a refractive capsule with a sliding glass bubble.
+ * Pressing anywhere on the bar sends the bubble under the finger; it follows while held and
+ * settles on the nearest tab on release.
+ */
 @Composable
 fun LiquidBottomTabs(
     tabs: List<GlassTab>,
@@ -95,9 +102,12 @@ fun LiquidBottomTabs(
     onSelect: (Int) -> Unit,
     backdrop: Backdrop,
     modifier: Modifier = Modifier,
+    barHeight: androidx.compose.ui.unit.Dp = (64f * S).dp,
 ) {
     val tabsCount = tabs.size
     if (tabsCount == 0) return
+    val effectiveBarHeight = barHeight.coerceAtLeast((64f * S).dp)
+    val effectiveInnerHeight = (effectiveBarHeight - (8f * S).dp).coerceAtLeast((56f * S).dp)
     val colors = Qs.colors
     val legacy = android.os.Build.VERSION.SDK_INT < 31
     val accentColor = colors.accent
@@ -138,7 +148,6 @@ fun LiquidBottomTabs(
                     currentIndex = target
                     animateToValue(target.toFloat())
                     animationScope.launch { offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f)) }
-
                     latestCommit.value(target)
                 },
                 onDrag = { _, dragAmount ->
@@ -150,7 +159,7 @@ fun LiquidBottomTabs(
                 },
             )
         }
-
+        // Follow outside changes (back navigation).
         LaunchedEffect(Unit) {
             snapshotFlow { latestSelection.value }.collectLatest {
                 currentIndex = it
@@ -173,7 +182,7 @@ fun LiquidBottomTabs(
 
         val row: @Composable RowScope.(mirrored: Boolean) -> Unit = { mirrored ->
             tabs.forEachIndexed { index, tab ->
-
+                // Only the icon the bubble is over gets the accent colour, blended by overlap.
                 val inside = (1f - abs(drag.value - index)).coerceIn(0f, 1f)
                 val tint = if (mirrored) Color.White else lerpColor(colors.label, accentColor, inside)
                 Column(
@@ -181,10 +190,11 @@ fun LiquidBottomTabs(
                         .weight(1f)
                         .fillMaxHeight()
                         .then(
-                            if (mirrored) Modifier
+                            if (mirrored) Modifier.clearAndSetSemantics {}.focusProperties { canFocus = false }
                             else Modifier
+                                .qsFocusRing(Capsule())
                                 .selectable(index == selectedIndex, interactionSource = null, indication = null, role = Role.Tab) { onSelect(index) }
-                                .semantics { contentDescription = tab.label },
+                                .semantics(mergeDescendants = true) { contentDescription = tab.contentDescription },
                         )
                         .graphicsLayer {
                             val scale = if (mirrored) lerp(1f, 1.2f, drag.pressProgress) else 1f
@@ -198,18 +208,20 @@ fun LiquidBottomTabs(
                         tab.label,
                         color = tint,
                         style = TextStyle(
-                            fontSize = ((if (tab.label.length > 9) 9f else 10.5f) * S).sp,
-                            lineHeight = (12f * S).sp,
+                            fontSize = 10.sp,
+                            lineHeight = 12.sp,
                             fontWeight = FontWeight.Medium,
                             platformStyle = PlatformTextStyle(includeFontPadding = false),
                         ),
                         maxLines = 1,
                         softWrap = false,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                 }
             }
         }
 
+        // The bar itself.
         Row(
             Modifier
                 .graphicsLayer { translationX = panelOffset }
@@ -229,12 +241,13 @@ fun LiquidBottomTabs(
                     onDrawSurface = { if (legacy) drawFrostedTint(colors.background, level = level) else drawRect(containerColor) },
                 )
                 .then(highlight.modifier)
-                .height((64f * S).dp)
+                .height(effectiveBarHeight)
                 .fillMaxWidth()
                 .padding((4f * S).dp),
             verticalAlignment = Alignment.CenterVertically,
         ) { row(false) }
 
+        // Invisible accent-tinted copy of the icons; the bubble refracts it, so icons under it turn accent.
         if (!legacy) Row(
             Modifier
                 .clearAndSetSemantics {}
@@ -254,13 +267,14 @@ fun LiquidBottomTabs(
                     onDrawSurface = { drawRect(containerColor) },
                 )
                 .then(highlight.modifier)
-                .height((56f * S).dp)
+                .height(effectiveInnerHeight)
                 .fillMaxWidth()
                 .padding(horizontal = (4f * S).dp)
                 .graphicsLayer(colorFilter = ColorFilter.tint(accentColor)),
             verticalAlignment = Alignment.CenterVertically,
         ) { row(true) }
 
+        // The glass bubble.
         Box(
             Modifier
                 .padding(horizontal = (4f * S).dp)
@@ -293,10 +307,13 @@ fun LiquidBottomTabs(
                         if (legacy) drawRect(colors.accent.copy(alpha = 0.09f + progress * 0.09f))
                     },
                 )
-                .height((56f * S).dp)
+                .height(effectiveInnerHeight)
                 .fillMaxWidth(1f / tabsCount),
         )
 
+        // Whole-bar gesture layer: press anywhere and the bubble jumps under the finger and follows it.
+        // Consumed in the Initial pass so the tabs' own clicks don't navigate twice; screen readers
+        // still use the tabs' semantics.
         Box(
             Modifier
                 .matchParentSize()
@@ -317,7 +334,7 @@ fun LiquidBottomTabs(
                             change.consume()
                             if (!change.pressed) break
                             val x = change.position.x
-
+                            // Past either end the whole bar is pulled along a little.
                             val over = x - x.fastCoerceIn(0f, size.width.toFloat())
                             animationScope.launch { offsetAnimation.snapTo(over * 0.3f) }
                             drag.updateValue(valueAt(x))

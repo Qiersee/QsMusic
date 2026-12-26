@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="slider_playback_progress">再生位置</string>
+    <string name="slider_playback_state">%1$s / %2$s</string>
+    <string name="slider_seek_unavailable">シークできません</string>
+    <string name="slider_time_sec">%1$d 秒</string>
+    <string name="slider_time_min_sec">%1$d 分 %2$d 秒</string>
+    <string name="slider_time_hour_min_sec">%1$d 時間 %2$d 分 %3$d 秒</string>
+    <string name="slider_media_volume">メディア音量</string>
+    <string name="slider_volume_step">%2$d 段階中 %1$d</string>
+    <string name="slider_volume_fixed">固定音量デバイスです</string>
+    <string name="slider_vocals_label">ボーカル音量</string>
+    <string name="slider_accompaniment_label">伴奏音量</string>
+    <string name="slider_vocal_disabled">ボーカル分離はオフです</string>
+</resources>

@@ -1,0 +1,4 @@
+<resources>
+    <string name="playlist_appearance">歌单外观</string>
+    <string name="track_blur">切歌模糊过渡</string>
+</resources>

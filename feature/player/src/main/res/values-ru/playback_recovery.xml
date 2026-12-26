@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="playback_switch_source">Сменить источник</string>
+    <string name="playback_selection_failed">Не удалось воспроизвести «%s»</string>
+    <string name="playback_selection_sign_in">Войдите в %1$s, чтобы воспроизвести «%2$s»</string>
+    <string name="playback_notice_skipped_segment">Пропущен немузыкальный фрагмент</string>
+</resources>

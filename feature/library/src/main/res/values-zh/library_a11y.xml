@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_more_actions">更多操作</string>
+    <string name="library_more_actions_for">%1$s 的更多操作</string>
+    <string name="library_edit">编辑</string>
+    <string name="library_move_earlier">前移一位</string>
+    <string name="library_move_later">后移一位</string>
+    <string name="library_move_up">上移</string>
+    <string name="library_move_down">下移</string>
+    <string name="library_position_of">第 %1$d 位，共 %2$d 项</string>
+    <string name="library_moved_to">已移动到第 %1$d 位，共 %2$d 项</string>
+</resources>

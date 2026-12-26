@@ -1,5 +1,6 @@
 package app.qsmusic.feature.settings
 
+import app.qsmusic.core.model.UiText
 import app.qsmusic.core.designsystem.theme.QsText as Text
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -50,11 +51,27 @@ import app.qsmusic.core.designsystem.component.SettingsDivider
 import app.qsmusic.core.designsystem.component.SettingsGroup
 import app.qsmusic.core.designsystem.component.SettingsRow
 import app.qsmusic.core.designsystem.component.SettingsSwitchRow
+import app.qsmusic.core.designsystem.component.quantizeEqBandDb
+import app.qsmusic.core.designsystem.component.qsAdjustableSlider
 import app.qsmusic.core.designsystem.theme.Qs
+import app.qsmusic.feature.settings.R as SettingsR
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val BAND_LABELS = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
+
+internal fun app.qsmusic.core.data.player.EqPresetDef.localizedName(): String = when (id) {
+    "Flat" -> UiText.EqFlat()
+    "Pop" -> UiText.EqPop()
+    "Rock" -> UiText.EqRock()
+    "Vocal" -> UiText.EqVocal()
+    "Bass" -> UiText.EqBass()
+    "Classical" -> UiText.EqClassical()
+    "Electronic" -> UiText.EqElectronic()
+    else -> label
+}
 
 @Composable
 fun EqualizerScreen(
@@ -70,9 +87,9 @@ fun EqualizerScreen(
         }
     }
 
-    SettingsPage("均衡器", contentPadding, onBack) {
+    SettingsPage(UiText.EqTitle(), contentPadding, onBack) {
         SettingsGroup {
-            SettingsSwitchRow("启用均衡器", settings.eqEnabled, viewModel::setEqEnabled)
+            SettingsSwitchRow(UiText.EqEnable(), settings.eqEnabled, viewModel::setEqEnabled)
         }
 
         Column(
@@ -82,7 +99,7 @@ fun EqualizerScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                "预设",
+                UiText.EqPreset(),
                 style = MaterialTheme.typography.labelLarge,
                 color = Qs.colors.secondaryLabel,
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -98,7 +115,7 @@ fun EqualizerScreen(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(18.dp))
-                            .background(if (selected) Qs.colors.accent else Qs.colors.secondaryBackground)
+                            .background(if (selected) Qs.colors.action else Qs.colors.secondaryBackground)
                             .clickable(enabled = settings.eqEnabled) {
                                 localBands = preset.bands
                                 viewModel.setEqPreset(preset.id, preset.bands)
@@ -106,11 +123,11 @@ fun EqualizerScreen(
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                     ) {
                         Text(
-                            preset.label,
+                            preset.localizedName(),
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                             ),
-                            color = if (selected) Color.White else Qs.colors.label,
+                            color = if (selected) Qs.colors.onAction else Qs.colors.label,
                         )
                     }
                 }
@@ -118,13 +135,13 @@ fun EqualizerScreen(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(18.dp))
-                            .background(Qs.colors.accent)
+                            .background(Qs.colors.action)
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                     ) {
                         Text(
-                            "自定义",
+                            UiText.CustomTimer(),
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White,
+                            color = Qs.colors.onAction,
                         )
                     }
                 }
@@ -148,7 +165,7 @@ fun EqualizerScreen(
                         Text(
                             text = text,
                             fontSize = 10.sp,
-                            color = if (abs(db) > 0.1f) Qs.colors.accent else Qs.colors.tertiaryLabel,
+                            color = if (abs(db) > 0.1f) Qs.colors.action else Qs.colors.tertiaryLabel,
                             textAlign = TextAlign.Center,
                             maxLines = 1,
                             modifier = Modifier.weight(1f),
@@ -158,10 +175,9 @@ fun EqualizerScreen(
 
                 Spacer(Modifier.height(8.dp))
 
-                val accent = Qs.colors.accent
+                val accent = Qs.colors.action
                 val trackBg = Qs.colors.fill
                 val hairline = Qs.colors.separator
-                val knobFill = if (Qs.colors.isDark) Color(0xFFF2F2F7) else Color.White
 
                 Box(
                     modifier = Modifier
@@ -203,20 +219,43 @@ fun EqualizerScreen(
                         }
                     }
 
+                    val disabledHint = stringResource(SettingsR.string.eq_disabled_hint)
+                    val resetBandLabel = stringResource(SettingsR.string.eq_reset_band)
                     Row(modifier = Modifier.fillMaxSize()) {
                         localBands.forEachIndexed { idx, db ->
+                            val rawFreq = BAND_LABELS.getOrElse(idx) { "${idx + 1}" }
+                            val freqLabel = if (rawFreq.endsWith("k", ignoreCase = true)) {
+                                stringResource(SettingsR.string.eq_band_khz, rawFreq.dropLast(1))
+                            } else {
+                                stringResource(SettingsR.string.eq_band_hz, rawFreq)
+                            }
+                            val gainNumber = when {
+                                abs(db) < 0.05f -> "0"
+                                db > 0f -> if (db % 1f == 0f) "+${db.toInt()}" else "+%.1f".format(db)
+                                else -> if (db % 1f == 0f) "${db.toInt()}" else "%.1f".format(db)
+                            }
+                            val gainState = stringResource(SettingsR.string.eq_gain_db, gainNumber)
                             BandSliderColumn(
                                 db = db,
+                                freqLabel = freqLabel,
+                                gainState = gainState,
+                                disabledHint = disabledHint,
+                                resetBandLabel = resetBandLabel,
                                 enabled = settings.eqEnabled,
                                 accent = accent,
                                 trackBg = trackBg,
-                                knobFill = knobFill,
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight(),
-                                onChange = { nextDb ->
+                                onTouchChange = { nextDb ->
                                     val snapped = if (abs(nextDb) < 0.45f) 0f else (nextDb * 2f).roundToInt() / 2f
                                     val updated = localBands.toMutableList().apply { this[idx] = snapped.coerceIn(-12f, 12f) }
+                                    localBands = updated
+                                    viewModel.setEqBands(updated)
+                                },
+                                onDiscreteChange = { nextDb ->
+                                    val quantized = quantizeEqBandDb(nextDb)
+                                    val updated = localBands.toMutableList().apply { this[idx] = quantized }
                                     localBands = updated
                                     viewModel.setEqBands(updated)
                                 },
@@ -244,7 +283,7 @@ fun EqualizerScreen(
 
         SettingsGroup {
             SettingsRow(
-                title = "重置为平直",
+                title = UiText.EqReset(),
                 onClick = {
                     val flat = List(10) { 0f }
                     localBands = flat
@@ -258,22 +297,51 @@ fun EqualizerScreen(
 @Composable
 private fun BandSliderColumn(
     db: Float,
+    freqLabel: String,
+    gainState: String,
+    disabledHint: String,
+    resetBandLabel: String,
     enabled: Boolean,
     accent: Color,
     trackBg: Color,
-    knobFill: Color,
     modifier: Modifier,
-    onChange: (Float) -> Unit,
+    onTouchChange: (Float) -> Unit,
+    onDiscreteChange: (Float) -> Unit,
 ) {
+    val (press, growth) = app.qsmusic.core.designsystem.component.rememberBarPress(enabled)
+    val resetActions = remember(db, enabled, resetBandLabel) {
+        if (enabled && abs(db) > 0.05f) {
+            listOf(CustomAccessibilityAction(resetBandLabel) { onDiscreteChange(0f); true })
+        } else {
+            emptyList()
+        }
+    }
     Box(
         modifier = modifier
+            .then(press)
+            .qsAdjustableSlider(
+                label = freqLabel,
+                value = db,
+                valueRange = -12f..12f,
+                steps = 47,
+                stepSize = 0.5f,
+                stateText = gainState,
+                enabled = enabled,
+                disabledReason = disabledHint,
+                vertical = true,
+                snapTarget = 0f,
+                snapEpsilon = 0.2f,
+                extraCustomActions = resetActions,
+                onSetValue = onDiscreteChange,
+                shape = RoundedCornerShape(10.dp),
+            )
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 val padPx = 14.dp.toPx()
                 detectTapGestures { pos ->
                     val usable = (size.height - padPx * 2f).coerceAtLeast(1f)
                     val frac = ((pos.y - padPx) / usable).coerceIn(0f, 1f)
-                    onChange(12f - frac * 24f)
+                    onTouchChange(12f - frac * 24f)
                 }
             }
             .pointerInput(enabled) {
@@ -283,7 +351,7 @@ private fun BandSliderColumn(
                     change.consume()
                     val usable = (size.height - padPx * 2f).coerceAtLeast(1f)
                     val frac = ((change.position.y - padPx) / usable).coerceIn(0f, 1f)
-                    onChange(12f - frac * 24f)
+                    onTouchChange(12f - frac * 24f)
                 }
             },
     ) {
@@ -299,18 +367,23 @@ private fun BandSliderColumn(
                 color = trackBg,
                 start = Offset(cx, padV),
                 end = Offset(cx, size.height - padV),
-                strokeWidth = 3.5.dp.toPx(),
+                strokeWidth = (6f + 6f * growth).dp.toPx(),
                 cap = StrokeCap.Round,
             )
             drawLine(
                 color = accent,
                 start = Offset(cx, midY),
                 end = Offset(cx, knobY),
-                strokeWidth = 3.5.dp.toPx(),
+                strokeWidth = (6f + 6f * growth).dp.toPx(),
                 cap = StrokeCap.Round,
             )
-            drawCircle(color = accent, radius = 7.dp.toPx(), center = Offset(cx, knobY))
-            drawCircle(color = knobFill, radius = 4.2.dp.toPx(), center = Offset(cx, knobY))
+            val w = (15 + 3 * growth).dp.toPx()
+            val h = (21 + 4 * growth).dp.toPx()
+            val pos = Offset(cx - w / 2, knobY - h / 2)
+            val box = androidx.compose.ui.geometry.Size(w, h)
+            val curve = androidx.compose.ui.geometry.CornerRadius(w / 2)
+            drawRoundRect(Color.Black.copy(.18f), pos + Offset(0f, 1.dp.toPx()), box, curve)
+            drawRoundRect(Color.White, pos, box, curve)
         }
     }
 }

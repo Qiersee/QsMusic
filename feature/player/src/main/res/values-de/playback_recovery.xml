@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="playback_switch_source">Quelle wechseln</string>
+    <string name="playback_selection_failed">„%s“ konnte nicht abgespielt werden</string>
+    <string name="playback_selection_sign_in">Bei %1$s anmelden, um „%2$s“ abzuspielen</string>
+    <string name="playback_notice_skipped_segment">Nicht-Musik-Abschnitt übersprungen</string>
+</resources>

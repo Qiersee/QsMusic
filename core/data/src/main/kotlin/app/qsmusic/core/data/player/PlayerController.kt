@@ -7,8 +7,8 @@ import app.qsmusic.core.model.UiText
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
-import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -62,6 +62,7 @@ class PlayerController @Inject constructor(
     private val bilibili: app.qsmusic.core.data.bilibili.BilibiliApi,
     private val bilibiliEnricher: app.qsmusic.core.data.bilibili.BilibiliMetadataEnricher,
     private val sponsorBlock: app.qsmusic.core.data.bilibili.BilibiliSponsorBlock,
+    private val vocalSeparation: app.qsmusic.core.data.vocal.VocalSeparationManager,
 ) {
     @Volatile private var currentSettings = AppSettings()
 
@@ -87,6 +88,14 @@ class PlayerController @Inject constructor(
 
     private val _state = MutableStateFlow(PlaybackState())
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
+
+    private val _queueVersion = MutableStateFlow(0L)
+    val queueVersion: StateFlow<Long> = _queueVersion.asStateFlow()
+    private val _canEditQueue = MutableStateFlow(false)
+    val canEditQueue: StateFlow<Boolean> = _canEditQueue.asStateFlow()
+    private var lastPublishedQueueKeys: List<String> = emptyList()
+    private var lastPublishedIndex: Int = -1
+    private val queueClearExecutor = QueueClearExecutor()
 
     private val _sleepTimer = MutableStateFlow<Int?>(null)
     val sleepTimer: StateFlow<Int?> = _sleepTimer.asStateFlow()
@@ -137,6 +146,7 @@ class PlayerController @Inject constructor(
     private var recoveryJob: Job? = null
     private var replacementKey: String? = null
     private var queueJob: Job? = null
+    private val failureTracker = PlaybackFailureTracker()
 
     private var recoveryOrigin: Track? = null
     private val tried = mutableSetOf<String>()
@@ -159,17 +169,59 @@ class PlayerController @Inject constructor(
         if (clearSkips) skippedIndices.clear()
     }
 
-    private fun webError(source: Source, wanted: String?, failed: Boolean, message: String) {
+    private fun webError(source: Source, wanted: String?, failed: Boolean, error: app.qsmusic.core.model.DiagnosticDetail) {
         val c = controller
-        if (c == null || wanted == null || c.currentMediaItem?.mediaId != source.name.lowercase() + ":" + wanted) {
-            if (wanted == null && state.value.track?.source == source) _state.update { it.copy(error = message) }
+        val currentKey = c?.currentMediaItem?.mediaId
+        val expectedKey = wanted?.let { source.name.lowercase() + ":" + it }
+        if (c == null || expectedKey == null || currentKey != expectedKey) {
+            return
+        }
+        val track = tracksByKey[currentKey] ?: c.currentMediaItem?.toFallbackTrack()
+        val detail = error.copy(source = source)
+        if (source == Source.Spotify && spotifyEngine.blockRecovery) {
+            recoveryJob?.cancel()
+            waitingForWeb = false
+            c.pause()
+            val f = track?.let {
+                failureTracker.recordCurrentTrackFailure(
+                    trackKey = it.key,
+                    trackTitle = it.title,
+                    source = it.source,
+                    detail = detail,
+                    canReload = true,
+                    canSwitchSource = false,
+                )
+            }
+            _state.update { it.copy(isBuffering = false, failure = f ?: it.failure) }
             return
         }
         if (!c.playWhenReady && !failed && !waitingForWeb) {
-            _state.update { it.copy(error = message) }
+            val f = track?.let {
+                failureTracker.recordCurrentTrackFailure(
+                    trackKey = it.key,
+                    trackTitle = it.title,
+                    source = it.source,
+                    detail = detail,
+                    canReload = true,
+                    canSwitchSource = true,
+                )
+            }
+            _state.update { it.copy(failure = f ?: it.failure) }
             return
         }
-        if (!recoverPlayback(message, web = true)) _state.update { it.copy(error = message) }
+        if (!recoverPlayback(detail = detail, web = true)) {
+            val f = track?.let {
+                failureTracker.recordCurrentTrackFailure(
+                    trackKey = it.key,
+                    trackTitle = it.title,
+                    source = it.source,
+                    detail = detail,
+                    canReload = true,
+                    canSwitchSource = true,
+                )
+            }
+            _state.update { it.copy(failure = f ?: it.failure) }
+        }
     }
 
     private fun monitorBuffer(c: MediaController) {
@@ -186,18 +238,29 @@ class PlayerController @Inject constructor(
             if (c !== controller || !c.isConnected || c.currentMediaItemIndex != index ||
                 c.currentMediaItem?.mediaId != key || c.playbackState != Player.STATE_BUFFERING ||
                 !c.playWhenReady || !currentSettings.autoSkipUnavailable) return@launch
-            recoverPlayback(UiText.PlaybackFailed(), stalled = true)
+            val track = tracksByKey[key] ?: c.currentMediaItem?.toFallbackTrack()
+            recoverPlayback(
+                detail = app.qsmusic.core.model.DiagnosticDetail(track?.source, app.qsmusic.core.model.FailureKind.Timeout),
+                stalled = true,
+            )
         }
     }
 
-    private fun recoverPlayback(message: String, web: Boolean = false, stalled: Boolean = false): Boolean {
+    private fun recoverPlayback(
+        detail: app.qsmusic.core.model.DiagnosticDetail? = null,
+        web: Boolean = false,
+        stalled: Boolean = false,
+    ): Boolean {
         val c = controller ?: return false
         val key = c.currentMediaItem?.mediaId ?: return false
         val track = tracksByKey[key] ?: c.currentMediaItem?.toFallbackTrack() ?: return false
+        if (track.source == Source.Spotify && spotifyEngine.blockRecovery) return false
         if ((!c.playWhenReady && !web) || queueJob?.isActive == true) return false
         if (key in tried && recoveryJob?.isActive == true && (waitingForWeb || stalled)) return true
         val origin = recoveryOrigin ?: track
         val index = c.currentMediaItemIndex
+        val opId = failureTracker.activeOperationId
+        val failureDetail = detail ?: app.qsmusic.core.model.DiagnosticDetail(origin.source, app.qsmusic.core.model.FailureKind.Unknown)
         val position = if (web) {
             when (track.source) {
                 Source.Spotify -> spotifyEngine.playback.value.takeIf { it.trackId == track.id }?.positionMs
@@ -219,10 +282,11 @@ class PlayerController @Inject constructor(
         recoveryJob = scope.launch {
             kotlinx.coroutines.yield()
             if (!current()) return@launch
-            mediaTrace.mark(Step.RETRY, ResultCode.BEGIN)
-            _state.update { it.copy(isBuffering = true, error = null) }
-            val match = try {
-                matcher.alternative(origin, targets(), tried.toSet(),
+            val candidates = targets()
+            val match = if (candidates.isEmpty()) null else try {
+                mediaTrace.mark(Step.MATCH, ResultCode.BEGIN)
+                _state.update { it.copy(isBuffering = true, error = null, failure = null) }
+                matcher.alternative(origin, candidates, tried.toSet(),
                     currentSettings.isFeatureEnabled(origin.source, PlatformFeature.Search))
             } finally {
                 if (controller === c && c.currentMediaItem?.mediaId == key)
@@ -230,18 +294,29 @@ class PlayerController @Inject constructor(
             }
             if (!isActive || !current()) return@launch
             if (match != null && match.source in targets() && match.key !in tried && position < match.durationMs) {
+                mediaTrace.mark(Step.MATCH)
                 tracksByKey[match.key] = match
                 replacementKey = match.key
                 waitingForWeb = false
-                _state.update { it.copy(error = null) }
+                failureTracker.beginTrackOperation(match.key)
+                _state.update { it.copy(error = null, failure = null) }
                 c.replaceMediaItem(index, match.toMediaItem())
                 c.seekTo(index, position)
                 c.prepare()
                 c.play()
                 return@launch
             }
-            mediaTrace.mark(Step.RETRY, ResultCode.UNAVAILABLE)
-            _state.update { it.copy(error = message) }
+            if (candidates.isNotEmpty()) mediaTrace.mark(Step.MATCH, ResultCode.UNAVAILABLE)
+            val persistentFailure = failureTracker.recordCurrentTrackFailure(
+                trackKey = key,
+                trackTitle = origin.title,
+                source = origin.source,
+                detail = failureDetail,
+                expectedOperationId = opId.takeIf { it > 0L },
+                canReload = true,
+                canSwitchSource = allowedPlaybackSources().any { it != origin.source },
+            )
+            _state.update { it.copy(failure = persistentFailure ?: it.failure) }
             if (!currentSettings.autoSkipUnavailable) return@launch
             delay((15_000L - (monotonicMs() - failureStarted)).coerceAtLeast(0L))
             if (!isActive || !current() || !currentSettings.autoSkipUnavailable || c.isPlaying) return@launch
@@ -256,7 +331,7 @@ class PlayerController @Inject constructor(
             replacementKey = null
             failureStarted = 0L
             tried.clear()
-            _state.update { it.copy(error = null) }
+            _state.update { it.copy(error = null, failure = null) }
             c.seekTo(next, 0L)
             c.prepare()
             c.play()
@@ -265,6 +340,12 @@ class PlayerController @Inject constructor(
     }
 
     private val listener = object : Player.Listener {
+        private var readyReason = 0
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            readyReason = reason
+        }
+
         override fun onEvents(player: Player, events: Player.Events) {
             if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
                 mediaTrace = PlaybackTrace(Engine.Media3)
@@ -280,7 +361,7 @@ class PlayerController @Inject constructor(
             }
             if (events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED)) {
                 if (!player.playWhenReady && !waitingForWeb) resetRecovery(clearSkips = true)
-                mediaTrace.mark(if (player.playWhenReady) Step.RESUME else Step.PAUSE)
+                mediaTrace.mark(if (player.playWhenReady) Step.RESUME else Step.PAUSE, code = readyReason)
             }
             if (events.contains(Player.EVENT_IS_PLAYING_CHANGED)) {
                 mediaTrace.mark(Step.PLAYING, if (player.isPlaying) ResultCode.OK else ResultCode.WAIT)
@@ -305,32 +386,29 @@ class PlayerController @Inject constructor(
                 in 6000..6999 -> ResultCode.DRM
                 else -> failureKind(error)
             }, error.errorCode)
-            if (recoverPlayback(formatPlaybackError(error))) return
-            _state.update { it.copy(error = formatPlaybackError(error)) }
+            val curTrack = _state.value.track
+            val detail = app.qsmusic.core.data.classifyDataError(error, curTrack?.source)
+            if (recoverPlayback(detail = detail)) return
+            val f = curTrack?.let {
+                failureTracker.recordCurrentTrackFailure(
+                    trackKey = it.key,
+                    trackTitle = it.title,
+                    source = it.source,
+                    detail = detail,
+                    canReload = true,
+                    canSwitchSource = allowedPlaybackSources().any { s -> s != it.source },
+                )
+            }
+            _state.update { it.copy(failure = f ?: it.failure) }
         }
     }
 
-    private fun formatPlaybackError(error: PlaybackException): String {
-        var cur: Throwable? = error.cause ?: error
-        val seen = HashSet<Throwable>()
-        while (cur != null && seen.add(cur)) {
-            if (cur is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
-                return "${UiText.PlaybackFailed()} (HTTP ${cur.responseCode})"
-            }
-            val next = cur.cause
-            if (next == null) break
-            cur = next
-        }
-        val root = cur ?: error
-        return when (root) {
-            is java.net.UnknownHostException,
-            is java.net.ConnectException,
-            is java.net.SocketTimeoutException,
-            is javax.net.ssl.SSLException -> "${UiText.ConnectionFailed()} (${root.javaClass.simpleName})"
-            else -> root.message?.takeIf { it.isNotBlank() && !it.startsWith("java.") }
-                ?: error.cause?.message?.takeIf { it.isNotBlank() && !it.startsWith("java.") }
-                ?: UiText.PlaybackFailed()
-        }
+    private fun selectQueue(items: List<Track>, start: Int, accepts: (Track) -> Boolean): Pair<List<Track>, Int>? {
+        val kept = items.filter(accepts)
+        if (kept.isEmpty()) return null
+        val target = items.getOrNull(start)
+        val index = if (target == null) 0 else kept.indexOfFirst { it === target }.coerceAtLeast(0)
+        return kept to index
     }
 
     private val connection = kotlinx.coroutines.sync.Mutex()
@@ -338,9 +416,19 @@ class PlayerController @Inject constructor(
     private suspend fun controller(): MediaController = connection.withLock {
         controller?.let { return@withLock it }
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
-        val c = MediaController.Builder(context, token).buildAsync().await()
+        val c = MediaController.Builder(context, token)
+            .setListener(object : MediaController.Listener {
+                override fun onDisconnected(disconnected: MediaController) {
+                    if (controller === disconnected) {
+                        controller = null
+                        _canEditQueue.value = false
+                    }
+                }
+            })
+            .buildAsync().await()
         c.addListener(listener)
         controller = c
+        _canEditQueue.value = c.isConnected && c.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS) && queueJob?.isActive != true
         if (c.isPlaying) ensureTicker()
         c
     }
@@ -355,10 +443,12 @@ class PlayerController @Inject constructor(
         if (c.mediaItemCount > 0) return
         val saved = memory.loadSession() ?: return
         if (controller !== c || !c.isConnected || c.mediaItemCount > 0 || queueJob?.isActive == true) return
-        val tracks = saved.tracks.filter { it.source == Source.Netease || it.durationMs > 0 }.ifEmpty { return }
+        val (tracks, index) = selectQueue(saved.tracks, saved.index) {
+            it.source == Source.Netease || it.durationMs > 0
+        } ?: return
         tracks.forEach { tracksByKey[it.key] = it }
         playContext = saved.context
-        c.setMediaItems(tracks.map { it.toMediaItem() }, saved.index.coerceIn(0, tracks.lastIndex), saved.positionMs.coerceAtLeast(0))
+        c.setMediaItems(tracks.map { it.toMediaItem() }, index, saved.positionMs.coerceAtLeast(0L))
     }
 
     fun updateTrackMetadata(updated: Track) {
@@ -378,23 +468,48 @@ class PlayerController @Inject constructor(
         sourceOverride: Source? = null,
         matchUnplayable: Boolean = false,
     ) {
+        val start = tracks.getOrNull(startIndex)
+        if (!matchUnplayable && start != null && start.source == Source.Spotify && !spotifyAuth.loggedIn.value) {
+            val f = failureTracker.recordAttemptedSelectionFailure(
+                trackKey = start.key,
+                trackTitle = start.title,
+                source = start.source,
+                detail = app.qsmusic.core.model.DiagnosticDetail(Source.Spotify, app.qsmusic.core.model.FailureKind.AuthRequired),
+                signInAvailable = true,
+            )
+            _state.update { it.copy(failure = f) }
+            return
+        }
+        if (!matchUnplayable && start != null && start.source == Source.AppleMusic && !appleMusic.loggedIn.value) {
+            val f = failureTracker.recordAttemptedSelectionFailure(
+                trackKey = start.key,
+                trackTitle = start.title,
+                source = start.source,
+                detail = app.qsmusic.core.model.DiagnosticDetail(Source.AppleMusic, app.qsmusic.core.model.FailureKind.AuthRequired),
+                signInAvailable = true,
+            )
+            _state.update { it.copy(failure = f) }
+            return
+        }
+        val (playable, index) = selectQueue(tracks, startIndex) { matchUnplayable || playable(it) } ?: run {
+            if (start != null) {
+                val f = failureTracker.recordAttemptedSelectionFailure(
+                    trackKey = start.key,
+                    trackTitle = start.title,
+                    source = start.source,
+                    detail = app.qsmusic.core.model.DiagnosticDetail(start.source, app.qsmusic.core.model.FailureKind.Unsupported),
+                    signInAvailable = false,
+                )
+                _state.update { it.copy(failure = f) }
+            }
+            return
+        }
         userTriggeredSkip = false
         queueJob?.cancel()
         resetRecovery(clearSkips = true)
         pinJob?.cancel()
         listOverride = sourceOverride
         matchAll = matchUnplayable
-        val playable = if (matchUnplayable) tracks else tracks.filter { playable(it) }
-        val start = tracks.getOrNull(startIndex)
-        if (!matchUnplayable && start != null && start.source == Source.Spotify && !spotifyAuth.loggedIn.value) {
-            _state.update { it.copy(error = UiText.SignInToInSettings("Spotify")) }
-            return
-        }
-        if (!matchUnplayable && start != null && start.source == Source.AppleMusic && !appleMusic.loggedIn.value) {
-            _state.update { it.copy(error = UiText.SignInToInSettings("Apple Music")) }
-            return
-        }
-        if (playable.isEmpty()) return
         if (start != null && start.source == Source.Bilibili && !start.isEnriched) {
             scope.launch {
                 val enriched = runCatching { bilibiliEnricher.enrich(start) }.getOrDefault(start)
@@ -403,7 +518,6 @@ class PlayerController @Inject constructor(
         }
         queueJob = scope.launch {
             val c = controller()
-            val index = playable.indexOfFirst { it.key == start?.key }.coerceAtLeast(0)
             if (context?.kind == PlayContextKind.PlatformQueue || context?.kind == PlayContextKind.HeartMode) {
                 c.shuffleModeEnabled = false
                 c.repeatMode = Player.REPEAT_MODE_OFF
@@ -414,17 +528,28 @@ class PlayerController @Inject constructor(
                 queue.getOrNull(index)?.let { first -> matcher.find(first, targets, 5_000)?.let { m -> queue[index] = m } }
                 if (!isActive) return@launch
                 if (matchUnplayable && queue.getOrNull(index)?.let { playable(it) } != true) {
-                    _state.update { it.copy(error = UiText.CouldnTLoad()) }
+                    val failedTrack = queue.getOrNull(index) ?: start
+                    if (failedTrack != null) {
+                        val f = failureTracker.recordAttemptedSelectionFailure(
+                            trackKey = failedTrack.key,
+                            trackTitle = failedTrack.title,
+                            source = failedTrack.source,
+                            detail = app.qsmusic.core.model.DiagnosticDetail(failedTrack.source, app.qsmusic.core.model.FailureKind.Unsupported),
+                            signInAvailable = false,
+                        )
+                        _state.update { it.copy(failure = f) }
+                    }
                     return@launch
                 }
             }
             playContext = context
             tracksByKey.clear()
             queue.forEach { tracksByKey[it.key] = it }
+            queue.getOrNull(index)?.let { failureTracker.beginTrackOperation(it.key) }
             c.setMediaItems(queue.map { it.toMediaItem() }, index, 0L)
             c.prepare()
             c.play()
-            _state.update { it.copy(error = null, context = context) }
+            _state.update { it.copy(error = null, failure = null, context = context) }
         }
     }
 
@@ -518,9 +643,10 @@ class PlayerController @Inject constructor(
         }
         val fade = currentSettings.fadeDurationSec > 0 && !PlaybackDetails.mixing
         fadeJob?.cancel()
-        if (c.isPlaying) {
-            if (!fade) {
+        if (c.playWhenReady && c.playbackState != Player.STATE_ENDED) {
+            if (!fade || !c.isPlaying) {
                 c.pause()
+                c.volume = 1f
             } else {
                 fadeJob = scope.launch {
                     for (step in 4 downTo 0) {
@@ -579,7 +705,10 @@ class PlayerController @Inject constructor(
     }
     fun next() = withController { resetRecovery(clearSkips = true); queueJob?.cancel(); userTriggeredSkip = true; it.seekToNextMediaItem() }
     fun previous() = withController { resetRecovery(clearSkips = true); queueJob?.cancel(); if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() else it.seekTo(0L) }
-    fun seekTo(positionMs: Long) = withController { it.seekTo(positionMs) }
+    fun seekTo(positionMs: Long) = withController {
+        vocalSeparation.onSeek(positionMs)
+        it.seekTo(positionMs)
+    }
 
     fun toggleHeartMode(onMessage: (String) -> Unit = {}) {
         if (playContext?.kind == PlayContextKind.HeartMode) {
@@ -611,6 +740,14 @@ class PlayerController @Inject constructor(
             playTracks(queue, startIndex = 0, context = PlayContext(UiText.HeartMix(), PlayContextKind.HeartMode))
             onMessage(UiText.HeartMixOn())
         }
+    }
+
+    fun switchStreamQuality(key: String) = withController { c ->
+        if (c.currentMediaItem?.mediaId != key || !QualityHandoff.supported(key)) return@withController
+        c.sendCustomCommand(qualityCommand, android.os.Bundle().apply {
+            putString("key", key)
+            putInt("index", c.currentMediaItemIndex)
+        })
     }
 
     fun reloadCurrentTrack() = withController { c ->
@@ -666,9 +803,105 @@ class PlayerController @Inject constructor(
         }
     }
     fun clearError() = _state.update { it.copy(error = null) }
-    fun playAt(index: Int) = withController { resetRecovery(clearSkips = true); userTriggeredSkip = false; it.seekTo(index, 0L); it.play() }
-    fun removeAt(index: Int) = withController { it.removeMediaItem(index) }
-    fun move(from: Int, to: Int) = withController { it.moveMediaItem(from, to) }
+
+    fun retryFailedCurrentTrack(operationId: Long, trackKey: String): Boolean {
+        val currentKey = _state.value.track?.key
+        if (!failureTracker.canRetryCurrent(operationId, trackKey, currentKey)) return false
+        _state.update { it.copy(failure = null, error = null) }
+        resetRecovery(clearSkips = true)
+        reloadCurrentTrack()
+        return true
+    }
+
+    fun dismissFailure(operationId: Long) {
+        if (failureTracker.dismissFailure(operationId)) {
+            _state.update { cur -> if (cur.failure?.operationId == operationId) cur.copy(failure = null) else cur }
+        }
+    }
+
+    fun consumeNotice(id: Long) {
+        if (failureTracker.consumeNotice(id)) {
+            _state.update { cur -> if (cur.notice?.id == id) cur.copy(notice = null) else cur }
+        }
+    }
+    fun playAt(index: Int) = withController { c ->
+        resetRecovery(clearSkips = true)
+        if (index !in 0 until c.mediaItemCount) return@withController
+        userTriggeredSkip = false
+        c.seekTo(index, 0L)
+        c.play()
+    }
+    fun removeAt(index: Int) = withController { c ->
+        if (index in 0 until c.mediaItemCount) {
+            _queueVersion.value += 1L
+            c.removeMediaItem(index)
+        }
+    }
+    fun move(from: Int, to: Int) = withController { c ->
+        val indices = 0 until c.mediaItemCount
+        if (from in indices && to in indices && from != to) {
+            _queueVersion.value += 1L
+            c.moveMediaItem(from, to)
+        }
+    }
+
+    fun createQueueClearSnapshot(): QueueClearSnapshot? {
+        if (!_canEditQueue.value) return null
+        val s = _state.value
+        val keys = s.queue.map { it.key }
+        val idx = s.index
+        if (keys.size < 2 || idx !in keys.indices) return null
+        val cur = s.queue[idx]
+        return QueueClearSnapshot(
+            itemKeys = keys,
+            currentIndex = idx,
+            currentItemKey = cur.key,
+            currentTitle = cur.title,
+            queueVersion = _queueVersion.value,
+        )
+    }
+
+    suspend fun clearOtherTracks(snapshot: QueueClearSnapshot): QueueClearOutcome {
+        if (!queueClearExecutor.tryAcquire()) return QueueClearOutcome.AlreadyInFlight
+        return try {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                val c = controller
+                if (c == null || !c.isConnected) {
+                    _canEditQueue.value = false
+                    return@withContext QueueClearOutcome.Unavailable
+                }
+                val editable = c.isConnected &&
+                    c.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS) &&
+                    queueJob?.isActive != true
+                _canEditQueue.value = editable
+                val target = object : QueueEditTarget {
+                    override val isConnected: Boolean get() = controller === c && c.isConnected
+                    override val canEditQueue: Boolean
+                        get() = isConnected &&
+                            c.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS) &&
+                            queueJob?.isActive != true
+                    override val queueVersion: Long get() = _queueVersion.value
+                    override val currentIndex: Int get() = if (c.mediaItemCount == 0) -1 else c.currentMediaItemIndex
+                    override fun currentItemKeys(): List<String> =
+                        List(c.mediaItemCount) { i -> c.getMediaItemAt(i).mediaId }
+                    override fun removeRange(fromIndex: Int, toIndexExclusive: Int) {
+                        if (fromIndex < toIndexExclusive) {
+                            c.removeMediaItems(fromIndex, toIndexExclusive)
+                        }
+                    }
+                    override fun removeAt(index: Int) {
+                        c.removeMediaItem(index)
+                    }
+                    override fun refreshState() {
+                        publish(rebuildQueue = true)
+                    }
+                }
+                queueClearExecutor.executeLocked(snapshot, target)
+            }
+        } finally {
+            queueClearExecutor.release()
+        }
+    }
     fun normalMode(shuffle: Boolean, repeat: RepeatMode) = withController { c ->
         if (playContext?.kind in setOf(PlayContextKind.PlatformQueue, PlayContextKind.HeartMode)) {
             playContext = PlayContext(UiText.Queue(), PlayContextKind.Other)
@@ -716,7 +949,7 @@ class PlayerController @Inject constructor(
             youtubeProgressAt = now
         } else if (now - youtubeProgressAt >= 30_000L) {
             youtubeWatchKey = null
-            recoverPlayback(UiText.PlaybackFailed(), web = true)
+            recoverPlayback(web = true)
         }
     }
 
@@ -765,20 +998,35 @@ class PlayerController @Inject constructor(
         } else {
             cachedQueue
         }
+        val currentIdx = c.currentMediaItemIndex
+        val liveKeys = queue.map { it.key }
+        if (liveKeys != lastPublishedQueueKeys || currentIdx != lastPublishedIndex) {
+            lastPublishedQueueKeys = liveKeys
+            lastPublishedIndex = currentIdx
+            _queueVersion.value += 1L
+        }
+        _canEditQueue.value = c.isConnected &&
+            c.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS) &&
+            queueJob?.isActive != true
+        val currentTrack = key?.let(tracksByKey::get) ?: c.currentMediaItem?.toFallbackTrack()
+        val now = monotonicMs()
+        val heard = if (c.isPlaying && currentTrack?.source == Source.Spotify)
+            app.qsmusic.core.data.spotify.SoloistSettings.audible?.takeIf { it.valid(currentTrack.id, now) }
+        else null
         _state.update {
             it.copy(
-                track = key?.let(tracksByKey::get) ?: c.currentMediaItem?.toFallbackTrack(),
+                track = currentTrack,
                 isPlaying = c.isPlaying,
                 isBuffering = c.playbackState == Player.STATE_BUFFERING,
-                positionMs = c.currentPosition,
-                sampledAt = monotonicMs(),
+                positionMs = heard?.now(now)?.coerceAtMost(c.duration.takeIf { d -> d > 0 } ?: Long.MAX_VALUE) ?: c.currentPosition,
+                sampledAt = now,
                 durationMs = c.duration.takeIf { d -> d > 0 } ?: (key?.let(tracksByKey::get)?.durationMs ?: 0),
                 hasNext = c.hasNextMediaItem(),
                 hasPrevious = c.hasPreviousMediaItem(),
                 previousIndex = c.previousMediaItemIndex,
                 nextIndex = c.nextMediaItemIndex,
                 queue = queue,
-                index = c.currentMediaItemIndex,
+                index = currentIdx,
                 shuffle = c.shuffleModeEnabled,
                 repeatMode = when (c.repeatMode) {
                     Player.REPEAT_MODE_ALL -> RepeatMode.All
@@ -791,6 +1039,7 @@ class PlayerController @Inject constructor(
         afterPublish(c)
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun afterPublish(c: MediaController) {
         val s = _state.value
         val track = s.track
@@ -813,6 +1062,9 @@ class PlayerController @Inject constructor(
         }
 
         if (key != lastKey) {
+            if (failureTracker.onTrackSwitched(key)) {
+                _state.update { it.copy(failure = failureTracker.currentFailure) }
+            }
             val recovering = key != null && key == replacementKey
             if (!recovering) {
                 resetRecovery()
@@ -852,7 +1104,9 @@ class PlayerController @Inject constructor(
                 if (totalListenMs >= 15_000L) prevCompletedTrack = prev
             }
             lastKey = key; lastTrack = track; lastDurationMs = s.durationMs; lastContext = playContext; lastPositionMs = 0
+            settings.enterTrack(key)
             AudioEffectsEngine.setTrack(key, track?.source)
+            vocalSeparation.onTrackChanged(track, s.positionMs)
             activeSkipSegments = emptyList()
             skippedSegmentStarts.clear()
             biliHistoryReported = false
@@ -882,9 +1136,13 @@ class PlayerController @Inject constructor(
             saveSession(force = true)
         } else if (track != null) {
             if (s.durationMs > 0L) lastDurationMs = s.durationMs
+            vocalSeparation.updatePosition(s.positionMs)
             if (s.positionMs > lastPositionMs) lastPositionMs = s.positionMs
             if (c.playWhenReady && lastPositionMs < 1500 && memory.history.value.firstOrNull()?.key != key) memory.record(track)
             if (s.isPlaying) {
+                if (failureTracker.onCurrentTrackPlaying(track.key)) {
+                    _state.update { it.copy(failure = null) }
+                }
                 if (currentSettings.biliSponsorBlock && track.source == Source.Bilibili && activeSkipSegments.isNotEmpty()) {
                     val seg = activeSkipSegments.firstOrNull {
                         s.positionMs in it.startMs until (it.endMs - 600L) && it.startMs !in skippedSegmentStarts
@@ -892,7 +1150,8 @@ class PlayerController @Inject constructor(
                     if (seg != null) {
                         skippedSegmentStarts += seg.startMs
                         c.seekTo(seg.endMs)
-                        _state.update { it.copy(error = "已跳过非音乐片段") }
+                        val notice = failureTracker.emitNotice(app.qsmusic.core.model.PlaybackNoticeKind.SkippedNonMusicSegment)
+                        _state.update { it.copy(notice = notice) }
                     }
                 }
                 if (currentSettings.biliReportHistory && track.source == Source.Bilibili && !biliHistoryReported && sessionListenMs >= 15_000L) {
@@ -925,6 +1184,7 @@ class PlayerController @Inject constructor(
         memory.saveSession(SavedSession(s.queue, s.index.coerceAtLeast(0), s.positionMs, playContext))
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun Track.toMediaItem(): MediaItem =
         MediaItem.Builder()
             .setMediaId(key)

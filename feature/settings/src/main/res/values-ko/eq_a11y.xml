@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="eq_band_hz">%1$s Hz</string>
+    <string name="eq_band_khz">%1$s kHz</string>
+    <string name="eq_gain_db">게인 %1$s dB</string>
+    <string name="eq_reset_band">이 대역을 0 dB로 초기화</string>
+    <string name="eq_disabled_hint">이퀄라이저가 꺼져 있습니다</string>
+</resources>

@@ -1,15 +1,37 @@
 <resources>
     <string-array name="release_highlights">
-        <item>Update highlights</item>
-        <item>Spotify Soloist</item>
-        <item>A brand-new WebView-free playback mode for Spotify with an all-around upgrade.</item>
-        <item>Light mode is now available for Home</item>
-        <item>Loudness normalization refined</item>
-        <item>If you tried it before, you probably noticed plenty of quirks — they’re finally fixed.</item>
-        <item>Smarter lyric line wrapping</item>
-        <item>No more awkward mid-word line breaks.</item>
-        <item>Various UI refinements</item>
-        <item>Multiple detail fixes</item>
+        <item>What’s new</item>
+        <item>Vocal separation models</item>
+        <item>Choose between two community models to suit your device. Adjust vocals and backing independently.</item>
+        <item>Sound effects</item>
+        <item>Six effects with adjustable strength, with more to come. Apply them to vocals and backing separately and save a mix for each song.</item>
+        <item>Updated on-device models</item>
+        <item>Install the new engine and matching models for better results. You can then remove the old versions to free up space.</item>
+        <item>A smoother player</item>
+        <item>Softer transitions between songs and no empty lyrics area during intros, outros or long breaks.</item>
+        <item>New pop-ups throughout the app</item>
+        <item>A cleaner look and quicker actions.</item>
+        <item>Faster search</item>
+        <item>See the first results while slower services catch up.</item>
+        <item>A handier library</item>
+        <item>Easier to browse and edit.</item>
+        <item>Improved loudness leveling</item>
+        <item>It keeps getting better.</item>
+        <item>Automatic quality</item>
+        <item>Get the best quality your connection can play smoothly.</item>
+        <item>Easier controls</item>
+        <item>Some buttons are now right where you need them.</item>
+        <item>A refined interface</item>
+        <item>A more consistent look across the app.</item>
+        <item>Better playback across services</item>
+        <item>Lots of playback fixes for your music services.</item>
+        <item>Easier recovery</item>
+        <item>Save time. Keep your results and retry where you left off.</item>
+        <item>More refinements and fixes</item>
+        <item>Tap to view the full changelog</item>
         <item>Got it</item>
     </string-array>
+    <string name="dim_single_track">Disable previous and next with one song in the queue</string>
+    <string name="full_changelog">Full changelog</string>
+    <string name="about_changelog">Changelog</string>
 </resources>

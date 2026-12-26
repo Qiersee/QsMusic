@@ -5,7 +5,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.provider.MediaStore
-import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -199,7 +198,6 @@ fun BilibiliSettingsScreen(
                 SettingsRow(
                     title = UiText.SignInTo(UiText.Bilibili()),
                     icon = R.drawable.ic_person,
-                    iconColor = BiliPink,
                     onClick = onOpenLogin,
                 )
             } else {
@@ -229,7 +227,7 @@ fun BilibiliSettingsScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            "UID ${p.uid}" + if (p.isVip) " · 大会员" else "",
+                            "UID ${p.uid}" + if (p.isVip) " · " + UiText.BiliPlus() else "",
                             style = MaterialTheme.typography.bodySmall,
                             color = Qs.colors.secondaryLabel,
                         )
@@ -239,7 +237,7 @@ fun BilibiliSettingsScreen(
                 SettingsRow(
                     title = UiText.SignOut(),
                     icon = R.drawable.ic_logout,
-                    iconColor = Color(0xFFFF3B30),
+                    destructive = true,
                     onClick = viewModel::logout,
                 )
             }
@@ -247,7 +245,7 @@ fun BilibiliSettingsScreen(
 
         // 2. Favorite folders, ToView & Seasons as playlists (when logged in)
         if (profile != null) {
-            SettingsGroup(title = "收藏夹、稍后再看与合集") {
+            SettingsGroup(title = UiText.BiliShelf()) {
                 if (loadingFolders && folders.isEmpty()) {
                     Box(
                         Modifier
@@ -259,9 +257,8 @@ fun BilibiliSettingsScreen(
                     }
                 } else if (folders.isEmpty()) {
                     SettingsRow(
-                        title = "刷新收藏夹",
+                        title = UiText.BiliRefresh(),
                         icon = R.drawable.ic_library,
-                        iconColor = BiliPink,
                         onClick = viewModel::refreshFolders,
                     )
                 } else {
@@ -287,9 +284,9 @@ fun BilibiliSettingsScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 val kindTag = when (folder.kind) {
-                                    BiliFolderKind.ToView -> "稍后再看"
-                                    BiliFolderKind.Season -> "合集"
-                                    BiliFolderKind.Fav -> if (!folder.isCreated) "订阅收藏夹" else ""
+                                    BiliFolderKind.ToView -> UiText.BilibiliToView()
+                                    BiliFolderKind.Season -> UiText.Compilation()
+                                    BiliFolderKind.Fav -> if (!folder.isCreated) UiText.BiliFollowing() else ""
                                 }
                                 Text(
                                     UiText.SongCount(folder.mediaCount) + if (kindTag.isNotEmpty()) " · $kindTag" else "",
@@ -306,15 +303,15 @@ fun BilibiliSettingsScreen(
         }
 
         // 3. Only-search UP UIDs (whitelist)
-        SettingsGroup(title = "只检索指定 UP 主（UID）") {
+        SettingsGroup(title = UiText.BiliOnly()) {
             UidInputRow(
                 value = onlyInput,
-                placeholder = "输入 UP 主 UID（多个可用空格或逗号分隔）",
+                placeholder = UiText.BiliIds(),
                 onChange = { onlyInput = it },
                 onAdd = {
                     val count = viewModel.addOnlyUids(onlyInput)
                     if (count > 0) onlyInput = ""
-                    else Toast.makeText(context, "请输入有效的数字 UID", Toast.LENGTH_SHORT).show()
+                    else app.qsmusic.core.model.PhoneNotices.show(UiText.BiliDigits(), app.qsmusic.core.model.PhoneNotices.Kind.Account)
                 },
             )
             onlyUps.forEach { entry ->
@@ -324,15 +321,15 @@ fun BilibiliSettingsScreen(
         }
 
         // 4. Blocked UP UIDs (blacklist)
-        SettingsGroup(title = "屏蔽指定 UP 主（UID）") {
+        SettingsGroup(title = UiText.BiliBlock()) {
             UidInputRow(
                 value = blockedInput,
-                placeholder = "输入要屏蔽的 UP 主 UID",
+                placeholder = UiText.BiliBlockedId(),
                 onChange = { blockedInput = it },
                 onAdd = {
                     val count = viewModel.addBlockedUids(blockedInput)
                     if (count > 0) blockedInput = ""
-                    else Toast.makeText(context, "请输入有效的数字 UID", Toast.LENGTH_SHORT).show()
+                    else app.qsmusic.core.model.PhoneNotices.show(UiText.BiliDigits(), app.qsmusic.core.model.PhoneNotices.Kind.Account)
                 },
             )
             blockedUps.forEach { entry ->
@@ -342,11 +339,11 @@ fun BilibiliSettingsScreen(
         }
 
         // 5. Playback enhancements
-        SettingsGroup(title = "播放增强") {
-            SettingsSwitchRow("跳过非音乐片段（SponsorBlock）", appSettings.biliSponsorBlock, viewModel::setSponsorBlock)
+        SettingsGroup(title = UiText.BiliEnhance()) {
+            SettingsSwitchRow(UiText.BiliSkip(), appSettings.biliSponsorBlock, viewModel::setSponsorBlock)
             if (profile != null) {
                 SettingsDivider(withIcon = false)
-                SettingsSwitchRow("同步播放记录到 B 站", appSettings.biliReportHistory, viewModel::setReportHistory)
+                SettingsSwitchRow(UiText.BiliHistory(), appSettings.biliReportHistory, viewModel::setReportHistory)
             }
         }
     }
@@ -363,12 +360,12 @@ private fun UidInputRow(
     val fieldBg = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
     val canAdd = value.isNotBlank()
     val btnBg by animateColorAsState(
-        targetValue = if (canAdd) Qs.colors.accent else fieldBg,
+        targetValue = if (canAdd) Qs.colors.action else fieldBg,
         animationSpec = tween(200),
         label = "uidAddBg",
     )
     val btnText by animateColorAsState(
-        targetValue = if (canAdd) Color.White else Qs.colors.tertiaryLabel,
+        targetValue = if (canAdd) Qs.colors.onAction else Qs.colors.tertiaryLabel,
         animationSpec = tween(200),
         label = "uidAddText",
     )
@@ -403,7 +400,7 @@ private fun UidInputRow(
                 singleLine = true,
                 visualTransformation = app.qsmusic.core.designsystem.theme.inputFonts(),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, color = Qs.colors.label),
-                cursorBrush = SolidColor(Qs.colors.accent),
+                cursorBrush = SolidColor(Qs.colors.action),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { onAdd() }),
                 modifier = Modifier.fillMaxWidth(),
@@ -418,7 +415,7 @@ private fun UidInputRow(
                 .padding(horizontal = 18.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text("添加", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = btnText)
+            Text(UiText.BiliAdd(), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = btnText)
         }
     }
 }
@@ -436,13 +433,13 @@ private fun UidEntryRow(entry: BiliUpEntry, onRemove: () -> Unit) {
             modifier = Modifier
                 .size(34.dp)
                 .clip(CircleShape)
-                .background(Qs.colors.accent.copy(alpha = if (Qs.colors.isDark) 0.18f else 0.10f)),
+                .background(Qs.colors.selectedSurface),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 painterResource(R.drawable.ic_person),
                 contentDescription = null,
-                tint = Qs.colors.accent,
+                tint = Qs.colors.onSelected,
                 modifier = Modifier.size(17.dp),
             )
         }

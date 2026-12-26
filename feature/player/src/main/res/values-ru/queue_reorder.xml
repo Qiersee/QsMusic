@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="queue_move_up">Переместить вверх</string>
+    <string name="queue_move_down">Переместить вниз</string>
+    <string name="queue_position_of">Трек %1$d из %2$d</string>
+    <string name="queue_moved_to">Перемещено на позицию %1$d из %2$d</string>
+    <string name="queue_current_playing">Сейчас играет</string>
+    <string name="queue_current_paused">Текущий трек, на паузе</string>
+    <string name="queue_reorder_for">Изменить порядок: %1$s</string>
+</resources>

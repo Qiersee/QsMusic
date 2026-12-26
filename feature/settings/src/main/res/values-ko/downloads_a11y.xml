@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="download_cancel_for">“%1$s” 다운로드 취소</string>
+    <string name="download_state_waiting">대기 중</string>
+    <string name="download_state_progress">%1$d%%</string>
+    <string name="download_state_indeterminate">진행 중</string>
+    <string name="download_cancel_done">“%1$s” 다운로드를 취소했습니다</string>
+    <string name="download_cancel_already_done">“%1$s” 다운로드가 이미 완료되어 파일을 유지했습니다</string>
+    <string name="download_cancel_failed">“%1$s” 다운로드를 취소하지 못했습니다</string>
+    <string name="download_retry_for">“%1$s” 다운로드 다시 시도</string>
+</resources>

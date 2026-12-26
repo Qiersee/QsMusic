@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_short_home">Главная</string>
+    <string name="nav_short_platforms">Сервисы</string>
+    <string name="nav_short_library">Медиа</string>
+    <string name="nav_short_search">Поиск</string>
+    <string name="nav_short_me">Я</string>
+    <string name="nav_overflow_more">Ещё</string>
+    <string name="nav_overflow_selected_desc">Ещё, выбрано: %1$s</string>
+</resources>

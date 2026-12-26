@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="queue_clear_others">
+        <item quantity="one">Clear %d other</item>
+        <item quantity="other">Clear %d others</item>
+    </plurals>
+    <string name="queue_clear_others_short">Clear others</string>
+    <plurals name="queue_clear_confirm_title">
+        <item quantity="one">Clear %d other song?</item>
+        <item quantity="other">Clear %d other songs?</item>
+    </plurals>
+    <string name="queue_clear_keep_playing_named">Keep current song “%1$s”. Playback position stays unchanged.</string>
+    <string name="queue_clear_keep_playing_unnamed">Keep current song. Playback position stays unchanged.</string>
+    <string name="queue_clear_keep_paused_named">Keep current song “%1$s”. Current paused position stays unchanged.</string>
+    <string name="queue_clear_keep_paused_unnamed">Keep current song. Current paused position stays unchanged.</string>
+    <plurals name="queue_clear_confirm_button">
+        <item quantity="one">Clear %d</item>
+        <item quantity="other">Clear %d</item>
+    </plurals>
+    <string name="queue_clear_changed">Queue changed. Please confirm again.</string>
+    <string name="queue_clear_unavailable">Queue cannot be edited right now.</string>
+    <string name="queue_clear_failed">Could not clear all tracks. Queue has been refreshed.</string>
+    <plurals name="queue_clear_done">
+        <item quantity="one">Cleared %d other song</item>
+        <item quantity="other">Cleared %d other songs</item>
+    </plurals>
+</resources>

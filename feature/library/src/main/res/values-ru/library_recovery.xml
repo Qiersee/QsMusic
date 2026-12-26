@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_scan_local">Сканировать локальную музыку</string>
+    <string name="library_action_edit">Изменить</string>
+    <string name="library_action_remove">Удалить</string>
+    <string name="library_playlist_empty_title">В этом плейлисте пока нет треков</string>
+    <string name="library_playlist_filter_empty_title">В этом плейлисте нет подходящих треков</string>
+    <plurals name="library_playlist_filter_empty_count">
+        <item quantity="one">0 совпадений из %d трека</item>
+        <item quantity="few">0 совпадений из %d треков</item>
+        <item quantity="many">0 совпадений из %d треков</item>
+        <item quantity="other">0 совпадений из %d треков</item>
+    </plurals>
+    <string name="library_local_perm_title">Нужен доступ к аудиофайлам</string>
+    <string name="library_local_perm_subtitle">Предоставьте доступ для поиска локальной музыки.</string>
+    <string name="library_local_perm_settings_subtitle">Разрешите доступ к аудио в настройках, чтобы сканировать локальную музыку.</string>
+    <string name="library_local_grant_access">Разрешить доступ</string>
+    <string name="library_local_empty">Локальная музыка не найдена</string>
+    <plurals name="library_local_found">
+        <item quantity="one">Найдено %d локальный трек</item>
+        <item quantity="few">Найдено %d локальных трека</item>
+        <item quantity="many">Найдено %d локальных треков</item>
+        <item quantity="other">Найдено %d локальных треков</item>
+    </plurals>
+    <string name="library_local_scan_failed">Не удалось просканировать локальную музыку</string>
+    <string name="library_local_scan_failed_cached">Показана ранее найденная локальная музыка</string>
+    <string name="library_local_retry_scan">Сканировать снова</string>
+    <string name="library_refresh_failed_cached">Показаны сохранённые плейлисты</string>
+    <string name="library_playlist_refresh_failed">Показаны сохранённые треки</string>
+</resources>

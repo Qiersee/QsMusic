@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_no_enabled_sources">Нет включённых платформ для поиска</string>
+    <string name="search_choose_platforms">Выбрать платформы</string>
+    <string name="search_partial_empty_title">На проверенных платформах совпадений нет</string>
+    <string name="search_partial_empty_subtitle">Часть платформ не ответила.</string>
+    <string name="search_filtered_empty_title">По текущему фильтру ничего не найдено</string>
+    <string name="search_filtered_incomplete_note">Часть платформ не ответила.</string>
+    <string name="search_true_empty_all">Ничего не найдено</string>
+    <string name="search_true_empty_songs">Подходящие треки не найдены</string>
+    <string name="search_true_empty_albums">Подходящие альбомы не найдены</string>
+    <string name="search_true_empty_artists">Подходящие исполнители не найдены</string>
+    <string name="search_unknown_outcome">Не удалось подтвердить все результаты поиска</string>
+    <string name="search_slow_hint">Поиск занимает больше времени…</string>
+    <string name="search_retry_unfinished">Повторить для оставшихся</string>
+    <plurals name="search_platforms_unresponsive">
+        <item quantity="one">%d платформа не ответила</item>
+        <item quantity="few">%d платформы не ответили</item>
+        <item quantity="many">%d платформ не ответили</item>
+        <item quantity="other">%d платформ не ответили</item>
+    </plurals>
+    <plurals name="search_retry_failed_platforms">
+        <item quantity="one">Повторить для %d платформы</item>
+        <item quantity="few">Повторить для %d платформ</item>
+        <item quantity="many">Повторить для %d платформ</item>
+        <item quantity="other">Повторить для %d платформ</item>
+    </plurals>
+    <string name="search_stopped_with_results">Поиск остановлен. Показаны не все результаты.</string>
+</resources>

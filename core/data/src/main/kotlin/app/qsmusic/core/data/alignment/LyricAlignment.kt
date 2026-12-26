@@ -102,8 +102,10 @@ class LyricAlignment @Inject constructor(
         if (automatic.value && !original.isWordSynced && original.lines.isNotEmpty() &&
             !prefs.getBoolean(file.name, false)) {
             val installed = models.status.first { it.ready }.installed
-            if (AlignmentModel.Runtime in installed &&
-                Timing.model(original.lines.joinToString { it.text }) in installed && state.value.key == null) {
+            val neriReady = AlignmentModel.ExecuTorch in installed && AlignmentModel.NeriLyricAlign in installed
+            val legacyReady = AlignmentModel.Runtime in installed &&
+                Timing.model(original.lines.joinToString { it.text }) in installed
+            if ((neriReady || legacyReady) && state.value.key == null) {
                 if (track.source == Source.Local || cache.isCached(track)) {
                     start(track, original, null, silent = true)
                 } else if (track.durationMs > 0 && local.hasPermission()) {
@@ -157,14 +159,12 @@ class LyricAlignment @Inject constructor(
                 val lines = if (parsed.isNotEmpty()) parsed else raw.orEmpty().lineSequence().map { it.trim() }
                     .filter { it.isNotEmpty() }.map { LyricLine(0, 0, it) }.toList()
                 require(lines.size in 1..800)
-                val model = Timing.model(lines.joinToString { it.text }) ?: error("Unsupported language")
                 val installed = models.status.first { it.ready }.installed
-                if (AlignmentModel.Runtime !in installed) {
-                    message = 27
-                    return@launch
-                }
-                if (model !in installed) {
-                    message = if (model == AlignmentModel.Mandarin) 14 else 15
+                val useNeri = AlignmentModel.ExecuTorch in installed && AlignmentModel.NeriLyricAlign in installed
+                val legacyModel = if (!useNeri) Timing.model(lines.joinToString { it.text }) else null
+                val useLegacy = !useNeri && AlignmentModel.Runtime in installed && legacyModel != null && legacyModel in installed
+                if (!useNeri && !useLegacy) {
+                    message = if (AlignmentModel.ExecuTorch !in installed) 29 else 30
                     return@launch
                 }
                 val audio = withContext(Dispatchers.IO) { decodeAudio(context, cache, track, reference) }
@@ -173,15 +173,28 @@ class LyricAlignment @Inject constructor(
                     return@launch
                 }
                 val aligned = models.lock.withLock {
-                    check(model in models.status.value.installed)
-                    try {
-                        models.loadRuntime()
-                    } catch (_: Exception) {
-                        message = 28
-                        return@launch
-                    }
-                    WordAligner(models.folder(model)).use { aligner ->
-                        aligner.align(audio, model, lines, timed) { state.value = AlignmentStatus(track.key, it) }
+                    if (useNeri) {
+                        check(AlignmentModel.ExecuTorch in models.status.value.installed && AlignmentModel.NeriLyricAlign in models.status.value.installed)
+                        try {
+                            models.loadExecuTorch()
+                        } catch (_: Exception) {
+                            message = 28
+                            return@launch
+                        }
+                        app.qsmusic.core.data.alignment.neri.NeriWordAligner(models.folder(AlignmentModel.NeriLyricAlign))
+                            .align(audio, lines, timed) { state.value = AlignmentStatus(track.key, it) }
+                    } else {
+                        val model = requireNotNull(legacyModel)
+                        check(model in models.status.value.installed)
+                        try {
+                            models.loadRuntime()
+                        } catch (_: Exception) {
+                            message = 28
+                            return@launch
+                        }
+                        WordAligner(models.folder(model)).use { aligner ->
+                            aligner.align(audio, model, lines, timed) { state.value = AlignmentStatus(track.key, it) }
+                        }
                     }
                 }
                 ensureActive()
@@ -211,13 +224,19 @@ class LyricAlignment @Inject constructor(
             } finally {
                 state.value = AlignmentStatus()
                 if (!silent && message >= 0) withContext(NonCancellable + Dispatchers.Main) {
-                    android.widget.Toast.makeText(context, context.resources.getStringArray(
-                        when (message) {
-                            26 -> app.qsmusic.core.data.R.array.lyric_extras
-                            27, 28 -> app.qsmusic.core.data.R.array.engine_labels
-                            else -> app.qsmusic.core.data.R.array.alignment_labels
-                        }
-                    )[when (message) { 26 -> 4; 27 -> 1; 28 -> 2; else -> message }], android.widget.Toast.LENGTH_LONG).show()
+                    val zh = context.resources.configuration.locales[0].language == "zh"
+                    val toastText = when (message) {
+                        29 -> if (zh) "请先在「设置 → 端侧模型」安装 ExecuTorch 运行时与逐字歌词对齐模型" else "Install ExecuTorch runtime and Word-Sync Lyrics model in Settings → On-Device Models"
+                        30 -> if (zh) "请先在「设置 → 端侧模型」下载逐字歌词对齐模型" else "Download the Word-Sync Lyrics model in Settings → On-Device Models"
+                        else -> context.resources.getStringArray(
+                            when (message) {
+                                26 -> app.qsmusic.core.data.R.array.lyric_extras
+                                27, 28 -> app.qsmusic.core.data.R.array.engine_labels
+                                else -> app.qsmusic.core.data.R.array.alignment_labels
+                            }
+                        )[when (message) { 26 -> 4; 27 -> 1; 28 -> 2; else -> message }]
+                    }
+                    app.qsmusic.core.model.PhoneNotices.show(toastText, app.qsmusic.core.model.PhoneNotices.Kind.Lyrics)
                 }
             }
         }

@@ -1,5 +1,7 @@
 package app.qsmusic.feature.platforms
 
+import app.qsmusic.core.designsystem.component.currentTrack
+import app.qsmusic.core.designsystem.component.LocalHighlightTrackRow
 import app.qsmusic.core.designsystem.theme.QsText as Text
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -123,13 +125,8 @@ fun PlatformsScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val currentKey by vm.currentTrackKey.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
-    val context = androidx.compose.ui.platform.LocalContext.current
     val pageBackdrop = rememberLayerBackdrop()
     var menuOpen by remember { mutableStateOf(false) }
-    var showWipSheet by remember {
-        val prefs = context.getSharedPreferences("platforms_prefs", android.content.Context.MODE_PRIVATE)
-        mutableStateOf(!prefs.getBoolean("seen_wip_notice", false))
-    }
     val active = state.activeSource
     val entries by app.qsmusic.core.data.lx.LxSources.entries.collectAsStateWithLifecycle()
     val selected = entries.firstOrNull { it.id == state.lxId && it.supports(active) }
@@ -248,30 +245,52 @@ fun PlatformsScreen(
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(28.dp),
                                     strokeWidth = 2.5.dp,
-                                    color = Qs.colors.accent,
+                                    color = Qs.colors.action,
                                 )
                             }
                         }
                     } else if (snap != null) {
-                        val err = snap.error
-                        if (err != null && snap.sections.isEmpty()) {
+                        val detail = snap.errorDetail ?: snap.error?.let {
+                            app.qsmusic.core.model.DiagnosticDetail(source, app.qsmusic.core.model.FailureKind.Unknown)
+                        }
+                        val isAuthFail = detail?.kind == app.qsmusic.core.model.FailureKind.AuthRequired ||
+                            detail?.kind == app.qsmusic.core.model.FailureKind.AuthExpired
+                        val canSignIn = isAuthFail && source != Source.Local
+                        if (detail != null && snap.sections.isEmpty()) {
                             item(key = "err_${source.name}") {
-                                Column(
-                                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 72.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    Text(err, color = Qs.colors.secondaryLabel, style = MaterialTheme.typography.bodyMedium)
-                                    Text(
-                                        UiText.Retry(),
-                                        color = Qs.colors.accent,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(50))
-                                            .clickable(onClick = vm::refreshActive)
-                                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                                    )
-                                }
+                                app.qsmusic.core.designsystem.component.RecoveryFullState(
+                                    title = app.qsmusic.core.designsystem.component.localizedFailureTitle(detail.kind),
+                                    showBrokenWave = !isAuthFail,
+                                    primaryAction = app.qsmusic.core.designsystem.component.RecoveryActionSpec(
+                                        label = androidx.compose.ui.res.stringResource(
+                                            if (canSignIn) R.string.recovery_sign_in else R.string.recovery_retry,
+                                        ),
+                                        onClick = if (canSignIn) ({ onOpenSignIn(source) }) else vm::refreshActive,
+                                        primary = true,
+                                    ),
+                                    secondaryAction = if (canSignIn) app.qsmusic.core.designsystem.component.RecoveryActionSpec(
+                                        label = androidx.compose.ui.res.stringResource(R.string.recovery_retry),
+                                        onClick = vm::refreshActive,
+                                    ) else null,
+                                    busy = state.isRefreshing,
+                                    diagnostics = listOf(detail),
+                                )
+                            }
+                        } else if (detail != null && snap.sections.isNotEmpty()) {
+                            item(key = "refresh_err_${source.name}") {
+                                app.qsmusic.core.designsystem.component.RecoveryInlineBanner(
+                                    title = app.qsmusic.core.designsystem.component.localizedFailureTitle(detail.kind),
+                                    subtitle = androidx.compose.ui.res.stringResource(R.string.recovery_showing_saved),
+                                    action = app.qsmusic.core.designsystem.component.RecoveryActionSpec(
+                                        label = androidx.compose.ui.res.stringResource(
+                                            if (canSignIn) R.string.recovery_sign_in else R.string.recovery_retry,
+                                        ),
+                                        onClick = if (canSignIn) ({ onOpenSignIn(source) }) else vm::refreshActive,
+                                    ),
+                                    busy = state.isRefreshing,
+                                    diagnostics = listOf(detail),
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                                )
                             }
                         }
                         snap.sections.forEach { section ->
@@ -587,17 +606,6 @@ fun PlatformsScreen(
             },
         )
 
-        if (showWipSheet) {
-            PlatformsWipNoticeSheet(
-                onDismiss = {
-                    showWipSheet = false
-                    context.getSharedPreferences("platforms_prefs", android.content.Context.MODE_PRIVATE)
-                        .edit()
-                        .putBoolean("seen_wip_notice", true)
-                        .apply()
-                },
-            )
-        }
     }
 }
 
@@ -624,14 +632,14 @@ fun PlatformsWipNoticeSheet(onDismiss: () -> Unit) {
                     .fillMaxWidth()
                     .height(48.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Qs.colors.accent)
-                    .clickable(onClick = onDismiss),
+                    .background(Qs.colors.action)
+                    .clickable(onClick = app.qsmusic.core.designsystem.component.LocalSheetClose.current),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = UiText.Done(),
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = Color.White,
+                    color = Qs.colors.onAction,
                 )
             }
         }
@@ -702,23 +710,27 @@ private fun CompactTrackGridRow(
     currentKey: String?,
     onPlay: (Int) -> Unit,
 ) {
-    val pages = remember(tracks) { tracks.chunked(4) }
+    val window = androidx.compose.ui.platform.LocalConfiguration.current
+    val rows = app.qsmusic.core.designsystem.component.PhoneContentLayout.shelfRows(window.screenHeightDp)
+    val pageWidth = (window.screenWidthDp - 64).coerceIn(200, 380).dp
+    val pages = remember(tracks, rows) { tracks.chunked(rows) }
     LazyRow(
         contentPadding = PaddingValues(horizontal = 20.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         itemsIndexed(pages, key = { pIdx, _ -> "page_$pIdx" }) { pageIdx, group ->
             Column(
-                modifier = Modifier.width(296.dp),
+                modifier = Modifier.width(pageWidth),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 group.forEachIndexed { rowIdx, track ->
-                    val globalIdx = pageIdx * 4 + rowIdx
+                    val globalIdx = pageIdx * rows + rowIdx
                     val isCurrent = track.key == currentKey
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
+                            .currentTrack(isCurrent)
                             .clickable { onPlay(globalIdx) }
                             .padding(vertical = 6.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -729,7 +741,7 @@ private fun CompactTrackGridRow(
                             Text(
                                 text = track.title,
                                 style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
-                                color = if (isCurrent) Qs.colors.accent else Qs.colors.label,
+                                color = if (!isCurrent) Qs.colors.label else if (LocalHighlightTrackRow.current) Qs.colors.onSelected else Qs.colors.action,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -760,6 +772,9 @@ private fun AlbumShelfRow(
     albums: List<Album>,
     onOpenAlbum: (String) -> Unit,
 ) {
+    val side = app.qsmusic.core.designsystem.component.PhoneContentLayout.shelfCover(
+        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    ).dp
     LazyRow(
         contentPadding = PaddingValues(horizontal = 20.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -767,11 +782,11 @@ private fun AlbumShelfRow(
         items(albums, key = { it.id }) { album ->
             Column(
                 modifier = Modifier
-                    .width(148.dp)
+                    .width(side)
                     .clip(RoundedCornerShape(10.dp))
                     .clickable { onOpenAlbum(album.id) },
             ) {
-                Artwork(album.coverUrl, size = 148.dp, corner = 10.dp)
+                Artwork(album.coverUrl, size = side, corner = 10.dp)
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = album.name,
@@ -835,6 +850,9 @@ private fun PlaylistShelfRow(
     onOpenPlaylist: (String) -> Unit,
     onLoadMore: () -> Unit,
 ) {
+    val side = app.qsmusic.core.designsystem.component.PhoneContentLayout.shelfCover(
+        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    ).dp
     LazyRow(
         contentPadding = PaddingValues(horizontal = 20.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -842,11 +860,11 @@ private fun PlaylistShelfRow(
         items(playlists, key = { it.id }) { pl ->
             Column(
                 modifier = Modifier
-                    .width(152.dp)
+                    .width(side)
                     .clip(RoundedCornerShape(10.dp))
                     .clickable { onOpenPlaylist(pl.id) },
             ) {
-                Artwork(pl.coverUrl, size = 152.dp, corner = 10.dp)
+                Artwork(pl.coverUrl, size = side, corner = 10.dp)
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = pl.name,
@@ -876,7 +894,7 @@ private fun PlaylistShelfRow(
                     contentAlignment = Alignment.Center,
                 ) {
                     if (loadingMore) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Qs.colors.accent)
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Qs.colors.action)
                     } else {
                         Text(UiText.LoadMore(), style = MaterialTheme.typography.labelMedium, color = Qs.colors.secondaryLabel)
                     }
@@ -896,6 +914,7 @@ private fun ChartShelfRow(
     val cardBg = if (isDark) Color(0xFF1C1C20) else Color(0xFFF5F5F7)
     val cardBorder = if (isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.05f)
     val cardShape = RoundedCornerShape(16.dp)
+    val chartWidth = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp - 72).coerceIn(200, 320).dp
     LazyRow(
         contentPadding = PaddingValues(horizontal = 20.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -903,7 +922,7 @@ private fun ChartShelfRow(
         items(charts, key = { it.first.id }) { (playlist, tracks) ->
             Column(
                 modifier = Modifier
-                    .width(268.dp)
+                    .width(chartWidth)
                     .clip(cardShape)
                     .background(cardBg)
                     .border(0.5.dp, cardBorder, cardShape)
@@ -981,7 +1000,7 @@ private fun LxPlatformRow(name: String, source: Source? = null, selected: Boolea
             Text(name, color = Qs.colors.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (source != null) Text("LX · ${source.label}", color = Qs.colors.secondaryLabel, fontSize = 12.sp)
         }
-        if (selected) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(16.dp), tint = Qs.colors.accent)
+        if (selected) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(16.dp), tint = Qs.colors.action)
     }
 }
 

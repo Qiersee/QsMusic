@@ -32,14 +32,27 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
+import java.time.Clock
 import java.time.LocalDate
 import javax.inject.Inject
 
+/** One home section: null while loading, or the error text if it failed. */
 data class Section<T>(val data: T? = null, val error: String? = null)
+
+internal fun homeDate(clock: Clock = Clock.systemDefaultZone()): LocalDate = LocalDate.now(clock)
+
+internal fun <T> Section<List<T>>.afterRefresh(result: Result<List<T>>, failure: String): Section<List<T>> =
+    result.fold(
+        onSuccess = { Section(it) },
+        onFailure = { if (data.isNullOrEmpty()) Section(error = failure) else this },
+    )
 
 data class HomeUiState(
     val profile: NeteaseProfile? = null,
     val anyLoggedIn: Boolean = false,
+    val dailyLoading: Boolean = true,
+    val dailyAttempt: Long = 0,
     val smartDaily: Section<List<Track>> = Section(),
     val platformDailyCount: Int = 0,
     val seaSourceCount: Int = 0,
@@ -73,7 +86,14 @@ class HomeViewModel @Inject constructor(
     private val settings: SettingsRepository,
     private val recommend: RecommendationEngine,
 ) : ViewModel() {
-    private val todayKey = LocalDate.now().toString()
+    private var loadedDate = homeDate()
+    private val todayKey = loadedDate.toString()
+    fun checkDate(date: LocalDate) {
+        if (date != loadedDate) {
+            loadedDate = date
+            refresh()
+        }
+    }
     private val rawRecommends = MutableStateFlow(library.cachedRecommendPlaylistsByPlatform())
     private val content = MutableStateFlow(
         HomeUiState(
@@ -133,9 +153,10 @@ class HomeViewModel @Inject constructor(
             cfg.isFeatureEnabled(p.source, PlatformFeature.Playback) && (p.isLiked || p.id in seaIds)
         }.sumOf { it.trackCount.coerceAtLeast(0) }
 
-        val mergedRecent = if (c.recent.error == null && (c.recent.data != null || library.localHistory.value.isNotEmpty())) {
+        val mergedRecent = if (!neteaseLib || auth.netease == null || library.localHistory.value.isNotEmpty() || (c.recent.error == null && c.recent.data != null)) {
             c.recent.copy(
-                data = (snapshot ?: library.mergeRecent(if (neteaseLib) remoteRecent else null))
+                error = null,
+                data = (snapshot ?: library.mergeRecent(if (neteaseLib && auth.netease != null) remoteRecent else null))
                     .filter { cfg.isFeatureEnabled(it.source, PlatformFeature.Playback) },
             )
         } else {
@@ -189,7 +210,7 @@ class HomeViewModel @Inject constructor(
 
     fun loadMore(src: Source) {
         val current = content.value
-        if (src in current.refreshingRows || src in current.loadingRows || src in current.endedRows) return
+        if (src in current.loadingRows || src in current.endedRows) return
         val list = rawRecommends.value[src] ?: return
         val limit = current.rowLimits[src] ?: 8
         if (list.size > limit) {
@@ -256,6 +277,7 @@ class HomeViewModel @Inject constructor(
 
     private fun load(auth: AuthSnapshot, refresh: Boolean) {
         loadJob?.cancel()
+        content.update { it.copy(dailyLoading = true, dailyAttempt = it.dailyAttempt + 1) }
         pageJobs.values.forEach { it.cancel() }
         forYouJob?.cancel()
         pageJobs.clear()
@@ -263,10 +285,13 @@ class HomeViewModel @Inject constructor(
         content.update { it.copy(rowLimits = emptyMap(), endedRows = emptySet(), loadingRows = emptySet(), forYouLimit = FOR_YOU_ROUND, forYouEnded = false, forYouLoading = false) }
         loadJob = viewModelScope.launch {
             launch {
-                library.charts(network = false).takeIf { it.isNotEmpty() }?.let { c -> content.update { it.copy(charts = c) } }
+                val cached = runCatching { library.charts(network = false) }.getOrDefault(emptyList())
+                coroutineContext.ensureActive()
+                cached.takeIf { it.isNotEmpty() }?.let { c -> content.update { it.copy(charts = c) } }
                 val today = LocalDate.now()
                 if (refresh || chartsOnlineDay != today || content.value.charts.isEmpty()) {
-                    val fresh = library.charts(network = true)
+                    val fresh = runCatching { library.charts(network = true) }.getOrDefault(emptyList())
+                    coroutineContext.ensureActive()
                     if (fresh.isNotEmpty()) { chartsOnlineDay = today; content.update { it.copy(charts = fresh) } }
                 }
             }
@@ -278,21 +303,30 @@ class HomeViewModel @Inject constructor(
             } else null
 
             allListsJob.await()?.let {
+                coroutineContext.ensureActive()
                 content.update { it.copy(likedPlaylists = library.allLikedPlaylists()) }
             }
             val recs = recsJob.await()
+            coroutineContext.ensureActive()
             if (recs.isNotEmpty()) rawRecommends.value = recs
             recentJob?.await()?.let { r ->
+                coroutineContext.ensureActive()
                 remoteRecent = library.cachedRemoteRecent()
                 content.update { it.copy(recent = r.toSection()) }
             }
 
             val platformDaily = runCatching { library.todayPlatformRecommendations(refresh) }.getOrDefault(emptyList())
+            coroutineContext.ensureActive()
             content.update { it.copy(platformDailyCount = platformDaily.size) }
 
             val smart = runCatching { library.smartDailyRecommendations(forceRefresh = refresh) }
-            smart.onSuccess { list -> content.update { it.copy(smartDaily = Section(list)) } }
-                .onFailure { e -> if (content.value.smartDaily.data.isNullOrEmpty()) content.update { it.copy(smartDaily = Section(error = e.message)) } }
+            coroutineContext.ensureActive()
+            content.update { current ->
+                current.copy(
+                    dailyLoading = false,
+                    smartDaily = current.smartDaily.afterRefresh(smart, UiText.CouldnTLoad()),
+                )
+            }
         }
     }
 

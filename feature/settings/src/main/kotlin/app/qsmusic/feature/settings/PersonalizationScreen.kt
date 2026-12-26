@@ -5,6 +5,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -50,11 +52,11 @@ fun PersonalizationScreen(
     fun select(color: String) = viewModel.customize { it.copy(accent = color) }
 
     val sections = androidx.compose.ui.res.stringArrayResource(R.array.editor_sections)
-    EditorPage(stringResource(R.string.personalize_title), contentPadding, onBack, sections.take(4), initial = initialTab.coerceIn(0, 3)) { tab ->
+    EditorPage(stringResource(R.string.personalize_title), contentPadding, onBack, sections.take(4) + UiText.Playlist(), initial = initialTab.coerceIn(0, 4)) { tab ->
         if (tab == 0) {
             SettingsGroup {
                 AccentPreview(track?.coverUrl)
-                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                Row(Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 8.dp, vertical = 3.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                     presets.forEach { code ->
                         val selected = prefs.accent == code
                         val name = code.ifEmpty { UiText.Default() }
@@ -65,8 +67,21 @@ fun PersonalizationScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             val color = code.swatch()
-                            if (selected) Box(Modifier.size(42.dp).border(2.dp, color, CircleShape))
-                            Box(Modifier.size(32.dp).background(color, CircleShape))
+                            val checkTint = app.qsmusic.core.designsystem.theme.QsColorContrast.pickReadableOnColor(color)
+                            if (selected) Box(Modifier.size(42.dp).border(2.dp, Qs.colors.outline, CircleShape))
+                            Box(
+                                Modifier.size(32.dp).background(color, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (selected) {
+                                    Icon(
+                                        painterResource(Icons.drawable.ic_check),
+                                        contentDescription = null,
+                                        tint = checkTint,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -74,11 +89,17 @@ fun PersonalizationScreen(
                 SettingsRow(UiText.CustomTimer(), value = if (custom) "#" + prefs.accent else null, onClick = { editing = true })
                 SettingsDivider(false)
                 SettingsChoiceRow(stringResource(R.string.personalize_cover), prefs.accent == Personalization.COVER,
-                    { select(Personalization.COVER) })
+                    { select(Personalization.COVER) }, showUnselected = true)
             }
             SettingsGroup {
                 SettingsMenuRow(UiText.DarkMode(), settings.themeMode, ThemeMode.entries, { it.label },
-                    viewModel::setThemeMode, icon = R.drawable.pref_appearance)
+                    viewModel::setThemeMode)
+                SettingsDivider(false)
+                SettingsSwitchRow(stringResource(R.string.soften_dark_accent), prefs.softenDarkAccent,
+                    { enabled -> viewModel.customize { it.copy(softenDarkAccent = enabled) } })
+                SettingsDivider(false)
+                SettingsSwitchRow(stringResource(R.string.highlight_track_row), prefs.highlightTrackRow,
+                    { enabled -> viewModel.customize { it.copy(highlightTrackRow = enabled) } })
                 SettingsDivider(false)
                 val glass = androidx.compose.ui.res.stringArrayResource(R.array.glass_levels)
                 SettingsMenuRow(stringResource(R.string.glass_transparency), settings.glassLevel,
@@ -106,8 +127,9 @@ fun PersonalizationScreen(
                     }
                 }.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(painterResource(icon), null, Modifier.size(20.dp),
-                        tint = if (shown) Qs.colors.accent else Qs.colors.secondaryLabel)
+                        tint = if (shown) Qs.colors.action else Qs.colors.secondaryLabel)
                     Text(label, Modifier.weight(1f).padding(horizontal = 10.dp),
+                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
                         color = if (shown) Qs.colors.label else Qs.colors.secondaryLabel, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     QsSwitch(shown)
                 }
@@ -115,7 +137,7 @@ fun PersonalizationScreen(
             SettingsDivider(false)
             TextButton(onClick = { viewModel.customize { it.copy(mini = MiniControls()) } },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) {
-                Text(stringResource(R.string.personalize_reset), color = Qs.colors.accent)
+                Text(stringResource(R.string.personalize_reset), color = Qs.colors.action)
             }
         }
         if (tab == 2) SettingsGroup {
@@ -145,8 +167,9 @@ fun PersonalizationScreen(
                         NavigationTab.Me -> Icons.drawable.ic_person
                     }
                     Icon(painterResource(icon), null, Modifier.size(20.dp),
-                        tint = if (shown) Qs.colors.accent else Qs.colors.secondaryLabel)
+                        tint = if (shown) Qs.colors.action else Qs.colors.secondaryLabel)
                     Text(tab.title(), Modifier.weight(1f).padding(horizontal = 10.dp),
+                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
                         color = if (shown) Qs.colors.label else Qs.colors.secondaryLabel,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                     QsSwitch(shown, Modifier.graphicsLayer { alpha = if (permanent) .45f else 1f })
@@ -155,30 +178,31 @@ fun PersonalizationScreen(
             SettingsDivider(false)
             TextButton(onClick = { viewModel.customize { it.copy(tabs = NavigationTab.entries, hiddenTabs = emptySet(), startup = NavigationTab.Home) } },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) {
-                Text(stringResource(R.string.personalize_reset), color = Qs.colors.accent)
+                Text(stringResource(R.string.personalize_reset), color = Qs.colors.action)
             }
         }
-        if (tab == 3) {
-            val zh = androidx.compose.ui.platform.LocalContext.current.resources.configuration.locales[0].language == "zh"
-            SettingsGroup(title = if (zh) "首页外观" else "Home appearance") {
+        if (tab == 3 || tab == 4) {
+            val home = tab == 3
+            val selectedTheme = if (home) prefs.homeTheme else prefs.playlistTheme
+            SettingsGroup(title = if (home) UiText.HomeAppearance() else stringResource(R.string.playlist_appearance)) {
                 val options = listOf(
-                    app.qsmusic.core.model.HomeTheme.System to (if (zh) "跟随全局" else "Follow app"),
-                    app.qsmusic.core.model.HomeTheme.Light to (if (zh) "浅色" else "Light"),
-                    app.qsmusic.core.model.HomeTheme.Dark to (if (zh) "深色" else "Dark"),
+                    app.qsmusic.core.model.HomeTheme.System to (UiText.FollowApp()),
+                    app.qsmusic.core.model.HomeTheme.Light to (UiText.Light()),
+                    app.qsmusic.core.model.HomeTheme.Dark to (UiText.Dark()),
                 )
                 options.forEachIndexed { idx, (mode, label) ->
                     if (idx > 0) SettingsDivider(false)
-                    SettingsChoiceRow(label, prefs.homeTheme == mode, onClick = {
-                        viewModel.customize { it.copy(homeTheme = mode) }
+                    SettingsChoiceRow(label, selectedTheme == mode, onClick = {
+                        viewModel.customize { if (home) it.copy(homeTheme = mode) else it.copy(playlistTheme = mode) }
                     })
                 }
             }
-            SettingsGroup(title = stringResource(R.string.personalize_layout)) {
+            if (home) SettingsGroup(title = stringResource(R.string.personalize_layout)) {
                 SectionEditor(prefs, viewModel::customize)
                 SettingsDivider(false)
                 TextButton(onClick = { viewModel.customize { it.copy(order = HomeSection.entries, hidden = emptySet()) } },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) {
-                    Text(stringResource(R.string.personalize_reset), color = Qs.colors.accent)
+                    Text(stringResource(R.string.personalize_reset), color = Qs.colors.action)
                 }
             }
         }
@@ -191,74 +215,27 @@ fun PersonalizationScreen(
 
 @Composable
 private fun AccentSheet(initial: String, close: () -> Unit, save: (String) -> Unit) {
-    fun hsv(value: String) = FloatArray(3).also { android.graphics.Color.colorToHSV(value.swatch().toArgb(), it) }
-    var hex by rememberSaveable { mutableStateOf(initial) }
-    var channels by rememberSaveable { mutableStateOf(hsv(initial)) }
-    val color = Color.hsv(channels[0], channels[1], channels[2])
-    QsGlasmioSheet(stringResource(R.string.personalize_accent), close) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(44.dp).background(color, CircleShape)
-                    .border(1.dp, Qs.colors.label.copy(.16f), CircleShape))
-                androidx.compose.foundation.text.BasicTextField(hex, { value ->
-                    val input = value.trim().removePrefix("#").uppercase()
-                    if (input.length <= 6 && input.all { it in "0123456789ABCDEF" }) {
-                        hex = input
-                        if (input.length == 6) channels = hsv(input)
-                    }
-                }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = Qs.colors.label),
-                    cursorBrush = SolidColor(Qs.colors.accent),
-                    modifier = Modifier.weight(1f).semantics { contentDescription = "#RRGGBB" }
-                        .background(Qs.colors.label.copy(.065f), RoundedCornerShape(14.dp)).padding(14.dp),
-                    decorationBox = { field -> Row { Text("# ", color = Qs.colors.secondaryLabel); field() } })
-                TextButton(enabled = hex.length == 6, onClick = { save(hex) }) {
-                    Text(UiText.Save(), color = Qs.colors.label.copy(if (hex.length == 6) 1f else .35f))
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            val rails = listOf(
-                (0..6).map { Color.hsv(it * 60f, 1f, 1f) },
-                listOf(Color.White, Color.hsv(channels[0], 1f, 1f)),
-                listOf(Color.Black, Color.hsv(channels[0], channels[1], 1f)),
-            )
-            rails.forEachIndexed { i, colors ->
-                val max = if (i == 0) 360f else 1f
-                val state = remember { SliderState(channels[i] / max) }
-                SideEffect { state.value = channels[i] / max }
-                val label = stringResource(R.string.surface_hsv).split('|')[i]
-                Slider(state = state, modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
-                    onValueChange = { v ->
-                        val next = channels.copyOf().also { it[i] = v * max }
-                        channels = next
-                        hex = "%06X".format(Color.hsv(next[0], next[1], next[2]).toArgb() and 0xFFFFFF)
-                    }, thumb = {
-                        Box(Modifier.size(28.dp).background(color, CircleShape).border(3.dp, Color.White, CircleShape)
-                            .border(1.dp, Color.Black.copy(.18f), CircleShape))
-                    }, track = {
-                        val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
-                        Box(Modifier.fillMaxWidth().height(18.dp)
-                            .background(Brush.horizontalGradient(if (rtl) colors.reversed() else colors), CircleShape))
-                    })
-            }
-        }
+    ColorPickerSheet(stringResource(R.string.personalize_accent), initial.swatch().toArgb(), false, close) {
+        save(swatchHex(it))
     }
 }
 
 @Composable
 private fun AccentPreview(artwork: String?) {
-    val accent by androidx.compose.animation.animateColorAsState(Qs.colors.accent, label = "accentSample")
+    val actionColor by androidx.compose.animation.animateColorAsState(Qs.colors.action, label = "accentSample")
+    val brandColor = Qs.colors.controlTint
     Row(
         Modifier.fillMaxWidth()
-            .background(Brush.horizontalGradient(listOf(accent.copy(.09f), accent.copy(.26f))))
+            .background(Brush.horizontalGradient(listOf(Qs.colors.selectedSurface.copy(alpha = 0.55f), Qs.colors.selectedSurface)))
             .padding(horizontal = 20.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.personalize_accent), color = accent, fontSize = 13.sp)
+            Text(stringResource(R.string.personalize_accent), color = Qs.colors.onSelected, fontSize = 13.sp)
             Text("QsMusic", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Qs.colors.label,
                 modifier = Modifier.padding(vertical = 3.dp))
-            Box(Modifier.size(96.dp, 5.dp).background(accent.copy(.2f), CircleShape)) {
-                Box(Modifier.size(60.dp, 5.dp).background(accent, CircleShape))
+            Box(Modifier.size(96.dp, 5.dp).background(actionColor.copy(alpha = 0.22f), CircleShape)) {
+                Box(Modifier.size(60.dp, 5.dp).background(actionColor, CircleShape))
             }
         }
         Box(Modifier.width(96.dp), contentAlignment = Alignment.CenterStart) {
@@ -266,7 +243,7 @@ private fun AccentPreview(artwork: String?) {
                 val r = size.minDimension / 2
                 drawCircle(Brush.sweepGradient(listOf(Color.Black, Color.DarkGray, Color.Black, Color.DarkGray, Color.Black)))
                 repeat(10) { drawCircle(Color.White.copy(.13f), r * (.46f + .05f * it), style = Stroke(1f)) }
-                drawCircle(accent, r * .4f)
+                drawCircle(brandColor, r * .4f)
                 drawCircle(Color.Black, r * .075f)
             }
             if (!artwork.isNullOrBlank()) Artwork(artwork, 56.dp)
@@ -283,6 +260,7 @@ private fun SectionEditor(prefs: Personalization, change: ((Personalization) -> 
             change { it.show(section, show) }
         }.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(section.title(), Modifier.weight(1f).padding(end = 8.dp),
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
                 color = if (visible) Qs.colors.label else Qs.colors.secondaryLabel,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             QsSwitch(visible, Modifier.graphicsLayer { alpha = if (enabled) 1f else .5f })
@@ -292,6 +270,7 @@ private fun SectionEditor(prefs: Personalization, change: ((Personalization) -> 
         row(HomeSection.Today)
         Spacer(Modifier.width(48.dp))
     }
+    SettingsDivider(false)
     SortableRows(prefs.order.drop(1), { section, shift -> change { it.move(section, shift) } }, row)
 }
 
@@ -303,6 +282,7 @@ private fun <T : Any> SortableRows(rows: List<T>, move: (T, Int) -> Unit, conten
     var dragging by remember { mutableStateOf<T?>(null) }
     var offset by remember { mutableFloatStateOf(0f) }
     val step = with(androidx.compose.ui.platform.LocalDensity.current) { height.toPx() }
+    val divider = Qs.colors.separator.copy(alpha = .5f)
     val delta = (offset / step).roundToInt()
     val order = dragging?.let { item -> rows.toMutableList().apply {
         val from = indexOf(item)
@@ -315,6 +295,15 @@ private fun <T : Any> SortableRows(rows: List<T>, move: (T, Int) -> Unit, conten
                 Modifier.fillMaxWidth().height(height).zIndex(if (active) 1f else 0f)
                     .graphicsLayer { translationY = if (active) offset else (order.indexOf(section) - index) * step }
                     .background(if (active) Qs.colors.secondaryBackground else Color.Transparent)
+                    .drawBehind {
+                        if (!active && index > 0 && dragging == null) {
+                            val start = 16.dp.toPx()
+                            val rtl = layoutDirection == LayoutDirection.Rtl
+                            drawLine(divider, androidx.compose.ui.geometry.Offset(if (rtl) 0f else start, 0f),
+                                androidx.compose.ui.geometry.Offset(if (rtl) size.width - start else size.width, 0f),
+                                .5.dp.toPx())
+                        }
+                    }
                     .semantics {
                         customActions = buildList {
                             if (index > 0) add(CustomAccessibilityAction(up) { move(section, -1); true })
@@ -369,7 +358,7 @@ fun PlayerStyleScreen(
                         ArtworkShape.Circle -> 26.dp to R.string.player_style_circle
                     }
                     val label = stringResource(name)
-                    val accent = Qs.colors.accent
+                    val accent = Qs.colors.action
                     val selected = option == style.shape
                     val outline by androidx.compose.animation.animateColorAsState(
                         if (selected) accent else Color.Transparent, label = "artworkOutline")
@@ -400,6 +389,9 @@ fun PlayerStyleScreen(
             SettingsSwitchRow(stringResource(R.string.player_style_shrink), style.shrink,
                 { value -> update { it.copy(shrink = value) } })
             SettingsDivider(false)
+            SettingsSwitchRow(stringResource(R.string.track_blur), style.trackBlur,
+                { value -> update { it.copy(trackBlur = value) } })
+            SettingsDivider(false)
             SettingsSwitchRow(UiText.AnimatedArtwork(), settings.animatedArtwork, viewModel::setAnimatedArtwork)
             SettingsDivider(false)
             SettingsRow(UiText.Lyrics(), onClick = { onEffects(true) })
@@ -414,13 +406,13 @@ fun PlayerStyleScreen(
                     PlayerAction.Tools -> Icons.drawable.ic_tools to UiText.Tools()
                     PlayerAction.Queue -> Icons.drawable.ic_queue to UiText.Queue()
                 }
-                Icon(painterResource(icon), null, Modifier.padding(start = 16.dp).size(22.dp), tint = Qs.colors.accent)
+                Icon(painterResource(icon), null, Modifier.padding(start = 16.dp).size(22.dp), tint = Qs.colors.action)
                 Text(label, Modifier.weight(1f).padding(horizontal = 12.dp), color = Qs.colors.label)
             }
             SettingsDivider(false)
             TextButton(onClick = { update { it.copy(actions = PlayerAction.entries, volume = true) } },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) {
-                Text(stringResource(R.string.personalize_reset), color = Qs.colors.accent)
+                Text(stringResource(R.string.personalize_reset), color = Qs.colors.action)
             }
         }
     }

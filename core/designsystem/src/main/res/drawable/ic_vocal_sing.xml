@@ -1,0 +1,22 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Vocal microphone head (slightly tilted like Apple Music Sing) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M9.6,3.2C7.4,3.2 5.6,5.0 5.6,7.2v4.1c0,2.2 1.8,4.0 4.0,4.0s4.0,-1.8 4.0,-4.0V7.2c0,-2.2 -1.8,-4.0 -4.0,-4.0zM9.6,5.0c1.2,0 2.2,1.0 2.2,2.2v4.1c0,1.2 -1.0,2.2 -2.2,2.2s-2.2,-1.0 -2.2,-2.2V7.2c0,-1.2 1.0,-2.2 2.2,-2.2z" />
+    <!-- Microphone grille & stand arc -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M3.8,11.1c0,2.9 2.1,5.3 4.9,5.7v2.4H6.5c-0.5,0 -0.9,0.4 -0.9,0.9s0.4,0.9 0.9,0.9h6.2c0.5,0 0.9,-0.4 0.9,-0.9s-0.4,-0.9 -0.9,-0.9h-2.2v-2.4c2.8,-0.4 4.9,-2.8 4.9,-5.7c0,-0.5 -0.4,-0.9 -0.9,-0.9s-0.9,0.4 -0.9,0.9c0,2.2 -1.8,4.0 -4.0,4.0s-4.0,-1.8 -4.0,-4.0c0,-0.5 -0.4,-0.9 -0.9,-0.9S3.8,10.6 3.8,11.1z" />
+    <!-- Primary 4-point sparkle (Apple Music Sing signature) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M18.6,2.2l0.8,2.2l2.2,0.8l-2.2,0.8l-0.8,2.2l-0.8,-2.2l-2.2,-0.8l2.2,-0.8z" />
+    <!-- Secondary tiny sparkle -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M20.3,8.6l0.4,1.1l1.1,0.4l-1.1,0.4l-0.4,1.1l-0.4,-1.1l-1.1,-0.4l1.1,-0.4z" />
+</vector>

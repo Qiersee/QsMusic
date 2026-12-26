@@ -83,11 +83,11 @@ fun Source.supportedFeatures(): List<PlatformFeature> = when (this) {
     )
 }
 
-enum class NavBarMaterial(private val message: UiText) {
-    Frosted(UiText.FrostedSurface),
-    Liquid(UiText.LiquidSurface);
+enum class NavBarMaterial(private val titleKey: UiText) {
+    Frosted(UiText.FrostedGlass),
+    Liquid(UiText.LiquidGlass);
 
-    val label: String get() = message()
+    val label: String get() = titleKey()
 }
 
 data class AppSettings(
@@ -97,15 +97,18 @@ data class AppSettings(
     val libraryLayout: LibraryLayout = LibraryLayout.Grid,
     val tabReselect: TabReselect = TabReselect.Root,
     val navStyle: NavStyle = NavStyle.Default,
-    val miniMaterial: NavBarMaterial = NavBarMaterial.Frosted,
+    val miniMaterial: NavBarMaterial = NavBarMaterial.Liquid,
     val letterLyrics: Boolean = false,
     val lyricEffects: Boolean = true,
     val lyricSweep: Boolean = true,
     val lyricRebound: Boolean = true,
-    val navBarMaterial: NavBarMaterial = NavBarMaterial.Frosted,
+    val navBarMaterial: NavBarMaterial = NavBarMaterial.Liquid,
     val lyricAlignment: LyricAlignment = LyricAlignment.Start,
     val inlineLyric: Boolean = true,
     val animatedArtwork: Boolean = true,
+    val autoWifiQuality: Boolean = false,
+    val autoCellularQuality: Boolean = false,
+    val dimSingleTrack: Boolean = false,
     val wifiQuality: AudioQuality = AudioQuality.Lossless,
     val cellularQuality: AudioQuality = AudioQuality.Exhigh,
     val platformFeatures: Map<Source, Set<PlatformFeature>> = Source.entries.associateWith { it.supportedFeatures().toSet() },
@@ -135,6 +138,7 @@ data class AppSettings(
     val splitPlayer: Boolean = false,
     val crossfadeSec: Int = 0,
     val fadeDurationSec: Int = 0,
+    val soundScenes: SoundScenes = SoundScenes(),
     val eqEnabled: Boolean = false,
     val eqPreset: String = "Flat",
     val eqBands: List<Float> = List(10) { 0f },

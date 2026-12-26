@@ -47,6 +47,7 @@ import app.qsmusic.core.designsystem.R
 import app.qsmusic.core.model.Track
 import app.qsmusic.core.designsystem.theme.Qs
 
+
 private val OnDarkTextShadow = Shadow(Color.Black.copy(alpha = 0.35f), Offset(0f, 1.5f), 4f)
 
 @Composable
@@ -66,7 +67,7 @@ fun CollectionHeader(
 ) {
     val primary = if (onDark) Color.White else Qs.colors.label
     val secondary = if (onDark) Color.White.copy(alpha = 0.75f) else Qs.colors.secondaryLabel
-    val subColor = if (onDark) Color.White.copy(alpha = 0.88f) else Qs.colors.accent
+    val subColor = if (onDark) Color.White.copy(alpha = 0.88f) else Qs.colors.action
     val textShadow = if (onDark) OnDarkTextShadow else null
     Column(
         modifier.fillMaxWidth().padding(horizontal = 20.dp),
@@ -130,7 +131,7 @@ fun PlayShuffleButtons(
 private fun WideButton(text: String, icon: Int, onClick: () -> Unit, modifier: Modifier, enabled: Boolean, onDark: Boolean) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val tint = if (onDark) Color.White else Qs.colors.accent
+    val tint = if (onDark) Color.White else Qs.colors.action
     val bg = if (onDark) Color.White.copy(alpha = 0.16f) else Qs.colors.fill
     Row(
         modifier
@@ -182,24 +183,20 @@ fun NumberedTrackRow(
     showArtist: Boolean = false,
     isCurrent: Boolean = false,
 ) {
-    Column(modifier.clickable(onClick = onClick)) {
+    Column(modifier.currentTrack(isCurrent).clickable(onClick = onClick)) {
         Row(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.widthIn(min = 28.dp), contentAlignment = Alignment.CenterStart) {
-                if (isCurrent) {
-                    Icon(painterResource(R.drawable.ic_volume_up), null, tint = Qs.colors.accent, modifier = Modifier.size(16.dp))
-                } else {
-                    Text("$number", style = MaterialTheme.typography.bodyLarge, color = Qs.colors.secondaryLabel)
-                }
+                Text("$number", style = MaterialTheme.typography.bodyLarge, color = Qs.colors.secondaryLabel)
             }
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     track.title,
                     style = MaterialTheme.typography.bodyLarge,
-                    color = if (isCurrent) Qs.colors.accent else Qs.colors.label,
+                    color = if (!isCurrent) Qs.colors.label else if (LocalHighlightTrackRow.current) Qs.colors.onSelected else Qs.colors.action,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

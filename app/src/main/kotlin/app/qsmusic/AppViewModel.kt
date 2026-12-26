@@ -1,5 +1,6 @@
 package app.qsmusic
 
+import app.qsmusic.core.model.PhoneNotices
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.qsmusic.core.data.applemusic.AppleMusicApi
@@ -49,12 +50,25 @@ class AppViewModel @Inject constructor(
         .onEach { initialTab.compareAndSet(null, it.personalization.startup.name) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
 
-    private val _message = MutableStateFlow<String?>(null)
-    val message: StateFlow<String?> = _message.asStateFlow()
+    data class AppMessage(val text: String, val kind: PhoneNotices.Kind)
+    private fun status(kind: PhoneNotices.Kind, text: String) { _message.value = AppMessage(text, kind) }
+    private val _message = MutableStateFlow<AppMessage?>(null)
+    val message: StateFlow<AppMessage?> = _message.asStateFlow()
     fun consumeMessage() { _message.value = null }
 
     private val _updateBanner = MutableStateFlow<app.qsmusic.core.data.update.ReleaseInfo?>(null)
     val updateBanner: StateFlow<app.qsmusic.core.data.update.ReleaseInfo?> = _updateBanner.asStateFlow()
+    private val _releaseSheet = MutableStateFlow<app.qsmusic.core.data.update.ReleaseInfo?>(null)
+    val releaseSheet = _releaseSheet.asStateFlow()
+    private var presentedTag: String? = null
+
+    fun presentRelease(release: app.qsmusic.core.data.update.ReleaseInfo) {
+        presentedTag = release.tag
+        if (_updateBanner.value?.tag == release.tag) _updateBanner.value = null
+        _releaseSheet.value = release
+    }
+
+    fun closeRelease() { _releaseSheet.value = null }
     fun dismissUpdateBanner() { _updateBanner.value = null }
 
     private val _feedbackBanner = MutableStateFlow(false)
@@ -85,7 +99,7 @@ class AppViewModel @Inject constructor(
                 appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName.orEmpty()
             }.getOrDefault("")
             val found = runCatching { app.qsmusic.core.data.update.UpdateChecker.checkForUpdate(currentVer) }.getOrNull()
-            if (found != null) _updateBanner.value = found
+            if (found != null && found.tag != presentedTag) _updateBanner.value = found
         }
     }
 
@@ -104,16 +118,16 @@ class AppViewModel @Inject constructor(
 
     override fun download(tracks: List<Track>, format: DownloadFormat?) {
         val ok = tracks.filter(downloads::canDownload)
-        if (ok.isEmpty()) { _message.value = UiText.CanTDownloadFromThisPlatform(); return }
+        if (ok.isEmpty()) { status(PhoneNotices.Kind.Error, UiText.CanTDownloadFromThisPlatform()); return }
         val added = downloads.enqueue(ok, format)
-        _message.value = if (added > 0) UiText.AddedToDownloads(added) else UiText.AlreadyDownloading()
+        status(PhoneNotices.Kind.Download, if (added > 0) UiText.AddedToDownloads(added) else UiText.AlreadyDownloading())
     }
 
     override fun downloadFrom(tracks: List<Track>, target: Source?) {
         if (tracks.isEmpty()) return
         val fallbackTargets = downloadSources(null)
         if (target == null && fallbackTargets.isEmpty()) {
-            _message.value = UiText.CanTDownloadFromThisPlatform()
+            status(PhoneNotices.Kind.Error, UiText.CanTDownloadFromThisPlatform())
             return
         }
         val direct = tracks.all { t -> if (target != null) t.source == target && downloads.canDownload(t) else downloads.canDownload(t) }
@@ -134,14 +148,14 @@ class AppViewModel @Inject constructor(
                 if (pick != null) resolved += pick else missing++
             }
             if (resolved.isEmpty()) {
-                _message.value = if (target != null) "${target.label} 上未找到可下载的对应歌曲" else UiText.CanTDownloadFromThisPlatform()
+                status(PhoneNotices.Kind.Error, if (target != null) "${target.label} 上未找到可下载的对应歌曲" else UiText.CanTDownloadFromThisPlatform())
             } else {
                 val added = downloads.enqueue(resolved, format = null)
-                _message.value = when {
+                status(PhoneNotices.Kind.Download, when {
                     added > 0 && missing > 0 -> "${UiText.AddedToDownloads(added)}（$missing 首未匹配）"
                     added > 0 -> UiText.AddedToDownloads(added)
                     else -> UiText.AlreadyDownloading()
-                }
+                })
             }
         }
     }
@@ -167,7 +181,7 @@ class AppViewModel @Inject constructor(
 
     override fun likeAll(tracks: List<Track>, target: Source) {
         if (tracks.isEmpty()) return
-        _message.value = UiText.AddingToFavorites(target.label)
+        status(PhoneNotices.Kind.Favorite, UiText.AddingToFavorites(target.label))
         viewModelScope.launch {
             var done = 0
             var missing = 0
@@ -177,8 +191,8 @@ class AppViewModel @Inject constructor(
                 if (!likes.isLiked(found)) likes.toggle(found)
                 done++
             }
-            _message.value = if (missing == 0) UiText.FavoritedCount(done, target.label)
-            else UiText.FavoritedCountMissing(done, target.label, missing)
+            status(PhoneNotices.Kind.Favorite, if (missing == 0) UiText.FavoritedCount(done, target.label)
+            else UiText.FavoritedCountMissing(done, target.label, missing))
         }
     }
 
@@ -194,8 +208,8 @@ class AppViewModel @Inject constructor(
                 if (found == null) { missing++; continue }
                 if (runCatching { library.addToPlaylist(playlist.id, found) }.isSuccess) done++ else missing++
             }
-            _message.value = if (missing == 0) "已添加 $done 首到「${playlist.name}」"
-            else "已添加 $done 首到「${playlist.name}」（$missing 首未匹配）"
+            status(PhoneNotices.Kind.Playlist, if (missing == 0) "已添加 $done 首到「${playlist.name}」"
+            else "已添加 $done 首到「${playlist.name}」（$missing 首未匹配）")
         }
     }
 }

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_short_home">首頁</string>
+    <string name="nav_short_platforms">平台</string>
+    <string name="nav_short_library">資料庫</string>
+    <string name="nav_short_search">搜尋</string>
+    <string name="nav_short_me">我的</string>
+    <string name="nav_overflow_more">更多</string>
+    <string name="nav_overflow_selected_desc">更多，目前位於%1$s</string>
+</resources>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_no_enabled_sources">当前没有可搜索的平台</string>
+    <string name="search_choose_platforms">选择平台</string>
+    <string name="search_partial_empty_title">已查的平台没有匹配项</string>
+    <string name="search_partial_empty_subtitle">部分平台未响应，可重试未完成部分。</string>
+    <string name="search_filtered_empty_title">当前筛选下没有匹配项</string>
+    <string name="search_filtered_incomplete_note">另有部分平台未响应，当前结果可能不完整。</string>
+    <string name="search_true_empty_all">没有找到相关结果</string>
+    <string name="search_true_empty_songs">没有找到相关歌曲</string>
+    <string name="search_true_empty_albums">没有找到相关专辑</string>
+    <string name="search_true_empty_artists">没有找到相关歌手</string>
+    <string name="search_unknown_outcome">暂时无法确认搜索结果</string>
+    <string name="search_slow_hint">正在搜索，响应较慢…</string>
+    <string name="search_retry_unfinished">重试未完成平台</string>
+    <plurals name="search_platforms_unresponsive">
+        <item quantity="other">有 %d 个平台未响应</item>
+    </plurals>
+    <plurals name="search_retry_failed_platforms">
+        <item quantity="other">重试其余 %d 个平台</item>
+    </plurals>
+    <string name="search_stopped_with_results">搜索已停止，结果可能不完整</string>
+</resources>

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_title_network">Не удалось подключиться к платформам</string>
+    <string name="recovery_title_timeout">Время ожидания подключения истекло</string>
+    <string name="recovery_title_auth_required">Требуется вход в аккаунт</string>
+    <string name="recovery_title_auth_expired">Сеанс входа истёк</string>
+    <string name="recovery_title_permission">Нужен доступ к аудиофайлам</string>
+    <string name="recovery_title_rate_limited">Слишком много запросов</string>
+    <string name="recovery_title_server">Сервис временно недоступен</string>
+    <string name="recovery_title_unsupported">Недоступно для этого источника</string>
+    <string name="recovery_title_parse">Не удалось прочитать данные</string>
+    <string name="recovery_title_unknown">Сейчас не удалось загрузить</string>
+
+    <string name="recovery_cat_network">Сеть</string>
+    <string name="recovery_cat_timeout">Тайм-аут</string>
+    <string name="recovery_cat_auth_required">Нужен вход</string>
+    <string name="recovery_cat_auth_expired">Сеанс истёк</string>
+    <string name="recovery_cat_permission">Нет разрешения</string>
+    <string name="recovery_cat_rate_limited">Лимит запросов</string>
+    <string name="recovery_cat_server">Сервис недоступен</string>
+    <string name="recovery_cat_not_found">Не найдено</string>
+    <string name="recovery_cat_unsupported">Не поддерживается</string>
+    <string name="recovery_cat_parse">Ошибка формата</string>
+    <string name="recovery_cat_unknown">Недоступно</string>
+
+    <string name="recovery_retry">Повторить</string>
+    <string name="recovery_retrying">Повтор…</string>
+    <string name="recovery_cancel">Отмена</string>
+    <string name="recovery_dismiss">Закрыть</string>
+    <string name="recovery_show_details">Подробнее</string>
+    <string name="recovery_hide_details">Скрыть подробности</string>
+    <string name="recovery_showing_saved">Показаны ранее загруженные данные</string>
+    <string name="recovery_sign_in">Войти</string>
+    <string name="recovery_open_settings">Открыть настройки</string>
+    <string name="recovery_clear_filter">Сбросить фильтр</string>
+    <string name="recovery_load_more_failed">Не удалось загрузить ещё</string>
+</resources>

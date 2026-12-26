@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_scan_local">Lokale Musik scannen</string>
+    <string name="library_action_edit">Bearbeiten</string>
+    <string name="library_action_remove">Entfernen</string>
+    <string name="library_playlist_empty_title">Noch keine Titel in dieser Playlist</string>
+    <string name="library_playlist_filter_empty_title">Keine passenden Titel in dieser Playlist</string>
+    <plurals name="library_playlist_filter_empty_count">
+        <item quantity="one">0 Treffer von %d Titel</item>
+        <item quantity="other">0 Treffer von %d Titeln</item>
+    </plurals>
+    <string name="library_local_perm_title">Berechtigung für Audiozugriff erforderlich</string>
+    <string name="library_local_perm_subtitle">Zugriff erlauben, um lokale Audiodateien zu scannen.</string>
+    <string name="library_local_perm_settings_subtitle">Audiozugriff in den Einstellungen erlauben, um lokale Musik zu scannen.</string>
+    <string name="library_local_grant_access">Zugriff erlauben</string>
+    <string name="library_local_empty">Keine lokale Musik gefunden</string>
+    <plurals name="library_local_found">
+        <item quantity="one">%d lokaler Titel gefunden</item>
+        <item quantity="other">%d lokale Titel gefunden</item>
+    </plurals>
+    <string name="library_local_scan_failed">Lokale Musik konnte nicht gescannt werden</string>
+    <string name="library_local_scan_failed_cached">Zuletzt gescannte lokale Musik wird angezeigt</string>
+    <string name="library_local_retry_scan">Erneut scannen</string>
+    <string name="library_refresh_failed_cached">Gespeicherte Playlists werden angezeigt</string>
+    <string name="library_playlist_refresh_failed">Gespeicherte Titel werden angezeigt</string>
+</resources>

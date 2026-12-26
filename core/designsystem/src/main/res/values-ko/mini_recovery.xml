@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mini_player_failed_open">재생할 수 없음 · 눌러서 복구</string>
+    <string name="mini_player_failed_state">재생 실패</string>
+    <string name="mini_player_retry_action">재생 다시 시도</string>
+</resources>

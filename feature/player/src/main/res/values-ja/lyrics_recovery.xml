@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lyrics_instrumental_title">インストゥルメンタル曲</string>
+    <string name="lyrics_disabled_title">このプラットフォームの歌詞は無効です</string>
+    <string name="lyrics_match_manually">手動で検索</string>
+    <string name="lyrics_refresh_failed">歌詞を更新できませんでした</string>
+    <string name="lyrics_search_failed">現在歌詞を検索できません</string>
+    <string name="lyrics_apply_empty">この候補に利用できる歌詞がありません</string>
+    <string name="lyrics_apply_failed">この歌詞を適用できませんでした</string>
+    <string name="lyrics_import_unreadable">選択したファイルを読み込めませんでした</string>
+    <string name="lyrics_import_choose_another">別のファイルを選択</string>
+    <string name="lyrics_import_invalid_format">有効なタイムスタンプが見つかりません。LRC・拡張 LRC・YRC・TTML に対応しています。</string>
+    <string name="lyrics_import_save_failed">歌詞を保存できませんでした。元の歌詞は保持されています。</string>
+    <string name="lyrics_custom_saved">カスタム歌詞を保存しました</string>
+    <string name="lyrics_candidate_applied">歌詞を適用しました</string>
+    <string name="lyrics_restored_auto">自動歌詞に戻しました</string>
+</resources>

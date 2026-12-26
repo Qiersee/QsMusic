@@ -66,7 +66,7 @@ fun LyricEffectsSample(settings: AppSettings) {
             }
         }
     }
-    val color = Qs.colors.accent
+    val color = Qs.colors.action
     val background = remember(color) {
         Brush.linearGradient(listOf(lerp(Color.Black, color, .45f), Color(0xFF171723)))
     }

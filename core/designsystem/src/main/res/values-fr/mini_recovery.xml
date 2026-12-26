@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mini_player_failed_open">Lecture impossible · Touchez pour récupérer</string>
+    <string name="mini_player_failed_state">Échec de lecture</string>
+    <string name="mini_player_retry_action">Réessayer la lecture</string>
+</resources>

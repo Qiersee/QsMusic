@@ -6,11 +6,16 @@ import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.qsmusic.core.data.classifyDataError
 import app.qsmusic.core.data.library.LibraryRepository
+import app.qsmusic.core.data.local.LocalScanOutcome
+import app.qsmusic.core.data.local.LocalScanStatus
 import app.qsmusic.core.data.netease.NeteaseAccount
 import app.qsmusic.core.data.player.PlayerController
 import app.qsmusic.core.data.settings.SettingsRepository
 import app.qsmusic.core.data.spotify.SpotifyAuth
+import app.qsmusic.core.model.DiagnosticDetail
+import app.qsmusic.core.model.FailureKind
 import app.qsmusic.core.model.LibraryLayout
 import app.qsmusic.core.model.NeteaseProfile
 import app.qsmusic.core.model.PlatformFeature
@@ -36,8 +41,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** 资料库筛选顺序——全部 → 网易云 → Spotify → 创建的 → 收藏的。 */
-/** 平台筛选按资料库里实际有歌单的平台列出（两个及以上才显示）。 */
 enum class LibraryFilter(private val titleKey: UiText, val source: Source? = null) {
     All(UiText.All),
     Netease(UiText.NetEase, Source.Netease),
@@ -67,16 +70,15 @@ data class LibraryUiState(
     val savedAlbums: List<app.qsmusic.core.model.Album> = emptyList(),
     val refreshing: Boolean = false,
     val error: String? = null,
+    val errorDetail: DiagnosticDetail? = null,
+    val refreshErrorDetail: DiagnosticDetail? = null,
+    val localScanStatus: LocalScanStatus = LocalScanStatus.Idle,
     val layout: LibraryLayout = LibraryLayout.Grid,
     val filter: LibraryFilter = LibraryFilter.All,
-    /** 原地排序草稿（保留当前宫格或列表布局直接拖动）；null 表示非排序模式。 */
     val reorderDraft: List<Playlist>? = null,
     val message: String? = null,
-    /** 用户标记为「作为海库随播的库」的歌单 ID 集合。 */
     val seaLibraryIds: Set<String> = emptySet(),
-    /** 每日平台推荐存档列表。 */
     val dailyArchives: List<DailyArchiveSummary> = emptyList(),
-    /** 被隐藏的歌单 id。 */
     val hiddenIds: Set<String> = emptySet(),
 ) {
     val anyLoggedIn: Boolean get() = profile != null || spotifyLoggedIn || otherLoggedIn
@@ -121,6 +123,8 @@ private data class Content(
     val playlists: List<Playlist>? = null,
     val refreshing: Boolean = false,
     val error: String? = null,
+    val errorDetail: DiagnosticDetail? = null,
+    val refreshErrorDetail: DiagnosticDetail? = null,
     val filter: LibraryFilter = LibraryFilter.All,
     val reorderDraft: List<Playlist>? = null,
     val message: String? = null,
@@ -149,14 +153,27 @@ class LibraryViewModel @Inject constructor(
         private set
     val state: StateFlow<LibraryUiState> = combine(
         combine(content, settings.settings.map { it.libraryLayout to it.hiddenPlaylists.map { h -> h.id }.toSet() }, library.localHistory) { c, l, r -> Triple(c, l, r) },
-        combine(recommend.seaLibraryIds, archives, library.savedAlbumsFlow) { sea, arch, albums -> Triple(sea, arch, albums) },
-    ) { (c, lh, recent), (sea, arch, albums) ->
-        LibraryUiState(c.profile, c.spotifyLoggedIn, c.bilibiliLoggedIn, c.otherLoggedIn, recent, c.playlists, albums, c.refreshing, c.error, lh.first, c.filter, c.reorderDraft, c.message, sea, arch, lh.second)
+        combine(recommend.seaLibraryIds, archives, library.savedAlbumsFlow, localMusic.scanStatus) { sea, arch, albums, scanStatus ->
+            listOf(sea, arch, albums, scanStatus)
+        },
+    ) { (c, lh, recent), extras ->
+        @Suppress("UNCHECKED_CAST")
+        val sea = extras[0] as Set<String>
+        @Suppress("UNCHECKED_CAST")
+        val arch = extras[1] as List<DailyArchiveSummary>
+        @Suppress("UNCHECKED_CAST")
+        val albums = extras[2] as List<app.qsmusic.core.model.Album>
+        val scanStatus = extras[3] as LocalScanStatus
+        LibraryUiState(
+            c.profile, c.spotifyLoggedIn, c.bilibiliLoggedIn, c.otherLoggedIn, recent, c.playlists, albums,
+            c.refreshing, c.error, c.errorDetail, c.refreshErrorDetail, scanStatus,
+            lh.first, c.filter, c.reorderDraft, c.message, sea, arch, lh.second,
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
 
     init {
         viewModelScope.launch {
-            if (localMusic.hasPermission()) runCatching { localMusic.scan() }
+            if (localMusic.hasPermission()) runCatching { localMusic.scanWithOutcome() }
         }
         viewModelScope.launch {
             combine(
@@ -225,12 +242,10 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
-    /** 长按隐藏歌单（设置 → 隐藏的歌单 里恢复）。 */
     fun hide(playlist: Playlist) = viewModelScope.launch {
         settings.setPlaylistHidden(app.qsmusic.core.model.HiddenPlaylist(playlist.id, playlist.name, playlist.coverUrl), true)
     }
 
-    /** 长按直接播放 / 随机播放 / 加入待播（任何平台的歌单都能用）。 */
     fun playPlaylist(playlist: Playlist, shuffle: Boolean = false, queueOnly: Boolean = false) = viewModelScope.launch {
         val tracks = runCatching { library.playlistTracks(playlist.id, refresh = false) }.getOrNull().orEmpty()
         if (tracks.isEmpty()) { say(UiText.NoPlayableSongs()); return@launch }
@@ -243,7 +258,6 @@ class LibraryViewModel @Inject constructor(
         player.playTracks(list, 0, PlayContext(playlist.name, if (playlist.isLiked) PlayContextKind.Liked else PlayContextKind.Playlist, playlist.id))
     }
 
-    /** 切换歌单是否参与「海库随播」。 */
     fun toggleSeaLibrary(playlist: Playlist) = viewModelScope.launch {
         val added = recommend.toggleSeaLibraryPlaylist(playlist.id)
         say(if (added) UiText.AddedToLibraryMix() else UiText.RemovedFromLibraryMix())
@@ -251,18 +265,26 @@ class LibraryViewModel @Inject constructor(
 
     private suspend fun load(userId: Long?, refresh: Boolean) {
         runCatching { library.allPlaylists(userId, refresh) }
-            .onSuccess { list -> content.update { it.copy(playlists = list, error = null) } }
-            .onFailure { e -> content.update { it.copy(error = e.message ?: UiText.CouldnTLoad()) } }
+            .onSuccess { list ->
+                content.update { it.copy(playlists = list, error = null, errorDetail = null, refreshErrorDetail = null) }
+            }
+            .onFailure { e ->
+                val detail = classifyDataError(e)
+                content.update { cur ->
+                    if (cur.playlists == null) cur.copy(error = UiText.CouldnTLoad(), errorDetail = detail)
+                    else cur.copy(refreshErrorDetail = detail)
+                }
+            }
         runCatching { library.loadSavedAlbums(userId, refresh) }
     }
 
     fun refreshAll() {
         val c = content.value
         if (c.refreshing) return
-        content.update { it.copy(refreshing = true, error = null) }
+        content.update { it.copy(refreshing = true, error = null, errorDetail = null, refreshErrorDetail = null) }
         viewModelScope.launch {
             try {
-                if (localMusic.hasPermission()) runCatching { localMusic.scan() }
+                if (localMusic.hasPermission()) runCatching { localMusic.scanWithOutcome() }
                 load(c.profile?.userId, refresh = true)
             } finally {
                 content.update { it.copy(refreshing = false) }
@@ -273,17 +295,58 @@ class LibraryViewModel @Inject constructor(
     fun retry() {
         val c = content.value
         if (c.profile == null && !c.spotifyLoggedIn && !c.otherLoggedIn) return
-        content.update { it.copy(error = null) }
+        content.update { it.copy(error = null, errorDetail = null, refreshErrorDetail = null) }
         viewModelScope.launch { load(c.profile?.userId, refresh = true) }
     }
 
-    fun scanLocalMusic() = viewModelScope.launch {
-        val tracks = runCatching { localMusic.scan() }.getOrDefault(emptyList())
-        if (tracks.isEmpty()) {
-            say("未扫描到本地音乐")
-        } else {
-            say("已扫描 ${tracks.size} 首本地音乐")
-            load(content.value.profile?.userId, refresh = true)
+    fun onAudioPermissionDenied(permanentlyDenied: Boolean) {
+        localMusic.onPermissionDenied(permanentlyDenied)
+    }
+
+    fun onResumeCheckAudioPermission(pendingSettingsReturn: Boolean) {
+        val newlyGranted = localMusic.syncPermissionOnResume()
+        if ((newlyGranted && pendingSettingsReturn) ||
+            (localMusic.hasPermission() && localMusic.tracks.value.isEmpty() && localMusic.scanStatus.value == LocalScanStatus.Idle)
+        ) {
+            retryLocalScanOnly()
+        }
+    }
+
+    fun retryLocalScanOnly() = viewModelScope.launch {
+        when (val outcome = localMusic.scanWithOutcome()) {
+            is LocalScanOutcome.Success -> {
+                if (outcome.tracks.isNotEmpty()) {
+                    val c = content.value
+                    if (c.profile != null || c.spotifyLoggedIn || c.otherLoggedIn) {
+                        load(c.profile?.userId, refresh = false)
+                    }
+                }
+            }
+            LocalScanOutcome.PermissionDenied,
+            is LocalScanOutcome.Failed,
+            -> Unit
+        }
+    }
+
+    fun scanLocalMusic(
+        emptyMessage: String? = null,
+        foundMessage: ((Int) -> String)? = null,
+    ) = viewModelScope.launch {
+        when (val outcome = localMusic.scanWithOutcome()) {
+            is LocalScanOutcome.Success -> {
+                if (outcome.tracks.isEmpty()) {
+                    if (!emptyMessage.isNullOrBlank()) say(emptyMessage)
+                } else {
+                    if (foundMessage != null) say(foundMessage(outcome.tracks.size))
+                    val c = content.value
+                    if (c.profile != null || c.spotifyLoggedIn || c.otherLoggedIn) {
+                        load(c.profile?.userId, refresh = false)
+                    }
+                }
+            }
+            LocalScanOutcome.PermissionDenied,
+            is LocalScanOutcome.Failed,
+            -> Unit
         }
     }
 
@@ -305,7 +368,7 @@ class LibraryViewModel @Inject constructor(
     fun setCover(playlist: Playlist, uri: Uri) = viewModelScope.launch {
         runCatching { library.setPlaylistCover(playlist, uri) }
             .onSuccess { (_, uploaded) ->
-                say(if (uploaded) "封面已上传至平台" else "封面已保存在本地")
+                say(if (uploaded) UiText.CoverUploaded() else UiText.CoverLocal())
             }
             .onFailure { e -> say(UiText.CouldnTUpdateCover() + ": " + e.message.orEmpty()) }
     }
@@ -316,7 +379,7 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { library.renamePlaylist(playlist, trimmed) }
                 .onSuccess { uploaded ->
-                    say(if (uploaded) "歌单名称已同步至平台" else "歌单名称已保存在本地")
+                    say(if (uploaded) UiText.PlaylistSynced() else UiText.PlaylistLocal())
                 }
                 .onFailure { e -> say(UiText.CouldnTRename() + ": " + e.message.orEmpty()) }
         }
@@ -324,7 +387,7 @@ class LibraryViewModel @Inject constructor(
 
     fun restoreStyle(playlist: Playlist) = viewModelScope.launch {
         runCatching { library.restorePlaylistStyle(playlist, content.value.profile?.userId) }
-            .onSuccess { say("已恢复平台原样式") }
+            .onSuccess { say(UiText.PlaylistRestored()) }
             .onFailure { e -> say(UiText.ActionFailed() + ": " + e.message.orEmpty()) }
     }
 
@@ -368,6 +431,9 @@ data class PlaylistUiState(
     /** null while loading (with no local cache yet). */
     val tracks: List<Track>? = null,
     val error: String? = null,
+    val errorDetail: DiagnosticDetail? = null,
+    val refreshErrorDetail: DiagnosticDetail? = null,
+    val filterDraft: PlaylistFilterDraft = PlaylistFilterDraft(""),
     val currentKey: String? = null,
     val message: String? = null,
 )
@@ -382,11 +448,11 @@ class PlaylistViewModel @Inject constructor(
 ) : ViewModel() {
     private val lxId: String? = savedStateHandle["lxId"]
     private val playlistId: String = checkNotNull(savedStateHandle[PLAYLIST_ID_ARG])
-    // 优先同步读取本地缓存，秒开不等待；后台再拉取最新曲目触发平滑列表差分动画。
     private val content = MutableStateFlow(
         PlaylistUiState(
             playlist = library.cachedPlaylist(playlistId),
             tracks = library.cachedPlaylistTracks(playlistId),
+            filterDraft = PlaylistFilterDraft(playlistId),
         ),
     )
 
@@ -408,16 +474,79 @@ class PlaylistViewModel @Inject constructor(
     private fun load() = viewModelScope.launch {
         library.storedPlaylistTracks(playlistId)?.let { cached -> content.update { it.copy(tracks = cached) } }
         runCatching { library.playlistTracks(playlistId, refresh = true) }
-            .onSuccess { tracks -> content.update { it.copy(tracks = tracks, error = null) } }
+            .onSuccess { tracks ->
+                content.update { it.copy(tracks = tracks, error = null, errorDetail = null, refreshErrorDetail = null) }
+            }
             .onFailure { e ->
-                // 已有本地缓存时静默保底，不覆盖已有列表
-                if (content.value.tracks == null) content.update { it.copy(error = e.message ?: UiText.CouldnTLoad()) }
+                val detail = (e as? app.qsmusic.core.data.local.LocalScanFailedException)?.detail
+                    ?: classifyDataError(e, content.value.playlist?.source)
+                content.update { cur ->
+                    if (detail.kind == FailureKind.PermissionRequired) {
+                        cur.copy(tracks = null, error = UiText.CouldnTLoad(), errorDetail = detail, refreshErrorDetail = null)
+                    } else if (cur.tracks == null) {
+                        cur.copy(error = UiText.CouldnTLoad(), errorDetail = detail)
+                    } else {
+                        cur.copy(refreshErrorDetail = detail)
+                    }
+                }
             }
     }
 
     fun retry() {
-        content.update { it.copy(error = null) }
+        content.update { it.copy(error = null, errorDetail = null, refreshErrorDetail = null) }
         load()
+    }
+
+    fun beginFilterSearch(
+        scrollIndex: Int,
+        scrollOffset: Int,
+        firstVisibleTrackKey: String? = null,
+        firstVisibleTrackOffset: Int = 0,
+    ) {
+        content.update {
+            it.copy(
+                filterDraft = it.filterDraft.beginSearch(
+                    currentIndex = scrollIndex,
+                    currentOffset = scrollOffset,
+                    firstVisibleTrackKey = firstVisibleTrackKey,
+                    firstVisibleTrackOffset = firstVisibleTrackOffset,
+                ),
+            )
+        }
+    }
+
+    fun updateFilterQuery(
+        query: String,
+        scrollIndex: Int,
+        scrollOffset: Int,
+        firstVisibleTrackKey: String? = null,
+        firstVisibleTrackOffset: Int = 0,
+    ) {
+        content.update {
+            it.copy(
+                filterDraft = it.filterDraft.updateQuery(
+                    next = query,
+                    currentIndex = scrollIndex,
+                    currentOffset = scrollOffset,
+                    firstVisibleTrackKey = firstVisibleTrackKey,
+                    firstVisibleTrackOffset = firstVisibleTrackOffset,
+                ),
+            )
+        }
+    }
+
+    fun clearFilter(keepExpanded: Boolean): Pair<Int, Int>? {
+        var restore: Pair<Int, Int>? = null
+        content.update { cur ->
+            val (nextDraft, anchor) = cur.filterDraft.clearFilter(keepExpanded = keepExpanded)
+            restore = anchor
+            cur.copy(filterDraft = nextDraft)
+        }
+        return restore
+    }
+
+    fun consumePendingRestore(token: Long) {
+        content.update { cur -> cur.copy(filterDraft = cur.filterDraft.consumePendingRestore(token)) }
     }
 
     suspend fun resolve(track: Track) {
@@ -427,7 +556,6 @@ class PlaylistViewModel @Inject constructor(
         if (full != track) content.update { c -> c.copy(tracks = c.tracks?.map { if (it.key == track.key) full else it }) }
     }
 
-    /** 整张歌单来自当前不能播放的平台（如未登录时的 Apple / Spotify 公开榜单），播放时换成能播的平台。 */
     private fun needsMatch(tracks: List<Track>): Boolean {
         val allowed = player.allowedPlaybackSources()
         return tracks.isNotEmpty() && tracks.none { it.source in allowed }
@@ -467,7 +595,7 @@ class PlaylistViewModel @Inject constructor(
                 if (p.isLiked) likes.unlike(track) else library.removeFromPlaylist(p.id, track)
             }
                 .onSuccess {
-                    content.update { c -> c.copy(tracks = c.tracks?.filterNot { it.key == track.key }, message = "已从歌单移除") }
+                    content.update { c -> c.copy(tracks = c.tracks?.filterNot { it.key == track.key }, message = UiText.RemovedFromPlaylist()) }
                 }
                 .onFailure { e -> content.update { it.copy(message = e.message ?: UiText.ActionFailed()) } }
         }
@@ -511,7 +639,7 @@ class PlaylistViewModel @Inject constructor(
                     content.update {
                         it.copy(
                             playlist = it.playlist?.copy(name = trimmed),
-                            message = if (uploaded) "歌单名称已同步至平台" else "歌单名称已保存在本地",
+                            message = if (uploaded) UiText.PlaylistSynced() else UiText.PlaylistLocal(),
                         )
                     }
                 }
@@ -527,7 +655,7 @@ class PlaylistViewModel @Inject constructor(
                     content.update {
                         it.copy(
                             playlist = updated,
-                            message = if (uploaded) "封面已上传至平台" else "封面已保存在本地",
+                            message = if (uploaded) UiText.CoverUploaded() else UiText.CoverLocal(),
                         )
                     }
                 }
@@ -540,7 +668,7 @@ class PlaylistViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { library.restorePlaylistStyle(p, account.profile.value?.userId) }
                 .onSuccess { restored ->
-                    content.update { it.copy(playlist = restored, message = "已恢复平台原样式") }
+                    content.update { it.copy(playlist = restored, message = UiText.PlaylistRestored()) }
                 }
                 .onFailure { e -> content.update { it.copy(message = e.message ?: UiText.ActionFailed()) } }
         }

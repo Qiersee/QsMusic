@@ -15,10 +15,10 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -62,6 +62,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -69,17 +70,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.qsmusic.core.designsystem.R
@@ -106,82 +102,57 @@ fun SheetHost(content: @Composable () -> Unit) {
     val state = remember { SheetState() }
     CompositionLocalProvider(LocalSheet provides state) {
         Box(Modifier.fillMaxSize()) {
-            content()
-            state.request?.let { req -> key(req) { SheetOverlay(req) { state.request = null } } }
+            val request = state.request
+            val source = if (request != null) rememberLayerBackdrop() else null
+            val base = Modifier.fillMaxSize().then(rememberPanelReturnFocus(request != null))
+                .then(if (request != null) Modifier.clearAndSetSemantics { } else Modifier)
+            Box(if (source == null) base else base.layerBackdrop(source)) {
+                content()
+            }
+            if (request != null && source != null) {
+                key(request) { SheetOverlay(request, source) { if (state.request === request) state.request = null } }
+            }
         }
     }
 }
 
 @Composable
-private fun SheetOverlay(request: SheetState.Request, onClosed: () -> Unit) {
+private fun SheetOverlay(request: SheetState.Request, source: LayerBackdrop, onClosed: () -> Unit) {
     val scope = rememberCoroutineScope()
     val dark = Qs.colors.isDark
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val full = constraints.maxHeight.toFloat()
-        val offset = remember { Animatable(full) }
-        var sheetHeight by remember { mutableStateOf(full) }
+        val offset = remember { Animatable(1f) }
         var closing by remember { mutableStateOf(false) }
-        val open = spring<Float>(dampingRatio = 0.88f, stiffness = 420f)
-        fun dismiss(velocity: Float = 0f) {
+        val open = SurfaceMotion.present
+        fun dismiss() {
             if (closing) return
             closing = true
             scope.launch {
-                offset.animateTo(sheetHeight + 24f, spring(dampingRatio = 1f, stiffness = 520f), velocity)
+                offset.animateTo(1f, SurfaceMotion.dismiss)
                 onClosed()
             }
         }
+        val motion = rememberPanelMotion(!closing) { dismiss() }
         LaunchedEffect(Unit) { offset.animateTo(0f, open) }
-        BackHandler(!closing) { dismiss() }
-        val visible = (1f - offset.value / sheetHeight.coerceAtLeast(1f)).coerceIn(0f, 1f)
+        BackHandler { dismiss() }
         Box(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = visible }
+                .graphicsLayer { alpha = (1f - offset.value - motion.dragFraction).coerceIn(0f, 1f) }
                 .background(Color.Black.copy(alpha = if (dark) 0.5f else 0.32f))
                 .clickable(remember { MutableInteractionSource() }, null) { dismiss() },
         )
-        val drag = rememberDraggableState { delta ->
-            scope.launch { offset.snapTo((offset.value + delta).let { if (it < 0f) it * 0.25f else it }) }
-        }
-        fun settle(velocity: Float) {
-            if (velocity > 1400f || offset.value > sheetHeight * 0.3f) dismiss(velocity)
-            else scope.launch { offset.animateTo(0f, open, velocity) }
-        }
-        val nested = remember {
-            object : NestedScrollConnection {
-                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                    if (available.y < 0f && offset.value > 0f) {
-                        val used = maxOf(available.y, -offset.value)
-                        scope.launch { offset.snapTo(offset.value + used) }
-                        return Offset(0f, used)
-                    }
-                    return Offset.Zero
-                }
-                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                    if (available.y > 0f && source == NestedScrollSource.UserInput) {
-                        scope.launch { offset.snapTo(offset.value + available.y) }
-                        return Offset(0f, available.y)
-                    }
-                    return Offset.Zero
-                }
-                override suspend fun onPreFling(available: Velocity): Velocity {
-                    if (offset.value > 0f) { settle(available.y); return available }
-                    return Velocity.Zero
-                }
-            }
-        }
+        val panelShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .heightIn(max = maxHeight * 0.9f)
-                .onSizeChanged { sheetHeight = it.height.toFloat() }
-                .graphicsLayer { translationY = offset.value.coerceAtLeast(-40f) }
-                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                .background(if (dark) Color(0xFF1C1C1E) else Color.White)
+                .panelOffset(motion) { offset.value }
+                .clip(panelShape)
+                .frostedPanel(source, panelShape, if (dark) Color(0xFF1C1C1E) else Color.White)
                 .clickable(remember { MutableInteractionSource() }, null) {}
-                .nestedScroll(nested)
-                .draggable(drag, Orientation.Vertical, onDragStopped = { settle(it) })
+                .then(motion.container).then(motion.handle)
                 .windowInsetsPadding(WindowInsets.navigationBars),
         ) {
             Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
@@ -219,7 +190,7 @@ private fun SheetTextButton(text: String, onClick: () -> Unit, modifier: Modifie
     val alpha by animateFloatAsState(if (enabled) 1f else 0.35f, tween(200), label = "sheetBtn")
     Text(
         text,
-        color = Qs.colors.accent,
+        color = Qs.colors.action,
         style = MaterialTheme.typography.bodyLarge,
         fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
         modifier = modifier
@@ -233,7 +204,7 @@ private fun SheetTextButton(text: String, onClick: () -> Unit, modifier: Modifie
 @Composable
 fun SelectCircle(selected: Boolean, enabled: Boolean = true, modifier: Modifier = Modifier) {
     val p by animateFloatAsState(if (selected) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 700f), label = "select")
-    val accent = Qs.colors.accent
+    val accent = Qs.colors.action
     val outline = Qs.colors.tertiaryLabel
     Canvas(modifier.size(22.dp).graphicsLayer { alpha = if (enabled) 1f else 0.35f }) {
         val r = size.minDimension / 2f
@@ -385,8 +356,8 @@ private fun PickerActionButton(
 ) {
     val anchor = rememberMorphAnchor()
     val alpha by animateFloatAsState(if (enabled) 1f else 0.4f, tween(220), label = "pickerAction")
-    val bg = if (primary) Qs.colors.accent else Qs.colors.fill
-    val fg = if (primary) Color.White else Qs.colors.label
+    val bg = if (primary) Qs.colors.action else Qs.colors.fill
+    val fg = if (primary) Qs.colors.onAction else Qs.colors.label
     val content: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             action.icon?.let {

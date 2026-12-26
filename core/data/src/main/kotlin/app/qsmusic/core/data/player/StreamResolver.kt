@@ -11,7 +11,6 @@ import app.qsmusic.core.model.Source
 import app.qsmusic.core.model.Track
 import app.qsmusic.core.data.netease.NeteaseApi
 import kotlinx.coroutines.runBlocking
-import java.io.IOException
 
 /**
  * Media items carry a placeholder URI (`qsmusic://netease/<id>`). The real, short-lived
@@ -30,10 +29,10 @@ class StreamResolver(
     override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
         val uri = dataSpec.uri
         if (uri.scheme != SCHEME) return dataSpec
-        val id = uri.lastPathSegment ?: throw IOException(UiText.InvalidSongUrl())
+        val id = uri.lastPathSegment ?: throw EmptyStream(UiText.InvalidSongUrl())
         if (uri.host == Source.Local.name.lowercase()) {
             val contentUri = app.qsmusic.core.data.local.LocalMusicRepository.contentUri(id)
-                ?: throw IOException(UiText.InvalidSongUrl())
+                ?: throw EmptyStream(UiText.InvalidSongUrl())
             return dataSpec.withUri(contentUri)
         }
         val quality = uri.getQueryParameter("q")?.let { runCatching { app.qsmusic.core.model.AudioQuality.valueOf(it) }.getOrNull() }
@@ -57,11 +56,11 @@ class StreamResolver(
                 } ?: throw EmptyStream("QQ Music: " + UiText.NoStreamAvailableCheckYourSignIn())
                 Source.Bilibili.name.lowercase() -> runBlocking {
                     bilibili.songUrl(id, quality)
-                } ?: throw IOException("Bilibili: " + UiText.NoStreamAvailableCheckYourSignIn())
+                } ?: throw EmptyStream("Bilibili: " + UiText.NoStreamAvailableCheckYourSignIn())
                 Source.Qishui.name.lowercase() -> runBlocking {
                     qishui.songUrl(id, quality)
-                } ?: throw IOException("Qishui: " + UiText.NoStreamAvailableCheckYourSignIn())
-                else -> throw IOException(UiText.PlaybackUnavailableFromThisSource())
+                } ?: throw EmptyStream("Qishui: " + UiText.NoStreamAvailableCheckYourSignIn())
+                else -> throw EmptyStream(UiText.PlaybackUnavailableFromThisSource())
             }
         } catch (e: Throwable) {
             val status = when (e) {
@@ -76,16 +75,24 @@ class StreamResolver(
             }
             throw e
         }
-        trace.mark(Step.RESOLVE)
-        val builder = dataSpec.buildUpon().setUri(Uri.parse(url))
-        if (uri.host == Source.Bilibili.name.lowercase()) {
-            builder.setHttpRequestHeaders(
-                mapOf(
-                    "Referer" to app.qsmusic.core.data.bilibili.BilibiliApi.REFERER,
-                    "User-Agent" to app.qsmusic.core.data.bilibili.BilibiliApi.UA,
-                ),
-            )
+        if (url.isBlank()) {
+            trace.mark(Step.RESOLVE, ResultCode.UNAVAILABLE)
+            throw EmptyStream(UiText.NoStreamAvailableCheckYourSignIn())
         }
+        trace.mark(Step.RESOLVE)
+        val parsedUri = Uri.parse(url)
+        val headers = if (uri.host == Source.Bilibili.name.lowercase()) {
+            mapOf(
+                "Referer" to app.qsmusic.core.data.bilibili.BilibiliApi.REFERER,
+                "User-Agent" to app.qsmusic.core.data.bilibili.BilibiliApi.UA,
+            )
+        } else emptyMap()
+        val sourceEnum = Source.entries.firstOrNull { it.name.equals(uri.host, ignoreCase = true) }
+        if (sourceEnum != null) {
+            app.qsmusic.core.data.vocal.VocalSourceRegistry.record("${sourceEnum.name}:$id", parsedUri, headers)
+        }
+        val builder = dataSpec.buildUpon().setUri(parsedUri)
+        if (headers.isNotEmpty()) builder.setHttpRequestHeaders(headers)
         return builder.build()
     }
 
@@ -94,10 +101,16 @@ class StreamResolver(
 
         fun uriFor(track: Track): Uri {
             app.qsmusic.core.data.lx.LxSources.remember(track)
-            return when (track.source) {
-            Source.Spotify, Source.AppleMusic, Source.YouTube -> Uri.parse("$SCHEME://${track.source.name.lowercase()}/${track.id}?d=${track.durationMs}")
-            else -> Uri.Builder().scheme(SCHEME).authority(track.source.name.lowercase()).appendPath(track.id).apply { track.lxId?.let { appendQueryParameter("lx", it) } }.build()
+            val duration = when (track.source) {
+                Source.Spotify, Source.AppleMusic, Source.YouTube -> track.durationMs
+                else -> null
             }
+            // Bilibili multipart IDs contain '#'. Treat the complete ID as a single path segment.
+            val provider = track.source.name.lowercase()
+            if (track.id.isBlank()) return Uri.Builder().scheme(SCHEME).authority(provider).build()
+            val uri = Uri.Builder().scheme(SCHEME).authority(provider).appendPath(track.id)
+                .apply { duration?.let { appendQueryParameter("d", it.toString()) } }.build()
+            return track.lxId?.let { uri.buildUpon().appendQueryParameter("lx", it).build() } ?: uri
         }
     }
 }

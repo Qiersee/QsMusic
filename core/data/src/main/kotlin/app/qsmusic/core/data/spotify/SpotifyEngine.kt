@@ -1,6 +1,7 @@
 package app.qsmusic.core.data.spotify
 
-import app.qsmusic.core.model.UiText
+import app.qsmusic.core.model.DiagnosticDetail
+import app.qsmusic.core.model.FailureKind
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -28,6 +29,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
+
 
 import app.qsmusic.core.data.spotify.nativeplayback.NativePlayback
 import app.qsmusic.core.data.spotify.nativeplayback.NativeGrantProvider
@@ -60,8 +62,8 @@ class SpotifyEngine @Inject constructor(
     private val _playback = MutableStateFlow(SpotifyPlayback())
     val playback: StateFlow<SpotifyPlayback> = _playback
 
-    private val _error = MutableStateFlow<String?>(null)
-    val error: StateFlow<String?> = _error
+    private val _error = MutableStateFlow<DiagnosticDetail?>(null)
+    val error: StateFlow<DiagnosticDetail?> = _error
 
     fun clearError() { _error.value = null }
 
@@ -86,7 +88,11 @@ class SpotifyEngine @Inject constructor(
         SoloistSettings.diagnostic.value = detail
         if (blockRecovery) {
             SoloistSettings.fallback.value = null
-            fail("Spotify · $detail")
+            fail(when (cause) {
+                SoloistSettings.Fallback.TIMEOUT -> ResultCode.TIMEOUT
+                SoloistSettings.Fallback.ACCOUNT -> ResultCode.ACCOUNT
+                else -> ResultCode.PLAYBACK_FAILED
+            })
             return
         }
         SoloistSettings.fallback.value = cause
@@ -95,6 +101,7 @@ class SpotifyEngine @Inject constructor(
     }
 
     fun play(trackId: String, positionMs: Long) {
+        SoloistSettings.audible = null
         val natural = SoloistTimeline.consume(wantedTrackId, trackId)
         leaveAlternative(handoff = true, continuous = natural && positionMs < 500 && SoloistSettings.enabled(context))
         val account = auth.profile.value?.id
@@ -204,6 +211,7 @@ class SpotifyEngine @Inject constructor(
                 for (attempt in 0..1) {
                     val device = ensureDevice(deadline) ?: return@launch
                     val pos = wantedPositionMs
+                    js("window.qsExpect && qsExpect(${org.json.JSONObject.quote(trackId)})")
                     try {
                         phase(Step.COMMAND)
                         api.play(device, trackId, pos)
@@ -227,18 +235,17 @@ class SpotifyEngine @Inject constructor(
             catch (e: Exception) {
                 ensureActive()
                 trace.mark(phase, failureKind(e))
-                fail(if (e is java.io.IOException && phase == Step.COMMAND && e.message != null) e.message!!
-                    else "Spotify: " + UiText.PlaybackFailed() + " [$phase]")
+                fail(failureKind(e))
             }
         }
     }
 
-    private fun fail(message: String) {
+    private fun fail(reason: ResultCode) {
         wantsSound = false
         SoloistSettings.route.value = SoloistSettings.Route(wantedTrackId, "×")
         startedTrackId = null
         _playback.value = SpotifyPlayback(failed = true)
-        _error.value = message
+        _error.value = reason.playbackDiagnostic()
     }
 
     fun stalled() {
@@ -246,7 +253,7 @@ class SpotifyEngine @Inject constructor(
         trace.mark(Step.WATCHDOG, ResultCode.TIMEOUT)
         playJob?.cancel()
         reset()
-        fail("Spotify: " + UiText.PlaybackInterruptedCheckYourConnectionAndRetry())
+        fail(ResultCode.TIMEOUT)
     }
 
     fun recover(id: String, position: Long) {
@@ -261,6 +268,7 @@ class SpotifyEngine @Inject constructor(
     }
 
     fun pause() {
+        SoloistSettings.audible = null
         native?.let { wantsSound = false; it.pause(); return }
         soloist?.let { wantsSound = false; it.pause(); return }
         trace.mark(Step.PAUSE)
@@ -301,6 +309,7 @@ class SpotifyEngine @Inject constructor(
     }
 
     fun seek(positionMs: Long) {
+        SoloistSettings.audible = null
         trace.mark(Step.SEEK)
         val pos = positionMs.coerceAtLeast(0)
         wantedPositionMs = pos
@@ -312,6 +321,7 @@ class SpotifyEngine @Inject constructor(
     }
 
     fun stop() {
+        SoloistSettings.audible = null
         leaveAlternative()
         SoloistSettings.route.value = SoloistSettings.Route()
         SoloistSettings.fallback.value = null
@@ -364,7 +374,7 @@ class SpotifyEngine @Inject constructor(
         } else if (failure == null) {
             trace.mark(Step.DEVICE, reason)
             reset()
-            if (wantsSound) fail("Spotify: " + UiText.PlaybackFailed() + " [$reason]")
+            if (wantsSound) fail(reason)
         }
     }
 
@@ -374,7 +384,7 @@ class SpotifyEngine @Inject constructor(
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         if (access == null) {
             trace.mark(phase, ResultCode.AUTH_FAILED)
-            fail(UiText.SignInToInSettings("Spotify"))
+            fail(ResultCode.DENIED)
             return null
         }
         trace.mark(phase)
@@ -405,13 +415,7 @@ class SpotifyEngine @Inject constructor(
                 kotlinx.coroutines.delay(650)
                 continue
             }
-            val hint = when (reason) {
-                ResultCode.JS_FAILED, ResultCode.UNSUPPORTED -> UiText.PlaybackUnsupportedByThisWebview()
-                ResultCode.SCRIPT_FAILED, ResultCode.DNS, ResultCode.NETWORK, ResultCode.TLS,
-                ResultCode.SERVER, ResultCode.CONNECT_FAILED -> UiText.ConnectionFailed()
-                else -> UiText.PlayerNotReady()
-            }
-            fail("Spotify: $hint [${at.name}/${reason.name}]")
+            fail(reason)
             return null
         }
         return null
@@ -526,7 +530,7 @@ class SpotifyEngine @Inject constructor(
             }) {
             trace.mark(Step.BRIDGE, ResultCode.UNSUPPORTED)
             reset()
-            fail(UiText.PlaybackUnsupportedByThisWebview())
+            fail(ResultCode.UNSUPPORTED)
             return false
         }
         trace.mark(Step.BRIDGE)
@@ -545,7 +549,7 @@ class SpotifyEngine @Inject constructor(
         appGain = value.coerceIn(0f, 1f)
         native?.gain(appGain)
         soloist?.gain(appGain)
-        js("window.qsGain = $appGain; if (window.qs) qs.setVolume($appGain).catch(function(){});")
+        js("window.qsGain = $appGain; if (window.qsApplyGain) qsApplyGain();")
     }
 
     private fun js(code: String) {
@@ -566,7 +570,7 @@ class SpotifyEngine @Inject constructor(
                     if (session == null || session != auth.sessionKey || token == null) {
                         trace.mark(Step.CREDENTIAL, ResultCode.AUTH_FAILED)
                         reset()
-                        fail("Spotify: " + UiText.TokenRefreshFailedCheckYourConnectionOr())
+                        fail(ResultCode.AUTH_FAILED)
                     } else if (runCatching { reply.postMessage(token) }.isFailure) {
                         interrupted(ResultCode.CONNECT_FAILED)
                     } else trace.mark(Step.CREDENTIAL)
@@ -597,12 +601,8 @@ class SpotifyEngine @Inject constructor(
             }
             trace.mark(Step.SDK, reason)
             reset()
-            fail(when (reason) {
-                ResultCode.ACCOUNT -> UiText.SpotifyPremiumRequiredForPlayback()
-                ResultCode.AUTH_FAILED -> { auth.invalidate(); "Spotify: " + UiText.SessionExpiredSignInAgain() }
-                ResultCode.UNSUPPORTED -> "Spotify: " + UiText.PlaybackUnsupportedByThisWebview()
-                else -> "Spotify: " + UiText.PlaybackFailed() + " [$reason]"
-            })
+            if (reason == ResultCode.AUTH_FAILED) auth.invalidate()
+            fail(reason)
         }
 
         fun onState(paused: Boolean, position: Double, duration: Double, trackId: String) = dispatch {
@@ -611,7 +611,10 @@ class SpotifyEngine @Inject constructor(
                 if (!paused) owner.evaluateJavascript("window.qs && qs.pause()", null)
                 return@dispatch
             }
-            if (!firstState && !paused && trackId == wantedTrackId) {
+            if (trackId.isBlank() || trackId != wantedTrackId || soloist != null || native != null) return@dispatch
+            SoloistSettings.audible = if (paused) null else AudiblePosition(trackId, position.toLong(),
+                app.qsmusic.core.model.monotonicMs())
+            if (!firstState && !paused) {
                 firstState = true
                 SoloistSettings.route.value = SoloistSettings.Route(trackId, "WebView", SoloistSettings.route.value.previous)
                 trace.mark(Step.FIRST_STATE)
@@ -656,7 +659,7 @@ class SpotifyEngine @Inject constructor(
               send('stage', 'SDK');
               var player = new Spotify.Player({
                 name: 'QsMusic',
-                volume: typeof window.qsGain === 'number' ? window.qsGain : 1.0,
+                volume: 0,
                 getOAuthToken: function (cb) { tokenCallbacks.push(cb); send("requestToken"); }
               });
               window.qs = player;
@@ -665,15 +668,46 @@ class SpotifyEngine @Inject constructor(
               ['initialization_error', 'authentication_error', 'account_error', 'playback_error', 'autoplay_failed'].forEach(function (k) {
                 player.addListener(k, function (e) { send("onError", k); });
               });
-              function report(s) {
+              var poll = 0, since = 0, expected = '', accepted = false, nearEnd = false;
+              window.qsApplyGain = function () {
+                var volume = typeof window.qsGain === 'number' ? window.qsGain : 1;
+                player.setVolume(accepted ? volume : 0).catch(function () {});
+              };
+              window.qsExpect = function (id) {
+                ++poll;
+                since = 0;
+                expected = id;
+                accepted = nearEnd = false;
+                window.qsApplyGain();
+              };
+              function report(s, fromEvent) {
                 if (!s) return;
                 var t = s.track_window && s.track_window.current_track;
-                var lag = (!s.paused && s.timestamp) ? Math.max(0, Math.min(2000, Date.now() - s.timestamp)) : 0;
+                var id = t && (t.linked_from && t.linked_from.id || t.id);
+                if (!expected || !t || (id !== expected && t.id !== expected)) {
+                  // During a requested change the old track can still be reported.
+                  // Once confirmed, reject unrequested SDK autoplay at the source.
+                  if (accepted) {
+                    accepted = nearEnd = false;
+                    window.qsApplyGain();
+                    if (!s.paused) player.pause().catch(function () {});
+                  }
+                  return;
+                }
+                if (!accepted && !s.paused) {
+                  accepted = true;
+                  window.qsApplyGain();
+                }
+                var lag = (fromEvent && !s.paused && s.timestamp) ? Math.max(0, Math.min(250, Date.now() - s.timestamp)) : 0;
                 var pos = Math.min(s.duration || 1e12, (s.position || 0) + lag);
-                send("onState", s.paused, pos, s.duration, (t && (t.linked_from && t.linked_from.id || t.id)) || '');
+                nearEnd = !s.paused && s.duration > 0 && s.duration - pos < 3000;
+                send("onState", s.paused, pos, s.duration, expected);
               }
-              player.addListener('player_state_changed', report);
-              var poll = 0, since = 0;
+              player.addListener('player_state_changed', function (state) {
+                ++poll;
+                since = 0;
+                report(state, true);
+              });
               window.qsRefresh = function () {
                 var now = Date.now();
                 if (since && now - since < 1500) return;
@@ -684,7 +718,11 @@ class SpotifyEngine @Inject constructor(
                 }).catch(function () {}).finally(function () { if (ticket === poll) since = 0; });
               };
               window.qsForceRefresh = function () { since = 0; window.qsRefresh(); };
-              setInterval(window.qsRefresh, 750);
+              function pollState() {
+                window.qsRefresh();
+                setTimeout(pollState, nearEnd ? 125 : (accepted ? 400 : 750));
+              }
+              setTimeout(pollState, 400);
               player.activateElement && player.activateElement();
               send('stage', 'CONNECT');
               player.connect().then(function (ok) {
@@ -703,3 +741,20 @@ class SpotifyEngine @Inject constructor(
         """.trimIndent()
     }
 }
+
+internal fun ResultCode.playbackDiagnostic() = DiagnosticDetail(
+    kind = when (this) {
+        ResultCode.TIMEOUT, ResultCode.SLOW -> FailureKind.Timeout
+        ResultCode.DNS, ResultCode.NETWORK, ResultCode.CONNECT_FAILED, ResultCode.TLS,
+        ResultCode.SCRIPT_FAILED -> FailureKind.Network
+        ResultCode.SERVER, ResultCode.UNAVAILABLE -> FailureKind.ServerUnavailable
+        ResultCode.RATE_LIMIT -> FailureKind.RateLimited
+        ResultCode.INVALID_TOKEN, ResultCode.AUTH_FAILED -> FailureKind.AuthExpired
+        ResultCode.ACCOUNT, ResultCode.SUBSCRIPTION, ResultCode.DENIED,
+        ResultCode.INSUFFICIENT_SCOPE -> FailureKind.AuthRequired
+        ResultCode.UNSUPPORTED, ResultCode.MARKET, ResultCode.DRM, ResultCode.DECODER,
+        ResultCode.JS_FAILED -> FailureKind.Unsupported
+        else -> FailureKind.Unknown
+    },
+    errorCode = name,
+)

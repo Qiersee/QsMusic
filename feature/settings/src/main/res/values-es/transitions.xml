@@ -1,0 +1,4 @@
+<resources>
+    <string name="playlist_appearance">Aspecto de la lista</string>
+    <string name="track_blur">Desenfoque al cambiar de pista</string>
+</resources>

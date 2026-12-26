@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_title_network">音楽プラットフォームに接続できません</string>
+    <string name="recovery_title_timeout">接続がタイムアウトしました</string>
+    <string name="recovery_title_auth_required">サインインが必要です</string>
+    <string name="recovery_title_auth_expired">サインインの有効期限が切れました</string>
+    <string name="recovery_title_permission">音声へのアクセス権限が必要です</string>
+    <string name="recovery_title_rate_limited">リクエストが多すぎます</string>
+    <string name="recovery_title_server">サービスが一時的に利用できません</string>
+    <string name="recovery_title_unsupported">このソースでは利用できません</string>
+    <string name="recovery_title_parse">コンテンツを読み込めませんでした</string>
+    <string name="recovery_title_unknown">現在読み込めません</string>
+
+    <string name="recovery_cat_network">ネットワーク</string>
+    <string name="recovery_cat_timeout">タイムアウト</string>
+    <string name="recovery_cat_auth_required">サインイン必要</string>
+    <string name="recovery_cat_auth_expired">認証切れ</string>
+    <string name="recovery_cat_permission">権限が必要</string>
+    <string name="recovery_cat_rate_limited">回数制限</string>
+    <string name="recovery_cat_server">サービス停止</string>
+    <string name="recovery_cat_not_found">見つかりません</string>
+    <string name="recovery_cat_unsupported">非対応</string>
+    <string name="recovery_cat_parse">形式エラー</string>
+    <string name="recovery_cat_unknown">利用不可</string>
+
+    <string name="recovery_retry">再試行</string>
+    <string name="recovery_retrying">再試行中…</string>
+    <string name="recovery_cancel">キャンセル</string>
+    <string name="recovery_dismiss">閉じる</string>
+    <string name="recovery_show_details">詳細</string>
+    <string name="recovery_hide_details">詳細を隠す</string>
+    <string name="recovery_showing_saved">前回読み込んだ内容を表示しています</string>
+    <string name="recovery_sign_in">サインイン</string>
+    <string name="recovery_open_settings">設定を開く</string>
+    <string name="recovery_clear_filter">フィルターを解除</string>
+    <string name="recovery_load_more_failed">続きを読み込めませんでした</string>
+</resources>

@@ -1,0 +1,36 @@
+package app.qsmusic.core.data.settings
+
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.preferencesOf
+import androidx.datastore.preferences.core.stringPreferencesKey
+import app.qsmusic.core.model.AppSettings
+import app.qsmusic.core.model.NavBarMaterial
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class InitialMaterialTest {
+    private val mini = stringPreferencesKey("mini_material")
+    private val bar = stringPreferencesKey("nav_bar_material")
+
+    @Test fun newInstallSeedsBothMaterialsOnce() = runBlocking {
+        val initial = InitialMaterials { true }
+        assertTrue(initial.shouldMigrate(emptyPreferences()))
+        val seeded = initial.migrate(emptyPreferences())
+        assertEquals(NavBarMaterial.Liquid, AppSettings().miniMaterial)
+        assertEquals(NavBarMaterial.Liquid, AppSettings().navBarMaterial)
+        assertEquals("Liquid", seeded[mini])
+        assertEquals("Liquid", seeded[bar])
+        assertFalse(initial.shouldMigrate(seeded))
+    }
+
+    @Test fun upgradesAndRestoredSettingsKeepTheirMaterials() = runBlocking {
+        assertFalse(InitialMaterials { false }.shouldMigrate(emptyPreferences()))
+        val initial = InitialMaterials { true }
+        assertFalse(initial.shouldMigrate(preferencesOf(mini to "Frosted")))
+        assertFalse(initial.shouldMigrate(preferencesOf(bar to "Frosted", mini to "Liquid")))
+        assertFalse(initial.shouldMigrate(preferencesOf(stringPreferencesKey("theme_mode") to "Dark")))
+    }
+}

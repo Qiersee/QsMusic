@@ -1,5 +1,6 @@
 package app.qsmusic.feature.settings
 
+import app.qsmusic.core.model.UiText
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.os.Handler
@@ -65,10 +66,10 @@ internal class QishuiPassportPoller(
 
     suspend fun pollOnce(spec: QishuiQrPollSpec): QishuiPollOutcome {
         if (destroyed || activity.isFinishing || activity.isDestroyed) {
-            return QishuiPollOutcome.Error("界面已关闭")
+            return QishuiPollOutcome.Error(UiText.QishuiClosed())
         }
         if (signerHtml.isEmpty() || glueJs.isEmpty()) {
-            return QishuiPollOutcome.Error("登录签名组件缺失")
+            return QishuiPollOutcome.Error(UiText.QishuiUnavailable())
         }
         val rawOutcome = withTimeoutOrNull(25_000L) {
             suspendCancellableCoroutine<RawPollResult> { cont ->
@@ -79,7 +80,7 @@ internal class QishuiPassportPoller(
                 }
                 main.post {
                     if (destroyed || activity.isFinishing || activity.isDestroyed) {
-                        deliver(RawPollResult(QishuiPollOutcome.Error("界面已关闭")))
+                        deliver(RawPollResult(QishuiPollOutcome.Error(UiText.QishuiClosed())))
                         return@post
                     }
                     if (webView != null && pageReady) {

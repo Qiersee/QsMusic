@@ -57,6 +57,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 
+
 @Composable
 fun FadeInCover(url: String?, size: Dp, palette: TintPalette, modifier: Modifier = Modifier, corner: Dp = 10.dp) {
     val context = LocalContext.current
@@ -90,7 +91,6 @@ fun TintedCollectionHeader(
     onPlus: (() -> Unit)? = null,
 ) {
     Column(modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-
         Box(Modifier.padding(top = 4.dp), contentAlignment = Alignment.Center) {
             Box(
                 Modifier
@@ -221,20 +221,18 @@ fun TintedTrackRow(
     showArtist: Boolean = false,
 ) {
     val moreAnchor = rememberMorphAnchor()
-    Column(modifier.background(if (isCurrent) palette.rowHighlight else Color.Transparent).clickable(onClick = onClick)) {
+    Column(modifier.currentTrack(isCurrent, palette.rowHighlight).clickable(onClick = onClick)) {
         Row(
             Modifier.fillMaxWidth().padding(start = 6.dp, end = 8.dp).height(if (showArtist) 60.dp else 52.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.width(14.dp), contentAlignment = Alignment.Center) {
-                if (isCurrent) Box(Modifier.size(6.dp).clip(CircleShape).background(palette.accent))
-            }
+            Spacer(Modifier.width(14.dp))
             Box(Modifier.widthIn(min = 30.dp), contentAlignment = Alignment.CenterStart) {
                 Text("$number", color = palette.accent, fontSize = 16.sp)
             }
             Spacer(Modifier.width(6.dp))
             Column(Modifier.weight(1f)) {
-                Text(track.title, color = palette.label, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.title, color = if (isCurrent && !LocalHighlightTrackRow.current) palette.accent else palette.label, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (showArtist) Text(track.artistText, color = palette.secondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Box(
@@ -296,10 +294,10 @@ fun TintedSectionTitle(
         if (trailing != null) {
             Spacer(Modifier.weight(1f))
             trailing()
+        }
     }
 }
 
-}
 @Composable
 fun TintedAlbumCard(palette: TintPalette, coverUrl: String?, title: String, caption: String, onClick: () -> Unit, width: Dp = 160.dp) {
     Column(Modifier.width(width).clickable(interactionSource = null, indication = null, onClick = onClick)) {

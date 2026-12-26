@@ -1,0 +1,17 @@
+<resources>
+    <string name="confirm_queue_clear">確認清除</string>
+    <string name="release_published">新版本已發布 · %1$s</string>
+    <string name="recovery_title_missing">找不到這首歌</string>
+    <string name="release_empty">未提供更新說明</string>
+    <string name="help_network">檢查網路，切換 Wi-Fi 或行動數據後重試。</string>
+    <string name="help_timeout">平台回應逾時。稍後重試或切換音源。</string>
+    <string name="help_auth">在設定中登入對應的音樂平台，再重試。</string>
+    <string name="help_expired">登入已失效。請在帳號設定中重新登入。</string>
+    <string name="help_permission">請允許存取音訊，或重新選取本機檔案。</string>
+    <string name="help_limit">請稍候再試，避免連續要求。</string>
+    <string name="help_server">服務暫時無法使用。請切換音源或稍後再試。</string>
+    <string name="help_missing">重新搜尋歌曲，或檢查本機檔案是否已移動。</string>
+    <string name="help_unsupported">請更換音源或降低音質。</string>
+    <string name="help_parse">無法解析音訊。重新載入或改用其他音質。</string>
+    <string name="help_unknown">重新載入。若仍失敗，查看記錄並回報操作步驟。</string>
+</resources>

@@ -150,10 +150,10 @@ fun DailyArchiveListScreen(
                                     Text(
                                         UiText.Today(),
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = Qs.colors.accent,
+                                        color = Qs.colors.onSelected,
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(6.dp))
-                                            .background(Qs.colors.accent.copy(alpha = 0.14f))
+                                            .background(Qs.colors.selectedSurface)
                                             .padding(horizontal = 6.dp, vertical = 2.dp),
                                     )
                                 }

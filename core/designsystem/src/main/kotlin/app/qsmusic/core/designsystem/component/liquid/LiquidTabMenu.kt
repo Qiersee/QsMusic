@@ -1,37 +1,41 @@
-// QsMusic 导航栏「设计 B」——基于 Glasmio（iOS 27 Liquid Glass）原生玻璃体系重做。
-// 平时是一颗圆形玻璃键（当前页图标）；点按或按住上拖，圆键向上平滑变形为竖向胶囊，
-// 自下而上依次为各入口与「回到顶部」；松手选中或再次点选后平滑缩回圆形。
 //
-// 材质与折射架构严格对齐 Glasmio（GlassBottomBar / GlasmioTabBar）：
-// - 液态玻璃：变形过程使用 rememberMorphingNavigationGlass，静置使用 navigationGlassBackground + InteractiveHighlight；
-// - 磨砂玻璃：与设计 A 底栏、迷你播放条共享同一 Modifier.liquidGlass(backdrop)；
-// - 滑动气泡：通过 trackBackdrop + labelsBackdrop 录制，交由 Glasmio 原生 nativeControlLens(TabBarIndicator) 渲染，
-//   彻底消除旧版窄胶囊 lens 越界畸变与双重折射发糊，并与迷你播放条视觉完全统一。
 package app.qsmusic.core.designsystem.component.liquid
 
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.IntRect
+import app.qsmusic.core.designsystem.theme.QsColorContrast
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
@@ -39,6 +43,12 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -46,12 +56,18 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import app.qsmusic.core.designsystem.R as DesignR
+import app.qsmusic.core.designsystem.component.qsFocusRing
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -96,18 +112,11 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** 设计 B 圆键直径（与设计 A 收起后的圆键及迷你播放条高度一致）。 */
 val TabMenuButtonSize: Dp = 52.dp
 
 private val ItemHeight = 54.dp
 private val Pad = 4.dp
 
-/**
- * 设计 B 的竖向液态玻璃导航菜单（Glasmio 原生材质与透镜驱动）。
- *
- * [items] 自下而上排列；[selectedIndex] 是当前页面（收起时显示在圆键里的那一项）。
- * [onSelect] 收到被选中项的下标（包括「回到顶部」这类非页面项，由调用方决定怎么处理）。
- */
 @Composable
 fun LiquidTabMenu(
     items: List<GlassTab>,
@@ -118,6 +127,8 @@ fun LiquidTabMenu(
     backdrop: Backdrop,
     modifier: Modifier = Modifier,
     liquid: Boolean = false,
+    itemHeight: Dp = ItemHeight,
+    expandedWidth: Dp = TabMenuButtonSize,
 ) {
     val count = items.size
     if (count == 0) return
@@ -131,7 +142,6 @@ fun LiquidTabMenu(
     val scope = rememberCoroutineScope()
     val maxIndex = (count - 1).toFloat()
 
-    // Glasmio 材质上下文与录制层（与 GlasmioNavigationBar / GlasmioTabBar 同一套管线）
     val glasmioBackdrop = LocalGlassBackdrop.current
     val glassColors = LocalGlassColors.current
     val appearance = LocalGlassAppearance.current
@@ -141,11 +151,8 @@ fun LiquidTabMenu(
     val labelsBackdrop = rememberGlasmioLayerBackdrop()
     val indicatorBackdrop = rememberGlasmioCombinedBackdrop(glasmioBackdrop, trackBackdrop)
 
-    // 展开进度：0 = 52dp 圆键，1 = 竖向胶囊。
     val open = remember { Animatable(0f) }
-    // 气泡指示器可见度：展开时淡入，收起时快速渐隐。
     val bubble = remember { Animatable(0f) }
-    // 气泡位置、按压进度与速度：阻尼弹簧跟踪手指。
     val drag = remember(scope, count) {
         DampedDragAnimation(
             animationScope = scope,
@@ -165,13 +172,29 @@ fun LiquidTabMenu(
     val latestSelect by rememberUpdatedState(onSelect)
     val latestExpand by rememberUpdatedState(onExpandedChange)
 
+    val triggerFocus = remember { FocusRequester() }
+    val itemFocusRequesters = remember(count) { List(count) { FocusRequester() } }
+    var wasExpanded by remember { mutableStateOf(false) }
+    val collapsedStateDesc = stringResource(DesignR.string.nav_menu_collapsed)
+    val expandedPaneTitle = stringResource(DesignR.string.nav_menu_expanded)
+
+    BackHandler(enabled = expanded) {
+        latestExpand(false)
+    }
+
     LaunchedEffect(expanded) {
         if (expanded) {
+            wasExpanded = true
             launch { open.animateTo(1f, spring(dampingRatio = 0.80f, stiffness = 460f)) }
             launch { bubble.animateTo(1f, spring(dampingRatio = 1f, stiffness = 620f)) }
+            itemFocusRequesters.getOrNull(latestSelected)?.let { runCatching { it.requestFocus() } }
         } else {
             launch { bubble.animateTo(0f, spring(dampingRatio = 1f, stiffness = 780f)) }
             launch { open.animateTo(0f, spring(dampingRatio = 0.90f, stiffness = 540f)) }
+            if (wasExpanded) {
+                wasExpanded = false
+                runCatching { triggerFocus.requestFocus() }
+            }
         }
     }
     LaunchedEffect(selectedIndex) {
@@ -180,11 +203,26 @@ fun LiquidTabMenu(
 
     with(density) {
         val buttonPx = TabMenuButtonSize.toPx()
-        val itemPx = ItemHeight.toPx()
+        val effectiveItemHeight = itemHeight.coerceAtLeast(ItemHeight)
+        val effectiveExpandedWidth = expandedWidth.coerceAtLeast(TabMenuButtonSize)
+        val itemPx = effectiveItemHeight.toPx()
+        val expandedWidthPx = effectiveExpandedWidth.toPx()
         val padPx = Pad.toPx()
+        fun widthPx(p: Float) = lerp(buttonPx, expandedWidthPx, p)
         fun heightPx(p: Float) = lerp(buttonPx, itemPx * count + padPx * 2f, p)
         fun centerFromBottom(index: Float, p: Float) = lerp(buttonPx / 2f, padPx + (index + 0.5f) * itemPx, p)
         fun indexAt(fromBottom: Float) = ((fromBottom - padPx) / itemPx - 0.5f).fastCoerceIn(0f, maxIndex)
+
+        // Measure inside the actual menu, excluding the two end pads. A collapsed
+        // trigger, a moving lens and the legacy/frosted surfaces never request a copy.
+        var menuArea by remember(count, itemPx, expandedWidthPx) { mutableStateOf<IntRect?>(null) }
+        val settled by remember(open, drag) {
+            derivedStateOf { !open.isRunning && open.value == 1f && drag.pressProgress <= .01f }
+        }
+        val adaptive = !legacy && liquid && expanded
+        val inks = if (adaptive && settled) {
+            rememberMenuInks(menuArea, count, latestSelected, colors.label, colors.accent)
+        } else null
 
         val gesture = remember { GestureState() }
         val highlight = remember(scope, drag, open) {
@@ -195,7 +233,6 @@ fun LiquidTabMenu(
         }
         val pressProgressState = remember(drag) { derivedStateOf { drag.pressProgress } }
         val morphing by remember(open) { derivedStateOf { open.value in 0.002f..0.998f } }
-        // 按 Glasmio 规范以长边归一化微鼓缩放，避免竖向长胶囊被横向宽度的比例过度拉伸导致顶部滑不到。
         val swellBlock: GraphicsLayerScope.() -> Unit = remember(drag) {
             {
                 val longDim = maxOf(size.width, size.height).coerceAtLeast(1f)
@@ -216,8 +253,8 @@ fun LiquidTabMenu(
             drag.updateValue(to)
         }
 
-        fun commit(index: Int) {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        fun commit(index: Int, fromTouch: Boolean = true) {
+            if (fromTouch) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             drag.updateValue(index.toFloat())
             drag.release()
             highlight.cancelPress()
@@ -225,15 +262,49 @@ fun LiquidTabMenu(
             latestExpand(false)
         }
 
-        /**
-         * 图标与文字层。
-         * - [lifted] = false：正常绘制在底板上的入口（展开时当前选中项带强调色，按压气泡覆盖时过渡回常规色）；
-         * - [lifted] = true：隐藏录制进 [labelsBackdrop] 供 Glasmio 透镜折射放大的强调色层。
-         */
         @Composable
         fun BoxScope.ItemsLayer(lifted: Boolean) {
             items.forEachIndexed { index, item ->
                 val pinned = index == latestSelected
+                val isActionTail = count > 1 && index == count - 1
+                val interactiveItem = !lifted && expanded
+                val itemModifier = if (interactiveItem) {
+                    Modifier
+                        .qsFocusRing(Capsule())
+                        .focusRequester(itemFocusRequesters[index])
+                        // Items are indexed from the bottom. A directional key at an
+                        // edge must not reach playback controls behind the open menu.
+                        .focusProperties {
+                            up = itemFocusRequesters.getOrNull(index + 1) ?: FocusRequester.Cancel
+                            down = itemFocusRequesters.getOrNull(index - 1) ?: FocusRequester.Cancel
+                            left = FocusRequester.Cancel
+                            right = FocusRequester.Cancel
+                            next = itemFocusRequesters[(index + count - 1) % count]
+                            previous = itemFocusRequesters[(index + 1) % count]
+                        }
+                        .onKeyEvent { event ->
+                            if (event.type == KeyEventType.KeyUp &&
+                                (event.key == Key.Enter || event.key == Key.NumPadEnter || event.key == Key.Spacebar || event.key == Key.DirectionCenter)
+                            ) {
+                                commit(index, fromTouch = false)
+                                true
+                            } else false
+                        }
+                        .focusable()
+                        .clearAndSetSemantics {
+                            role = if (isActionTail) Role.Button else Role.Tab
+                            if (!isActionTail) selected = pinned
+                            contentDescription = item.contentDescription
+                            onClick {
+                                commit(index, fromTouch = false)
+                                true
+                            }
+                        }
+                } else {
+                    Modifier
+                        .clearAndSetSemantics {}
+                        .focusProperties { canFocus = false }
+                }
                 Box(
                     Modifier
                         .layout { measurable, constraints ->
@@ -251,7 +322,8 @@ fun LiquidTabMenu(
                             val s = if (lifted) lerp(1f, 1.16f, drag.pressProgress) else 1f
                             scaleX = s
                             scaleY = s
-                        },
+                        }
+                        .then(itemModifier),
                     contentAlignment = Alignment.Center,
                 ) {
                     val p = open.value.fastCoerceIn(0f, 1f)
@@ -264,14 +336,17 @@ fun LiquidTabMenu(
                         )
                         else -> colors.label
                     }
+                    val ink = if (lifted) null else inks?.getOrNull(index)
+                    val textColor = ink?.label ?: itemColor
+                    val lightInk = if (ink == null) colors.isDark else QsColorContrast.relativeLuminance(textColor) > .18
                     Icon(
                         painterResource(item.icon),
                         null,
-                        tint = itemColor,
+                        tint = ink?.icon ?: itemColor,
                         modifier = Modifier
                             .graphicsLayer {
                                 val q = open.value.fastCoerceIn(0f, 1f)
-                                translationY = -7.dp.toPx() * q
+                                translationY = -(effectiveItemHeight * 0.17f).toPx() * q
                                 val s = lerp(24f / 21f, 1f, q)
                                 scaleX = s
                                 scaleY = s
@@ -280,11 +355,21 @@ fun LiquidTabMenu(
                     )
                     Text(
                         item.label,
-                        color = itemColor,
+                        color = textColor,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         softWrap = false,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         style = TextStyle(
+                            // Only the glyphs cast a soft shadow. Keep the user's glass and pill untouched.
+                            shadow = if (!legacy && liquid && !lifted) {
+                                androidx.compose.ui.graphics.Shadow(
+                                    color = if (lightInk) Color.Black.copy(alpha = if (ink?.mixedLabel == true) 1f else .95f)
+                                    else Color.White.copy(alpha = if (ink?.mixedLabel == true) 1f else .9f),
+                                    offset = Offset.Zero,
+                                    blurRadius = with(density) { (if (ink?.mixedLabel == true) 5.dp else 1.25.dp).toPx() },
+                                )
+                            } else null,
                             fontSize = 9.5.sp,
                             lineHeight = 11.sp,
                             fontWeight = if (lifted || pinned) FontWeight.SemiBold else FontWeight.Medium,
@@ -293,14 +378,13 @@ fun LiquidTabMenu(
                         modifier = Modifier.graphicsLayer {
                             val q = open.value.fastCoerceIn(0f, 1f)
                             alpha = ((q - 0.42f) / 0.58f).fastCoerceIn(0f, 1f)
-                            translationY = 13.dp.toPx() * q
+                            translationY = (effectiveItemHeight * 0.25f).toPx() * q
                         },
                     )
                 }
             }
         }
 
-        // Glasmio 变形中玻璃（圆键 ↔ 竖胶囊），仅在液态玻璃 + API 31+ 激活。
         val morphingSurface = rememberMorphingNavigationGlass(
             backdrop = glasmioBackdrop,
             active = !legacy && liquid && morphing,
@@ -356,20 +440,47 @@ fun LiquidTabMenu(
         }
 
         ProvideGlassMaterialContext(materialContext) {
+        val outerFocusAndSemantics = if (!expanded) {
+            Modifier
+                .qsFocusRing(CircleShape)
+                .focusRequester(triggerFocus)
+                .onKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyUp &&
+                        (event.key == Key.Enter || event.key == Key.NumPadEnter || event.key == Key.Spacebar || event.key == Key.DirectionCenter)
+                    ) {
+                        latestExpand(true)
+                        true
+                    } else false
+                }
+                .focusable()
+                .semantics {
+                    role = Role.Button
+                    contentDescription = items.getOrNull(latestSelected)?.contentDescription ?: ""
+                    stateDescription = collapsedStateDesc
+                    onClick { latestExpand(true); true }
+                }
+        } else {
+            Modifier
+                .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyUp && (event.key == Key.Escape || event.key == Key.Back)) {
+                        latestExpand(false)
+                        true
+                    } else false
+                }
+                .semantics {
+                    paneTitle = expandedPaneTitle
+                }
+        }
         Box(
             modifier
                 .layout { measurable, _ ->
-                    val w = TabMenuButtonSize.roundToPx()
+                    val w = widthPx(open.value.coerceIn(0f, 1f)).fastRoundToInt()
                     val h = heightPx(open.value).fastRoundToInt()
                     val placeable = measurable.measure(Constraints.fixed(w, h))
                     layout(w, h) { placeable.place(0, 0) }
                 }
-                .semantics {
-                    role = Role.Button
-                    contentDescription = items.getOrNull(latestSelected)?.label ?: ""
-                    onClick { latestExpand(!latestExpanded); true }
-                }
-                .pointerInput(count) {
+                .then(outerFocusAndSemantics)
+                .pointerInput(count, itemPx, expandedWidthPx) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                         down.consume()
@@ -392,28 +503,33 @@ fun LiquidTabMenu(
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             change.consume()
                             if (!change.pressed) {
-                                released = true
+                                // Lifting outside the visible menu cancels a drag, even over the player.
+                                val point = change.position
+                                released = point.x in 0f..size.width.toFloat() && point.y in 0f..size.height.toFloat()
+                                if (released && dragging) moveBubble(indexAt(size.height - point.y))
                                 break
                             }
                             val fromBottom = size.height - change.position.y
                             if (!dragging && abs(fromBottom - startFromBottom) > touchSlop) dragging = true
                             if (dragging) moveBubble(indexAt(fromBottom))
                         }
-                        if (released && dragging) {
+                        if (released && dragging && latestExpanded) {
                             commit(gesture.target.fastRoundToInt().fastCoerceIn(0, count - 1))
                         } else {
+                            if (dragging) {
+                                drag.updateValue(latestSelected.toFloat())
+                                if (!released) latestExpand(false)
+                            }
                             drag.release()
                             highlight.cancelPress()
                         }
                     }
                 },
         ) {
-            // 1. 胶囊底板：使用 key(morphing) 遵循 Glasmio 切换规范，并开启 reuseContent 保证透镜取样绝不出现透明空洞。
-            androidx.compose.runtime.key(!legacy && liquid && morphing) {
+            androidx.compose.runtime.key(backdrop, !legacy && liquid && morphing) {
                 Box(Modifier.matchParentSize().then(trackSurfaceModifier))
             }
 
-            // 2. 静置态选中胶囊底衬（置于图标下方，按压升起时淡出交棒给 Glasmio 透镜，绝不会在气泡下挖空或遮住图标）。
             val idlePillAlpha = bubble.value * (1f - drag.pressProgress).coerceIn(0f, 1f)
             if (idlePillAlpha > 0.01f) {
                 Box(
@@ -440,21 +556,29 @@ fun LiquidTabMenu(
                 }
             }
 
-            // 3. 正常可见的图标与标题层
             Box(
                 Modifier
                     .matchParentSize()
                     .graphicsLayer(swellBlock)
-                    .clip(Capsule()),
+                    .clip(Capsule())
+                    .then(if (adaptive) Modifier.onGloballyPositioned { coordinates ->
+                        if (coordinates.size.height == heightPx(1f).fastRoundToInt()) {
+                            val origin = coordinates.positionInWindow()
+                            val x = origin.x.fastRoundToInt()
+                            val y = origin.y.fastRoundToInt()
+                            val pad = padPx.fastRoundToInt()
+                            menuArea = IntRect(x, y + pad, x + coordinates.size.width, y + coordinates.size.height - pad)
+                        }
+                    } else Modifier),
             ) { ItemsLayer(lifted = false) }
 
-            // 4. Glasmio 隐藏强调色门户层：仅按压拖动期间录制进 labelsBackdrop，供透镜折射放大（与 GlassBottomBar 一致）
             val liftedActive = !legacy && appearance.usesRefraction && bubble.value > 0.01f && drag.pressProgress > 0.01f
             if (liftedActive) {
                 Box(
                     Modifier
                         .matchParentSize()
                         .clearAndSetSemantics {}
+                        .focusProperties { canFocus = false }
                         .alpha(0f)
                         .glasmioLayerBackdrop(labelsBackdrop)
                         .drawWithContent {
@@ -464,7 +588,6 @@ fun LiquidTabMenu(
                 ) { ItemsLayer(lifted = true) }
             }
 
-            // 5. Glasmio 原生 TabBarIndicator 升起透镜：仅按压拖动期间淡入，并与底板/图标共用同一 swellBlock 坐标系，滑到最顶严格对齐。
             if (liftedActive) {
                 Box(
                     Modifier

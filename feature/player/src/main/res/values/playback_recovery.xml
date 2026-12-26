@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="playback_switch_source">Switch source</string>
+    <string name="playback_selection_failed">Couldn\'t play “%s”</string>
+    <string name="playback_selection_sign_in">Sign in to %1$s to play “%2$s”</string>
+    <string name="playback_notice_skipped_segment">Skipped non-music segment</string>
+</resources>

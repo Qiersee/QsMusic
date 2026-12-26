@@ -1,5 +1,6 @@
 package app.qsmusic.feature.settings
 
+import app.qsmusic.core.model.UiText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -10,7 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -27,29 +28,27 @@ private val StatusRed = Color(0xFFFF3B30)
 
 @Composable
 internal fun SpotifyEngineStatusCard() {
-    val zh = LocalContext.current.resources.configuration.locales[0].language == "zh"
-    fun tr(c: String, e: String) = if (zh) c else e
     val route by SoloistSettings.route.collectAsStateWithLifecycle()
     val fallback by SoloistSettings.fallback.collectAsStateWithLifecycle()
     val diagnostic by SoloistSettings.diagnostic.collectAsStateWithLifecycle()
     val detail = when (diagnostic) {
-        "Soloist · EXPIRED" -> tr("组件已过期，请检查更新", "Component expired. Check for updates.")
-        "Soloist · VERIFY" -> tr("组件校验失败，请修复", "Verification failed. Repair Soloist.")
-        "Soloist · PAIR" -> tr("请重新配对 Soloist", "Pair Soloist again.")
-        "Soloist · CONNECT" -> tr("Soloist 连接中断", "Soloist disconnected.")
-        "Soloist · TIMEOUT" -> tr("Soloist 播放超时", "Soloist timed out.")
+        "Soloist · EXPIRED" -> UiText.SoloExpired()
+        "Soloist · VERIFY" -> UiText.SoloVerify()
+        "Soloist · PAIR" -> UiText.SoloRepairPair()
+        "Soloist · CONNECT" -> UiText.SoloDisconnected()
+        "Soloist · TIMEOUT" -> UiText.SoloTimeout()
         else -> diagnostic
     }
     val reason = when (fallback) {
-        Fallback.ACCOUNT -> tr("账号不可用，已回退至 WebView", "Account unavailable · switched to WebView")
-        Fallback.SOLOIST -> tr("Soloist 暂不可用，已回退至 WebView", "Soloist unavailable · switched to WebView")
-        Fallback.TIMEOUT -> tr("连接超时，已回退至 WebView", "Timed out · switched to WebView")
-        Fallback.PLAYBACK -> tr("原生播放失败，已回退至 WebView", "Native playback failed · switched to WebView")
+        Fallback.ACCOUNT -> UiText.SoloAccountFallback()
+        Fallback.SOLOIST -> UiText.SoloUnavailable()
+        Fallback.TIMEOUT -> UiText.SoloTimeoutFallback()
+        Fallback.PLAYBACK -> UiText.SoloNativeFallback()
         null -> null
     }
     val statusLabel = when (val label = route.label) {
-        "" -> tr("未在播放", "Idle")
-        "×" -> tr("播放失败", "Failed")
+        "" -> UiText.NotPlaying()
+        "×" -> UiText.PlaybackFailed()
         else -> label
     }
     val dotColor = when {
@@ -58,8 +57,9 @@ internal fun SpotifyEngineStatusCard() {
         route.label.isNotEmpty() -> StatusGreen
         else -> Qs.colors.tertiaryLabel
     }
+    val locale = LocalConfiguration.current.locales[0]
     val outputBadge = route.output?.takeIf { route.label == "Soloist" }?.let { out ->
-        val khz = if (out.rate % 1000 == 0) "${out.rate / 1000}" else "%.1f".format(out.rate / 1000f)
+        val khz = if (out.rate % 1000 == 0) "${out.rate / 1000}" else "%.1f".format(locale, out.rate / 1000f)
         val depth = out.depth?.let { " · ${it}-bit" } ?: ""
         "${khz} kHz$depth"
     }
@@ -89,7 +89,7 @@ internal fun SpotifyEngineStatusCard() {
                         .background(dotColor),
                 )
                 Text(
-                    tr("当前运行引擎", "Active engine"),
+                    UiText.SoloActiveEngine(),
                     style = MaterialTheme.typography.bodyMedium,
                     color = Qs.colors.secondaryLabel,
                 )
@@ -139,14 +139,12 @@ internal fun SpotifyEngineChoice(
     chooseWeb: () -> Unit,
     soloistOption: (@Composable () -> Unit)? = null,
 ) {
-    val zh = LocalContext.current.resources.configuration.locales[0].language == "zh"
-    fun tr(c: String, e: String) = if (zh) c else e
 
     SpotifyEngineStatusCard()
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-            tr("首选播放引擎", "PREFERRED ENGINE"),
+            UiText.SoloPreferredEngine(),
             style = MaterialTheme.typography.labelMedium,
             color = Qs.colors.secondaryLabel,
             modifier = Modifier.padding(start = 12.dp),
@@ -154,7 +152,7 @@ internal fun SpotifyEngineChoice(
         SettingsGroup {
             SettingsRow(
                 title = "WebView",
-                subtitle = tr("内置网页播放器 · 兼容性好", "Built-in web player · High compatibility"),
+                subtitle = UiText.SoloWebEngine(),
                 showChevron = false,
                 onClick = if (busy) null else chooseWeb,
                 trailing = {
@@ -162,7 +160,7 @@ internal fun SpotifyEngineChoice(
                         Text(
                             "✓",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = Qs.colors.accent,
+                            color = Qs.colors.action,
                         )
                     }
                 },

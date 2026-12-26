@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="download_cancel_for">「%1$s」のダウンロードをキャンセル</string>
+    <string name="download_state_waiting">待機中</string>
+    <string name="download_state_progress">%1$d%%</string>
+    <string name="download_state_indeterminate">進行中</string>
+    <string name="download_cancel_done">「%1$s」のダウンロードをキャンセルしました</string>
+    <string name="download_cancel_already_done">「%1$s」は完了済みのためファイルを保持しました</string>
+    <string name="download_cancel_failed">「%1$s」をキャンセルできませんでした</string>
+    <string name="download_retry_for">「%1$s」のダウンロードを再試行</string>
+</resources>

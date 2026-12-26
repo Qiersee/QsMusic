@@ -1,5 +1,7 @@
 package app.qsmusic.core.data.player
 
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import app.qsmusic.core.data.log.NetworkTrace
 import app.qsmusic.core.data.log.Engine
@@ -54,6 +56,7 @@ class PlaybackService : MediaSessionService() {
     @Inject lateinit var settings: app.qsmusic.core.data.settings.SettingsRepository
     @Inject lateinit var offline: app.qsmusic.core.data.offline.OfflineCache
     @Inject lateinit var desktopLyrics: DesktopLyricsOverlay
+    @Inject lateinit var vocalSeparation: app.qsmusic.core.data.vocal.VocalSeparationManager
 
     private var foregroundJob: kotlinx.coroutines.Job? = null
     private var externalSync: ExternalSync? = null
@@ -105,15 +108,21 @@ class PlaybackService : MediaSessionService() {
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
             ): AudioSink? = runCatching<AudioSink?> {
-                DefaultAudioSink.Builder(context)
+                val base = DefaultAudioSink.Builder(context)
                     .setAudioTrackProvider { config, attributes, sessionId, ctx ->
                         DefaultAudioSink.AudioTrackProvider.DEFAULT.getAudioTrack(config, attributes, sessionId, ctx)
                             .also { AudioOutputTiming.observe(it) }
                     }
-                    .setAudioProcessors(arrayOf(AudioEffectsEngine.createProcessor(), AudioLevelMeter.createProcessor()))
+                    .setAudioProcessors(
+                        arrayOf(
+                            AudioEffectsEngine.createProcessor(),
+                            AudioLevelMeter.createProcessor(),
+                        ),
+                    )
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
                     .build()
+                vocalSeparation.wrapAudioSink(base)
             }.getOrElse {
                 super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)
             }
@@ -132,20 +141,30 @@ class PlaybackService : MediaSessionService() {
 
         val player = PlaybackTransition(engine(true), audioAttributes) { engine(false) }
         player.bandwidth = { bandwidth.bitrateEstimate }
+        player.separating = { vocalSeparation.state.value.enabled }
         transitions = player
         player.start(scope)
         val guard = CallGuard(getSystemService(android.media.AudioManager::class.java), player)
         callGuard = guard
         settingsJob = scope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
+            launch {
+                kotlinx.coroutines.flow.combine(
+                    settings.settings.map { it.soundScenes }.distinctUntilChanged(), settings.scenePreview,
+                ) { saved, preview ->
+                    (preview?.takeIf { it.trackKey == saved.trackKey } ?: saved).forPlayback()
+                }.distinctUntilChanged().collect { scenes ->
+                    vocalSeparation.updateScenes(scenes)
+                }
+            }
             val playbackSettings = settings.settings.onEach { s ->
                 AudioEffectsEngine.updateSettings(s.eqEnabled, s.eqBands, s.loudnessNormalization)
                 AudioOutputTiming.readLegacy(s.bluetoothDelay)
                 player.configure(s.crossfadeSec)
-                player.powerSaving(s.canOffload())
             }
-            kotlinx.coroutines.flow.combine(playbackSettings, settings.volumePreview) { config, preview ->
-                config to (preview ?: config.appVolume)
-            }.collect { (s, volume) ->
+            kotlinx.coroutines.flow.combine(playbackSettings, settings.volumePreview, vocalSeparation.state) { config, preview, vocal ->
+                Triple(config, preview ?: config.appVolume, vocal.enabled)
+            }.collect { (s, volume, vocalOn) ->
+                player.powerSaving(s.canOffload() && !vocalOn)
                 player.configureMix(s.simultaneousPlayback, volume)
                 guard.enable(s.simultaneousPlayback)
                 val gain = volume / 100f
@@ -169,7 +188,7 @@ class PlaybackService : MediaSessionService() {
                 override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
                     MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                         .setAvailableSessionCommands(
-                            MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon().add(LIKE_COMMAND).build(),
+                            MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon().add(LIKE_COMMAND).add(qualityCommand).build(),
                         )
                         .build()
 
@@ -179,6 +198,12 @@ class PlaybackService : MediaSessionService() {
                     customCommand: SessionCommand,
                     args: Bundle,
                 ): ListenableFuture<SessionResult> {
+                    if (customCommand == qualityCommand) {
+                        if (controller.uid == android.os.Process.myUid()) {
+                            player.switchQuality(args.getString("key").orEmpty(), args.getInt("index", -1), scope)
+                        }
+                        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                    }
                     if (customCommand.customAction != LIKE_ACTION) return super.onCustomCommand(session, controller, customCommand, args)
                     currentTrack()?.let { likes.toggle(it) }
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))

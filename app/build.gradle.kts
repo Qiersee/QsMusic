@@ -44,15 +44,22 @@ android {
 
     packaging.jniLibs.useLegacyPackaging = true
     packaging.jniLibs.keepDebugSymbols.add("**/libsq*.so")
+    packaging.jniLibs.excludes += setOf(
+        "**/libonnxruntime.so",
+        "**/libonnxruntime4j_jni.so",
+        "**/libexecutorch.so",
+        "**/libfbjni.so",
+        "**/libc++_shared.so",
+    )
     defaultConfig {
         providers.gradleProperty("qsAbi").orNull?.let { ndk.abiFilters.add(it) }
         applicationId = "app.qsmusic"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
 
-        val beta = 18
-        versionCode = 54 + beta
-        versionName = "0.1.8.b$beta"
+        val beta = 19
+        versionCode = 57 + beta
+        versionName = "0.1.9.b$beta"
     }
 
     androidResources {

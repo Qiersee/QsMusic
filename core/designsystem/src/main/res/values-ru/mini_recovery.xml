@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mini_player_failed_open">Ошибка воспроизведения · Нажмите для восстановления</string>
+    <string name="mini_player_failed_state">Ошибка воспроизведения</string>
+    <string name="mini_player_retry_action">Повторить воспроизведение</string>
+</resources>

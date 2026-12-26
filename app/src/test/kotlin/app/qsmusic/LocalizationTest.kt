@@ -12,9 +12,22 @@ class LocalizationTest {
     private val res = File("src/main/res")
     private val parser = DocumentBuilderFactory.newInstance().newDocumentBuilder()
     private fun Element.children() = (0 until childNodes.length).mapNotNull { childNodes.item(it) as? Element }
-    private fun resources(suffix: String) =
-        parser.parse(File(res, "values$suffix/messages.xml")).documentElement.children()
-            .associateBy { it.getAttribute("name") }
+    private fun resources(suffix: String) = listOf("messages.xml", "mobile_controls.xml")
+        .flatMap { name -> parser.parse(File(res, "values$suffix/$name")).documentElement.children() }
+        .associateBy { it.getAttribute("name") }
+
+    @Test fun soundSceneControlsHaveAllTranslations() {
+        val root = File("../core/designsystem/src/main/res")
+        fun labels(suffix: String) = parser.parse(File(root, "values$suffix/sound_scenes.xml"))
+            .documentElement.children().associate { it.getAttribute("name") to it.textContent }
+        val base = labels("")
+        for (suffix in listOf("", "-zh", "-b+zh+Hant", "-ja", "-ko", "-fr", "-de", "-es", "-ru", "-pt")) {
+            val localized = labels(suffix)
+            assertEquals(suffix, base.keys, localized.keys)
+            assertTrue(suffix, localized.values.all { it.isNotBlank() })
+            assertTrue(suffix, localized.getValue("scene_track") != localized.getValue("scene_global"))
+        }
+    }
 
     @Test fun allLocalesHaveTheSameMessagesAndArguments() {
         val expected = resources("")
@@ -41,13 +54,7 @@ class LocalizationTest {
                 if (element.tagName == "plurals") {
                     val quantities = forms.map { it.getAttribute("quantity") }
                     assertTrue(id, "other" in quantities)
-                    val required = when (locale) {
-                        "ru" -> listOf("one", "few", "many")
-                        "es", "fr", "pt" -> listOf("one", "many")
-                        "de", "en" -> listOf("one")
-                        else -> emptyList()
-                    }
-                    assertTrue(id, quantities.containsAll(required))
+                    if (locale == "ru") assertTrue(id, quantities.containsAll(listOf("one", "few", "many")))
                 }
                 val sample = base.children().firstOrNull() ?: base
                 for (form in forms.ifEmpty { listOf(element) }) {

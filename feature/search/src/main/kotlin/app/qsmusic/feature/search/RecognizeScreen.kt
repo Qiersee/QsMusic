@@ -1,5 +1,6 @@
 package app.qsmusic.feature.search
 
+import app.qsmusic.core.designsystem.component.openPermissionSettings
 import app.qsmusic.core.designsystem.theme.QsText as Text
 import app.qsmusic.core.model.UiText
 
@@ -88,13 +89,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import app.qsmusic.core.data.recognize.CaptureSource
 import app.qsmusic.core.data.recognize.RecognizedSong
 import app.qsmusic.core.designsystem.R
+import androidx.activity.compose.LocalActivity
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.res.stringResource
+import androidx.core.app.ActivityCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import app.qsmusic.core.designsystem.component.PhoneContentLayout
+import app.qsmusic.core.designsystem.component.RecoveryActionButton
 import app.qsmusic.core.designsystem.component.Artwork
 import app.qsmusic.core.designsystem.component.GlassPage
 import app.qsmusic.core.designsystem.theme.Qs
@@ -108,31 +116,55 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 
-/**
- * 手绘铅笔线条沸腾风听歌识曲页（与 QsmCore / WhatsNew 统一的墨水+强调色铅笔沸腾语言）。
- * 轻触中央手绘唱片聆听，声波与音符随音量沸腾扩散；识别出结果后唱片轻盈缩起上移，下方展开手绘描边卡片。
- */
 @Composable
 fun RecognizeScreen(contentPadding: PaddingValues, onBack: () -> Unit, vm: RecognizeViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val pencil = rememberPencilBoilFrame()
-    var pendingSource by remember { mutableStateOf<CaptureSource?>(null) }
+    var pendingSource by rememberSaveable { mutableStateOf<CaptureSource?>(null) }
+    val activity = LocalActivity.current
+    val mic = Manifest.permission.RECORD_AUDIO
+    val prefs = remember(context) { context.getSharedPreferences("recognition_permissions", 0) }
+    var denied by remember { mutableStateOf(prefs.getBoolean("denied", false)) }
+    fun hasMic() = ContextCompat.checkSelfPermission(context, mic) == PackageManager.PERMISSION_GRANTED
+    fun requiresSettings() = activity != null &&
+        !ActivityCompat.shouldShowRequestPermissionRationale(activity, mic)
+    var openSettings by remember { mutableStateOf(denied && requiresSettings()) }
+    fun rememberDenial(value: Boolean) {
+        openSettings = value && requiresSettings()
+        denied = value
+        prefs.edit().putBoolean("denied", value).apply()
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (hasMic()) {
+            if (denied) rememberDenial(false)
+            vm.permissionRestored()
+        } else {
+            openSettings = denied && requiresSettings()
+        }
+    }
 
     val projectionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == Activity.RESULT_OK && r.data != null) vm.start(CaptureSource.System, r.data)
+        else vm.screenSharingDeclined()
     }
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val source = pendingSource
         pendingSource = null
-        if (!granted || source == null) return@rememberLauncherForActivityResult vm.permissionDenied()
+        rememberDenial(!granted)
+        if (!granted) return@rememberLauncherForActivityResult vm.permissionDenied()
+        vm.permissionRestored()
+        if (source == null) return@rememberLauncherForActivityResult
         if (source == CaptureSource.System) projectionLauncher.launch(vm.screenCaptureIntent()) else vm.start(source, null)
     }
-    fun begin() {
+    fun begin(automatic: Boolean = false) {
         val source = state.source
-        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         when {
-            !granted -> { pendingSource = source; micLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+            !hasMic() && automatic && denied -> vm.permissionDenied()
+            !hasMic() && openSettings -> {
+                context.openPermissionSettings()
+            }
+            !hasMic() -> { pendingSource = source; micLauncher.launch(mic) }
             source == CaptureSource.System -> projectionLauncher.launch(vm.screenCaptureIntent())
             else -> vm.start(source, null)
         }
@@ -140,10 +172,13 @@ fun RecognizeScreen(contentPadding: PaddingValues, onBack: () -> Unit, vm: Recog
 
     GlassPage(onBack = { vm.stop(); onBack() }, contentPadding = contentPadding, edgeFade = { 0f }) { inner ->
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val hasResults = state.results.isNotEmpty()
+            val hasResults = state.results.isNotEmpty() && !state.needsPermission && !state.needsSharing
             val listening = state.phase == RecognizePhase.Listening
-            val sketchSize by animateDpAsState(if (hasResults) 168.dp else 284.dp, spring(0.82f, 260f), label = "recSketchSize")
-            val centerY = inner.calculateTopPadding() + 56.dp + (if (hasResults) 86.dp else (maxHeight - inner.calculateTopPadding()) * 0.37f)
+            val available = maxHeight - inner.calculateTopPadding() - inner.calculateBottomPadding()
+            val target = PhoneContentLayout.recognitionSize(maxWidth.value.toInt(), available.value.toInt(), hasResults).dp
+            val sketchSize by animateDpAsState(target, spring(0.82f, 260f), label = "recSketchSize")
+            val slack = if (hasResults) 0.dp else (available - target - 162.dp).coerceAtLeast(0.dp) * 0.45f
+            val centerY = inner.calculateTopPadding() + 56.dp + target / 2 + slack
             val buttonCenter by animateDpAsState(centerY, spring(0.82f, 260f), label = "recSketchY")
 
             PencilSourceSwitch(
@@ -176,7 +211,16 @@ fun RecognizeScreen(contentPadding: PaddingValues, onBack: () -> Unit, vm: Recog
                 exit = fadeOut(tween(160)),
                 modifier = Modifier.align(Alignment.TopCenter).offset { IntOffset(0, statusTop.roundToPx()) },
             ) {
-                PencilStatusLine(state, pencil)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    PencilStatusLine(state, pencil)
+                    if (state.needsPermission || state.needsSharing) {
+                        RecoveryActionButton(
+                            label = if (state.needsPermission && openSettings) stringResource(R.string.recovery_open_settings) else UiText.Retry(),
+                            onClick = { begin() },
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                }
             }
 
             if (hasResults) {
@@ -199,9 +243,9 @@ fun RecognizeScreen(contentPadding: PaddingValues, onBack: () -> Unit, vm: Recog
             }
         }
     }
-    LaunchedEffect(Unit) { vm.autoStartIfIdle { begin() } }
+    LaunchedEffect(Unit) { vm.autoStartIfIdle { begin(automatic = true) } }
     LaunchedEffect(state.message) {
-        state.message?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show(); vm.messageShown() }
+        state.message?.let { app.qsmusic.core.model.PhoneNotices.show(it, app.qsmusic.core.model.PhoneNotices.Kind.Search); vm.messageShown() }
     }
 }
 
@@ -244,11 +288,9 @@ private fun buildDiscSketch(seed: Int): List<PencilMark> = buildList {
 
     val cx = 120f
     val cy = 120f
-    // 外圈双笔手绘唱片轮廓
     repeat(3) { n ->
         arc(cx, cy, 62f + n * 1.0f, -0.7f + n * 0.9f, 5.75f + n * 0.9f, if (n == 0) 2.2f else 1.0f, 0.88f)
     }
-    // 唱片沟槽与高光弧线
     repeat(14) { i ->
         val r = 29f + i * 2.15f
         val a0 = i * 2.1f
@@ -256,7 +298,6 @@ private fun buildDiscSketch(seed: Int): List<PencilMark> = buildList {
         arc(cx, cy, r, 1.9f + 0.12f * sin(i.toFloat()), 3.15f, 0.9f, 0.44f)
         arc(cx, cy, r, 5.05f, 6.08f + 0.12f * cos(i.toFloat()), 0.85f, 0.40f)
     }
-    // 强调色中心标签与排线阴影
     repeat(3) { n ->
         arc(cx, cy, 24f + n * 0.8f, 0f, 6.35f, 1.45f, 0.92f, accent = true)
     }
@@ -270,7 +311,6 @@ private fun buildDiscSketch(seed: Int): List<PencilMark> = buildList {
             }
         }
     }
-    // 四角装饰手绘音符与星芒
     fun sparkle(x: Float, y: Float, size: Float) {
         repeat(4) { n ->
             val a = n * (PI.toFloat() / 2f) + 0.16f
@@ -283,7 +323,6 @@ private fun buildDiscSketch(seed: Int): List<PencilMark> = buildList {
     sparkle(202f, 62f, 8.5f)
     sparkle(194f, 192f, 10.5f)
 
-    // 左下手绘八分音符
     stroke(1.85f, 0.88f, accent = false, steps = 8) { Offset(44f, 186f - 22f * it) }
     stroke(1.85f, 0.88f, accent = false, steps = 6) { Offset(44f + 13f * it, 164f - 4f * it) }
     arc(38.5f, 188f, 5.5f, 0f, 6.3f, 1.8f, 0.88f)
@@ -326,7 +365,6 @@ private fun PencilSourceSwitch(
             .graphicsLayer { this.alpha = alpha }
             .padding(2.dp),
     ) {
-        // 手绘沸腾双笔胶囊边框
         Canvas(Modifier.matchParentSize()) {
             val f = pencil.intValue
             val rng = Random(701 + f * 31)
@@ -420,7 +458,7 @@ private fun PencilListenButton(
 ) {
     val ink = Qs.colors.label
     val paper = Qs.colors.background
-    val accent = Qs.colors.accent
+    val accent = Qs.colors.controlTint
     val frames = remember { List(5) { buildDiscSketch(100 + it * 17) } }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -448,7 +486,6 @@ private fun PencilListenButton(
             val f = pencil.intValue
             val s = this.size.width / 240f
             scale(s, pivot = Offset.Zero) {
-                // 聆听时向外扩散的手绘沸腾波纹圈
                 if (active > 0.01f) {
                     for (i in 0 until 3) {
                         val t = (phase + i / 3f) % 1f
@@ -461,7 +498,6 @@ private fun PencilListenButton(
                             style = Stroke(width = 1.8f + 1.4f * (1f - t), cap = StrokeCap.Round, join = StrokeJoin.Round),
                         )
                     }
-                    // 音频响应实时手绘脉冲外环
                     val liveR = 67f + 16f * pulse
                     val liveRing = buildWaveRing(900 + f * 19, 120f, 120f, liveR, 2.8f + 6.5f * pulse)
                     drawPath(
@@ -471,7 +507,6 @@ private fun PencilListenButton(
                     )
                 }
 
-                // 静态待机时轻盈的手绘虚线圈提示可点击
                 if (active < 0.99f) {
                     val idleRing = buildWaveRing(300 + f * 11, 120f, 120f, 72f, 2.2f)
                     drawPath(
@@ -485,7 +520,6 @@ private fun PencilListenButton(
                     )
                 }
 
-                // 主体手绘铅笔唱片
                 frames[f].forEach { mark ->
                     drawPath(
                         mark.path,
@@ -495,7 +529,6 @@ private fun PencilListenButton(
                     )
                 }
 
-                // 唱片中心轴孔
                 drawCircle(paper, 6.2f, Offset(120f, 120f))
                 drawCircle(ink, 3.2f, Offset(120f, 120f))
             }
@@ -505,7 +538,6 @@ private fun PencilListenButton(
 
 @Composable
 private fun PencilStatusLine(state: RecognizeUiState, @Suppress("UNUSED_PARAMETER") pencil: IntState) {
-    // 独立慢速节拍驱动省略号，且不随省略号变化触发整行淡入淡出，彻底解决「正在聆听」闪烁过快的问题。
     var dotCount by remember { mutableIntStateOf(1) }
     LaunchedEffect(state.phase) {
         if (state.phase != RecognizePhase.Listening) {
@@ -567,7 +599,6 @@ private fun PencilResultCard(
                 translationY = (1f - appear.value) * -20.dp.toPx()
             },
     ) {
-        // 手绘沸腾圆角框描边
         Canvas(Modifier.matchParentSize()) {
             val f = (pencil.intValue + index) % 5
             val rng = Random(1200 + index * 97 + f * 29)
@@ -615,8 +646,8 @@ private fun PencilResultCard(
                     transitionSpec = { (fadeIn(tween(180)) + scaleIn(initialScale = 0.7f)) togetherWith (fadeOut(tween(140)) + scaleOut(targetScale = 0.7f)) },
                     label = "recPlay",
                 ) { busy ->
-                    if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Qs.colors.accent, strokeWidth = 2.dp)
-                    else Icon(painterResource(R.drawable.ic_play), UiText.Play(), Modifier.size(20.dp), tint = Qs.colors.accent)
+                    if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Qs.colors.action, strokeWidth = 2.dp)
+                    else Icon(painterResource(R.drawable.ic_play), UiText.Play(), Modifier.size(20.dp), tint = Qs.colors.action)
                 }
             }
         }

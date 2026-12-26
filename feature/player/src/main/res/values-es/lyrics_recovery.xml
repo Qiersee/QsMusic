@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lyrics_instrumental_title">Pista instrumental</string>
+    <string name="lyrics_disabled_title">Letras desactivadas para esta plataforma</string>
+    <string name="lyrics_match_manually">Buscar manualmente</string>
+    <string name="lyrics_refresh_failed">No se pudo actualizar la letra</string>
+    <string name="lyrics_search_failed">No se pueden buscar letras ahora mismo</string>
+    <string name="lyrics_apply_empty">No hay letra disponible para esta opción</string>
+    <string name="lyrics_apply_failed">No se pudo aplicar esta letra</string>
+    <string name="lyrics_import_unreadable">No se pudo leer el archivo seleccionado</string>
+    <string name="lyrics_import_choose_another">Elegir otro archivo</string>
+    <string name="lyrics_import_invalid_format">No se encontraron marcas de tiempo válidas. Admite LRC, LRC mejorado, YRC o TTML.</string>
+    <string name="lyrics_import_save_failed">No se pudo guardar la letra. Se conservó la anterior.</string>
+    <string name="lyrics_custom_saved">Letra personalizada guardada</string>
+    <string name="lyrics_candidate_applied">Letra aplicada</string>
+    <string name="lyrics_restored_auto">Se restableció la búsqueda automática de letras</string>
+</resources>

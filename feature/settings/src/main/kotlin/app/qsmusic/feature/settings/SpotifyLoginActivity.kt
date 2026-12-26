@@ -50,6 +50,20 @@ class SpotifyLoginActivity : ComponentActivity() {
                     if (SpotifyAuth.isRedirect(url)) { view.stopLoading(); deliver(url) }
                 }
 
+                override fun onPageFinished(view: WebView, url: String) {
+                    if (done || view.url != url || !url.startsWith("https://accounts.spotify.com/")) return
+                    // Only return a boolean. Never copy the page or the authorization URL into diagnostics.
+                    view.evaluateJavascript(
+                        """(function(){return /not matching configuration|invalid redirect uri|invalid client id/i.test(document.body && document.body.innerText.slice(0, 1600))})()"""
+                    ) { mismatch ->
+                        if (!done && view.url == url && mismatch == "true") {
+                            done = true
+                            setResult(RESULT_CONFIGURATION)
+                            finish()
+                        }
+                    }
+                }
+
                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
 
                     Log.w(TAG, "render process gone, crashed=${detail.didCrash()}")
@@ -102,6 +116,7 @@ class SpotifyLoginActivity : ComponentActivity() {
         override fun parseResult(resultCode: Int, intent: Intent?): String? = when (resultCode) {
             Activity.RESULT_OK -> intent?.getStringExtra(EXTRA_RESULT_URL)
             RESULT_RENDERER_GONE -> RENDERER_GONE
+            RESULT_CONFIGURATION -> CONFIGURATION
             else -> null
         }
     }
@@ -111,6 +126,8 @@ class SpotifyLoginActivity : ComponentActivity() {
         private const val EXTRA_AUTH_URL = "auth_url"
         private const val EXTRA_RESULT_URL = "result_url"
         private const val RESULT_RENDERER_GONE = Activity.RESULT_FIRST_USER + 1
+        private const val RESULT_CONFIGURATION = Activity.RESULT_FIRST_USER + 2
+        const val CONFIGURATION = "configuration"
         const val RENDERER_GONE = "renderer_gone"
     }
 }

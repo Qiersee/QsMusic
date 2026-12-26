@@ -15,7 +15,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,11 +36,19 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.qsmusic.core.data.R
+import app.qsmusic.core.data.lyrics.LyricsEmptyReason
+import app.qsmusic.core.data.lyrics.LyricsPaneState
+import app.qsmusic.core.designsystem.component.RecoveryActionSpec
+import app.qsmusic.core.designsystem.component.RecoveryFullState
+import app.qsmusic.core.designsystem.component.RecoveryInlineBanner
+import app.qsmusic.core.designsystem.component.localizedFailureTitle
 import app.qsmusic.core.designsystem.theme.LocalDisplay
 import app.qsmusic.core.designsystem.theme.QsText as Text
+import app.qsmusic.core.model.FailureKind
 import app.qsmusic.core.model.LyricAlignment
 import app.qsmusic.core.model.Lyrics
 import app.qsmusic.core.model.UiText
+import app.qsmusic.feature.player.R as PlayerR
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -65,23 +75,64 @@ internal fun AppleLyrics(
     onSeek: (Long) -> Unit,
     alignment: LyricAlignment,
     interactive: Boolean = true,
+    paneState: LyricsPaneState? = null,
+    onManualMatch: (() -> Unit)? = null,
 ) {
-    if (lyrics == null) {
+    val activeLyrics = paneState?.lyrics ?: lyrics
+    val isLoading = (paneState?.loading == true && activeLyrics?.lines.isNullOrEmpty()) ||
+        (paneState == null && activeLyrics == null)
+    if (isLoading) {
         Box(Modifier.fillMaxSize().padding(bottom = bottomInset), contentAlignment = Alignment.Center) {
             Text(UiText.FindingLyrics(), color = Color.White.copy(alpha = 0.78f), fontSize = 17.sp)
         }
         return
     }
-    if (lyrics.lines.isEmpty()) {
-        Column(Modifier.fillMaxSize().padding(bottom = bottomInset), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Text(UiText.LyricsNotFound(), color = Color.White.copy(alpha = 0.78f), fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Text(UiText.SearchAgain(), color = Color.White, fontSize = 16.sp,
-                modifier = Modifier.padding(top = 8.dp).clip(CircleShape).clickable(onClick = onRetry)
-                    .padding(horizontal = 20.dp, vertical = 14.dp))
+    if (activeLyrics == null || activeLyrics.lines.isEmpty()) {
+        val reason = paneState?.emptyReason
+        val manualLabel = stringResource(PlayerR.string.lyrics_match_manually)
+        val retryAction = RecoveryActionSpec(label = UiText.SearchAgain(), onClick = onRetry, primary = true)
+        val manualSecondary = onManualMatch?.let { RecoveryActionSpec(label = manualLabel, onClick = it, primary = false) }
+        val manualPrimary = onManualMatch?.let { RecoveryActionSpec(label = manualLabel, onClick = it, primary = true) }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = bottomInset)
+                .verticalScroll(rememberScrollState()),
+            contentAlignment = Alignment.Center,
+        ) {
+            when (reason) {
+                LyricsEmptyReason.Failed -> RecoveryFullState(
+                    title = localizedFailureTitle(paneState.failureDetail?.kind ?: FailureKind.Unknown),
+                    primaryAction = retryAction,
+                    secondaryAction = manualSecondary,
+                    diagnostics = listOfNotNull(paneState.failureDetail),
+                    onDark = true,
+                    showBrokenWave = true,
+                )
+                LyricsEmptyReason.Instrumental -> RecoveryFullState(
+                    title = stringResource(PlayerR.string.lyrics_instrumental_title),
+                    primaryAction = manualPrimary,
+                    onDark = true,
+                    showBrokenWave = false,
+                )
+                LyricsEmptyReason.SourceDisabled -> RecoveryFullState(
+                    title = stringResource(PlayerR.string.lyrics_disabled_title),
+                    primaryAction = manualPrimary,
+                    onDark = true,
+                    showBrokenWave = false,
+                )
+                LyricsEmptyReason.NotFound, null -> RecoveryFullState(
+                    title = UiText.LyricsNotFound(),
+                    primaryAction = retryAction,
+                    secondaryAction = manualSecondary,
+                    onDark = true,
+                    showBrokenWave = false,
+                )
+            }
         }
         return
     }
-    val timeline = remember(lyrics, alignment) { VocalTimeline(lyrics, alignment) }
+    val timeline = remember(activeLyrics, alignment) { VocalTimeline(activeLyrics, alignment) }
     val rows = timeline.rows
     val current by remember(timeline, positionProvider) {
         derivedStateOf { timeline.anchorAt(positionProvider()) }
@@ -248,7 +299,7 @@ internal fun AppleLyrics(
                 // layer bounds and transformOrigin never jump when distance changes.
                 val bleedPx = if (elastic) with(density) { 23.sp.roundToPx() } else 0
                 val bleedDp = with(density) { bleedPx.toDp() }
-                val isDuet = lyrics.duetSpeakers != null && cue.align != LyricAlignment.Center
+                val isDuet = activeLyrics.duetSpeakers != null && cue.align != LyricAlignment.Center
                 val indent = if (cue.backing) 12.dp else 0.dp
                 val spare = if (isDuet) (maxWidth * .10f).coerceAtMost(48.dp) else 0.dp
                 Box(
@@ -268,10 +319,10 @@ internal fun AppleLyrics(
                             val pulling = wave != null && distance <= 1
                             val lag = if (pulling) 0f else if (effects) rippleLag(phase, i - current)
                                 else (i - current).coerceIn(0, 6) * 2f * energy
-                            val scale = if (motion) .97f + .03f * presence else 1f
                             this.alpha = alpha
-                            scaleX = scale
-                            scaleY = if (pulling) scale else scale * (1f + .014f * energy)
+                            // Keep the horizontal glyph grid fixed when focus changes.
+                            scaleX = 1f
+                            scaleY = if (pulling) 1f else 1f + .014f * energy
                             val tilt = if (display.tilt == 0) 0f else display.angle(list.relativeCenter(i))
                             rotationZ = tilt
                             translationX = 0f
@@ -343,6 +394,17 @@ internal fun AppleLyrics(
                     }
                 }
             }
+        }
+        paneState?.refreshError?.let { refreshDetail ->
+            RecoveryInlineBanner(
+                title = stringResource(PlayerR.string.lyrics_refresh_failed),
+                action = RecoveryActionSpec(label = UiText.SearchAgain(), onClick = onRetry, primary = true),
+                diagnostics = listOf(refreshDetail),
+                onDark = true,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(horizontal = horizontal, vertical = 8.dp),
+            )
         }
     }
 }

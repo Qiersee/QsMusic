@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_scan_local">ローカル音楽をスキャン</string>
+    <string name="library_action_edit">編集</string>
+    <string name="library_action_remove">削除</string>
+    <string name="library_playlist_empty_title">このプレイリストにはまだ曲がありません</string>
+    <string name="library_playlist_filter_empty_title">このプレイリストに一致する曲はありません</string>
+    <plurals name="library_playlist_filter_empty_count">
+        <item quantity="other">全 %d 曲中 0 件一致</item>
+    </plurals>
+    <string name="library_local_perm_title">音声へのアクセス権限が必要です</string>
+    <string name="library_local_perm_subtitle">端末内の音楽をスキャンするには権限を許可してください。</string>
+    <string name="library_local_perm_settings_subtitle">設定で音声アクセスを許可するとローカル音楽をスキャンできます。</string>
+    <string name="library_local_grant_access">権限を許可</string>
+    <string name="library_local_empty">ローカル音楽が見つかりません</string>
+    <plurals name="library_local_found">
+        <item quantity="other">%d 曲のローカル音楽が見つかりました</item>
+    </plurals>
+    <string name="library_local_scan_failed">ローカル音楽をスキャンできませんでした</string>
+    <string name="library_local_scan_failed_cached">前回スキャンしたローカル音楽を表示しています</string>
+    <string name="library_local_retry_scan">再スキャン</string>
+    <string name="library_refresh_failed_cached">保存済みのプレイリストを表示しています</string>
+    <string name="library_playlist_refresh_failed">保存済みの曲を表示しています</string>
+</resources>

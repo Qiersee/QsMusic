@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_short_home">Inicio</string>
+    <string name="nav_short_platforms">Fuentes</string>
+    <string name="nav_short_library">Biblio</string>
+    <string name="nav_short_search">Buscar</string>
+    <string name="nav_short_me">Yo</string>
+    <string name="nav_overflow_more">Más</string>
+    <string name="nav_overflow_selected_desc">Más, %1$s seleccionado</string>
+</resources>

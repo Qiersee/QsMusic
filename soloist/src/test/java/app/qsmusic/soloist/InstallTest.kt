@@ -34,6 +34,19 @@ class InstallTest {
         assertEquals(current.revision, SoloistBuild.latest(null, null).revision)
     }
 
+    @Test fun bundledUpdateWinsOverStaleFeedAndKeepsB18Recognizable() {
+        val old = SoloistBuild.b18
+        val builds = SoloistBuild.knownBuilds
+        assertTrue(builds.any { it.revision == 20261223123435L })
+        assertTrue(builds.zipWithNext().all { (newer, older) -> newer.revision > older.revision })
+        assertTrue(current.revision > old.revision)
+        assertEquals(current.revision, SoloistBuild.latest(null, old).revision)
+        val records = File(dir, "builds").apply { mkdirs() }
+        File(records, "b18.qsm").writeText(old.signed)
+        File(records, "broken.qsm").writeText("invalid")
+        assertEquals(current.revision, Install.newest(target).revision)
+    }
+
     @Test fun wrongArchiveWithExpectedSizeDoesNotReplacePlayer() {
         val archive = File(dir, "invalid.gz")
         java.io.RandomAccessFile(archive, "rw").use { it.setLength(current.size) }
@@ -82,7 +95,14 @@ class InstallTest {
     }
 
     @Test fun freshInstallAndSameSizeTampering() {
-        Install.extract(archive("SOLOIST_ARCHIVE"), target, current)
+        val signed = SoloistBuild.verify(current.signed)
+        val archive = archive("SOLOIST_ARCHIVE")
+        assertThrows(IllegalArgumentException::class.java) {
+            Install.extract(archive, target, SoloistBuild.b18)
+        }
+        assertFalse(target.exists())
+        Install.extract(archive, target, signed)
+        assertEquals(signed.signed, File(dir, "builds/${signed.revision}.qsm").readText())
         assertEquals(current.revision, Install.installed(target)?.revision)
         java.io.RandomAccessFile(target,"rw").use { it.write(0) }
         assertNull(Install.installed(target))

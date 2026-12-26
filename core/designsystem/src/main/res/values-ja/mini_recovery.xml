@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mini_player_failed_open">再生できません · タップして復旧</string>
+    <string name="mini_player_failed_state">再生に失敗しました</string>
+    <string name="mini_player_retry_action">再生を再試行</string>
+</resources>

@@ -1,0 +1,11 @@
+<resources>
+    <string name="soften_dark_accent">深色模式下降低主题色饱和度</string>
+    <string name="notice_update">点击更新</string>
+    <string name="notice_reply">点击查看回复</string>
+    <string name="notice_actions">点击查看更多操作</string>
+    <string name="notice_problem">播放异常</string>
+    <string name="notice_logs">查看日志</string>
+    <string name="notice_feedback">前往反馈</string>
+    <string name="notice_help">了解解决办法</string>
+    <string name="notice_advice">请检查网络连接并重试。如果仍然无法播放，请确认账号登录状态，或尝试其他音源。</string>
+</resources>

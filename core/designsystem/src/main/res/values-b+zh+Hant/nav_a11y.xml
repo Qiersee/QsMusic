@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_menu_collapsed">已收合，可展開</string>
+    <string name="nav_menu_expanded">導覽選單已展開</string>
+    <string name="mini_player_open">開啟播放器</string>
+    <string name="mini_player_playing">正在播放</string>
+    <string name="mini_player_paused">已暫停</string>
+    <string name="mini_player_no_previous">沒有上一首</string>
+    <string name="mini_player_no_next">沒有下一首</string>
+</resources>

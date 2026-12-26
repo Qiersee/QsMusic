@@ -27,9 +27,29 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import app.qsmusic.core.designsystem.component.RecoveryActionButton
+import app.qsmusic.core.designsystem.component.RecoveryActionSpec
+import app.qsmusic.core.designsystem.component.RecoveryFooter
+import app.qsmusic.core.designsystem.component.RecoveryFullState
+import app.qsmusic.core.designsystem.component.RecoveryInlineBanner
+import app.qsmusic.core.designsystem.component.localizedFailureTitle
+import app.qsmusic.core.designsystem.component.qsFocusRing
+import app.qsmusic.core.designsystem.component.rememberReducedMotion
+import app.qsmusic.feature.search.R as SearchR
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -73,33 +93,26 @@ import app.qsmusic.core.data.spotify.SpotifyGateway
 import app.qsmusic.core.designsystem.R
 import app.qsmusic.core.designsystem.component.Artwork
 import app.qsmusic.core.designsystem.component.EmptyState
-import app.qsmusic.core.designsystem.component.GlassMenuButton
 import app.qsmusic.core.designsystem.component.LargeTitle
 import app.qsmusic.core.designsystem.component.MorphMenuItem
 import app.qsmusic.core.designsystem.component.PlatformLogo
 import app.qsmusic.core.designsystem.component.TrackRow
 import app.qsmusic.core.designsystem.theme.Qs
 import app.qsmusic.core.model.ArtistProfile
+import app.qsmusic.core.model.DiagnosticDetail
 import app.qsmusic.core.model.PlatformFeature
 import app.qsmusic.core.model.SearchHit
 import app.qsmusic.core.model.Source
 import app.qsmusic.core.data.lx.LxSources
 import app.qsmusic.core.data.lx.LxEntry
-import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 enum class SearchFilter(private val titleKey: UiText, val source: Source?) {
@@ -126,17 +139,38 @@ data class SearchUiState(
     val kind: ResultKind = ResultKind.All,
     val albums: List<app.qsmusic.core.model.Album> = emptyList(),
     val query: String = "",
+    val submittedQuery: String = "",
     val filter: SearchFilter = SearchFilter.All,
+    val lockedSource: Source? = null,
     val lx: LxEntry? = null,
     val loading: Boolean = false,
+    val showLoadingIndicator: Boolean = false,
+    val canCancelSearch: Boolean = false,
     val hits: List<SearchHit> = emptyList(),
+    val previewSize: Int = 0,
+    val previewStopped: Boolean = false,
     val errors: Map<Source, String> = emptyMap(),
     val searched: Boolean = false,
+    val directResolved: Boolean = false,
+    val outcomeUnknown: Boolean = false,
     val artists: List<ArtistProfile> = emptyList(),
     val history: List<String> = emptyList(),
+    val attemptedSongSources: List<Source> = emptyList(),
+    val succeededSongSources: Set<Source> = emptySet(),
+    val succeededSongTracks: Map<Source, List<app.qsmusic.core.model.Track>> = emptyMap(),
+    val songFailures: Map<Source, DiagnosticDetail> = emptyMap(),
+    val attemptedCatalogSources: List<Source> = emptyList(),
+    val succeededCatalogSources: Set<Source> = emptySet(),
+    val catalogFailures: Map<Source, DiagnosticDetail> = emptyMap(),
+    val retryingFailed: Boolean = false,
     val loadingMoreBili: Boolean = false,
     val hasMoreBili: Boolean = false,
+    val biliMoreError: DiagnosticDetail? = null,
+    val pendingBiliRetryPage: Int? = null,
 ) {
+    val hasClearableFilter: Boolean
+        get() = kind != ResultKind.All || (lockedSource == null && (filter != SearchFilter.All || lx != null))
+
     val visibleAlbums get() = when (kind) {
         ResultKind.All, ResultKind.Albums -> albums.filter { (lx?.supports(it.source) ?: (filter.source == null || it.source == filter.source)) }
             .let { if (kind == ResultKind.All) it.take(4) else it }
@@ -171,172 +205,77 @@ class SearchViewModel @Inject constructor(
     spotify: SpotifyGateway,
 ) : ViewModel() {
     private val prefs = context.getSharedPreferences("search_history", Context.MODE_PRIVATE)
-    private val _state = MutableStateFlow(SearchUiState(history = loadHistory()))
-    val state: StateFlow<SearchUiState> = _state.asStateFlow()
+    private val controller = SearchSessionController(
+        scope = viewModelScope,
+        initialHistory = loadHistory(),
+        resolveSources = { scoped, _ ->
+            val cfg = settings.currentSettings()
+            val sources = if (scoped != null) {
+                listOf(scoped).filter { it != Source.Local }
+            } else {
+                cfg.searchPriority.filter { it != Source.Local && cfg.isFeatureEnabled(it, PlatformFeature.Search) }
+            }
+            val biliEnabled = if (scoped != null) scoped == Source.Bilibili else cfg.isFeatureEnabled(Source.Bilibili, PlatformFeature.Search)
+            SearchSessionController.SearchSourceConfig(
+                sources = sources,
+                searchPriority = cfg.searchPriority,
+                playbackPriority = cfg.playbackPriority,
+                bilibiliEnabled = biliEnabled,
+            )
+        },
+        querySongSources = { q, sources, allowDirect, onSongs ->
+            search.searchSources(q, sources, allowDirectLink = allowDirect, onSongs = onSongs)
+        },
+        queryCatalogSources = { q, sources ->
+            artistRepository.catalogWithStatus(q, sources)
+        },
+        relatedFromTracks = { tracks -> artistRepository.relatedResults(tracks) },
+        mergeTracks = { q, map, sp, pp -> search.merge(q, map, sp, pp) },
+        matchBilibiliPeer = { track, peers, q -> bilibiliEnricher.matchFromPeers(track, peers, q) },
+        enrichBilibiliTrack = { track -> bilibiliEnricher.enrich(track) },
+        loadBilibiliPage = { q, page -> bilibiliApi.searchSongs(q, limit = 20, page = page) },
+        persistHistory = ::saveHistory,
+    )
+
+    val state: StateFlow<SearchUiState> = controller.state
     val spotifyConnected: StateFlow<Boolean> = spotify.connected
     val enabledSearchSources: StateFlow<Set<Source>> = settings.settings
         .map { cfg -> Source.entries.filter { cfg.isFeatureEnabled(it, PlatformFeature.Search) }.toSet() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Source.entries.toSet())
     val currentKey: StateFlow<String?> = player.state.map { it.track?.key }.distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-    private var job: Job? = null
-    private var moreBiliJob: Job? = null
-    private var biliPage: Int = 1
-    private var lockedSource: Source? = null
 
-    fun setLockedSource(source: Source?) {
-        if (lockedSource == source) return
-        lockedSource = source
-        val f = SearchFilter.entries.firstOrNull { it.source == source } ?: SearchFilter.All
-        _state.update { it.copy(filter = f, lx = null) }
-    }
-
-    fun onQueryChange(q: String) {
-        if (q.isEmpty()) job?.cancel()
-        _state.update { s ->
-            if (q.isEmpty()) s.copy(query = "", loading = false, searched = false, hits = emptyList(), artists = emptyList(), albums = emptyList(), errors = emptyMap())
-            else s.copy(query = q)
-        }
-    }
-
-    fun onKind(kind: ResultKind) = _state.update { it.copy(kind = kind) }
-
-    fun onLx(entry: LxEntry?) {
-        val previous = state.value
-        _state.update { it.copy(filter = SearchFilter.All, lx = entry) }
-        if (previous.lx?.source != entry?.source && (previous.searched || previous.loading)) search()
-    }
-    fun onFilterChange(f: SearchFilter) {
-        val previous = state.value
-        _state.update { it.copy(filter = f, lx = null) }
-        if (previous.lx != null && (previous.searched || previous.loading)) search()
-    }
-
-    fun searchQuery(q: String) {
-        _state.update { it.copy(query = q) }
-        search()
-    }
-
-    fun search() {
-        val q = state.value.query.trim()
-        if (q.isEmpty()) return
-        val updatedHistory = recordHistory(q)
-        job?.cancel()
-        moreBiliJob?.cancel()
-        biliPage = 1
-        _state.update { it.copy(loading = true, history = updatedHistory, loadingMoreBili = false, hasMoreBili = false) }
-        job = viewModelScope.launch {
-            val cfg = settings.currentSettings()
-            val scoped = lockedSource ?: _state.value.lx?.source
-            val sources = if (scoped != null) listOf(scoped) else cfg.searchPriority.filter { cfg.isFeatureEnabled(it, PlatformFeature.Search) }
-            val catalog = async { artistRepository.catalog(q, sources) }
-            val result = search.search(q, onlySource = scoped)
-            val rows = artistRepository.relatedResults(result.hits.flatMap { it.all })
-            val (people, discs) = catalog.await()
-            val matching = (people + rows.first).filter { it.matches(q) && (scoped == null || it.source == scoped) }.sortedBy { sources.indexOf(it.source) }
-            val albums = (discs + rows.second.filter { it.name.contains(q, true) || it.artists.any { a -> a.name.contains(q, true) } })
-                .filter { scoped == null || it.source == scoped }
-                .distinctBy { it.id }.sortedWith(compareBy({ !it.name.equals(q, true) }, { sources.indexOf(it.source) }))
-            val biliEnabled = if (scoped != null) scoped == Source.Bilibili else cfg.isFeatureEnabled(Source.Bilibili, PlatformFeature.Search)
-            val biliCount = result.hits.flatMap { it.all }.count { it.source == Source.Bilibili }
-            _state.update {
-                it.copy(
-                    loading = false,
-                    hits = result.hits,
-                    errors = result.errors,
-                    searched = true,
-                    artists = matching,
-                    albums = albums,
-                    hasMoreBili = biliEnabled && biliCount >= 10,
-                )
-            }
-            // Background-enrich ALL loaded un-enriched Bilibili hits smoothly without cap
-            val pendingBili = result.hits.flatMap { it.all }
-                .filter { it.source == Source.Bilibili && !it.isEnriched }
-                .distinctBy { it.id }
-            enrichBilibiliTracks(pendingBili)
-        }
-    }
-
-    private fun enrichBilibiliTracks(tracks: List<app.qsmusic.core.model.Track>) {
-        for (bt in tracks) {
-            viewModelScope.launch {
-                val enriched = runCatching { bilibiliEnricher.enrich(bt) }.getOrDefault(bt)
-                if (enriched != bt) {
-                    _state.update { cur ->
-                        cur.copy(
-                            hits = cur.hits.map { h ->
-                                val np = if (h.primary.source == Source.Bilibili && h.primary.id == enriched.id) enriched else h.primary
-                                val na = h.alternatives.map { a -> if (a.source == Source.Bilibili && a.id == enriched.id) enriched else a }
-                                if (np === h.primary && na == h.alternatives) h else SearchHit(np, na)
-                            },
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    fun loadMoreBilibili() {
-        val s = _state.value
-        val q = s.query.trim()
-        if (q.isEmpty() || s.loading || s.loadingMoreBili || !s.hasMoreBili) return
-        if (s.filter != SearchFilter.All && s.filter != SearchFilter.Bilibili) return
-        moreBiliJob = viewModelScope.launch {
-            _state.update { it.copy(loadingMoreBili = true) }
-            val nextPage = biliPage + 1
-            val more = runCatching { bilibiliApi.searchSongs(q, limit = 20, page = nextPage) }.getOrDefault(emptyList())
-            if (more.isEmpty()) {
-                _state.update { it.copy(loadingMoreBili = false, hasMoreBili = false) }
-                return@launch
-            }
-            biliPage = nextPage
-            val existingIds = _state.value.hits.flatMap { it.all }.filter { it.source == Source.Bilibili }.map { it.id }.toSet()
-            val peers = _state.value.hits.flatMap { it.all }.filter { it.source != Source.Bilibili }
-            val fresh = more.filterNot { it.id in existingIds }.map { bilibiliEnricher.matchFromPeers(it, peers, q) }
-            if (fresh.isNotEmpty()) {
-                _state.update { cur ->
-                    cur.copy(
-                        hits = cur.hits + fresh.map { SearchHit(it) },
-                        loadingMoreBili = false,
-                        hasMoreBili = more.size >= 10,
-                    )
-                }
-                enrichBilibiliTracks(fresh.filterNot { it.isEnriched })
-            } else {
-                _state.update { it.copy(loadingMoreBili = false, hasMoreBili = false) }
-            }
-        }
-    }
-
-    fun removeHistory(q: String) {
-        val updated = _state.value.history.filterNot { it == q }
-        saveHistory(updated)
-        _state.update { it.copy(history = updated) }
-    }
-
-    fun clearHistory() {
-        saveHistory(emptyList())
-        _state.update { it.copy(history = emptyList()) }
-    }
+    fun setLockedSource(source: Source?) = controller.setLockedSource(source)
+    fun onQueryChange(q: String) = controller.onQueryChange(q)
+    fun onKind(kind: ResultKind) = controller.onKind(kind)
+    fun onLx(entry: LxEntry?) = controller.onLx(entry)
+    fun onFilterChange(f: SearchFilter) = controller.onFilterChange(f)
+    fun clearActiveFilter() = controller.clearActiveFilter()
+    fun searchQuery(q: String) = controller.searchQuery(q)
+    fun search() = controller.search()
+    fun retryAll() = controller.retryAll()
+    fun retryFailedSources() = controller.retryFailedSources()
+    fun cancelSearch() = controller.cancelSearch()
+    fun loadMoreBilibili() = controller.loadMoreBilibili(manualRetry = false)
+    fun retryMoreBilibili() = controller.loadMoreBilibili(manualRetry = true)
+    fun removeHistory(q: String) = controller.removeHistory(q)
+    fun clearHistory() = controller.clearHistory()
 
     fun play(hit: SearchHit) {
         val preferred = state.value.filter.source
         val track = preferred?.let { s -> hit.all.firstOrNull { it.source == s } }
             ?: hit.all.firstOrNull { it.source == Source.Netease }
             ?: hit.primary
-        player.playTracks(listOf(track), 0, app.qsmusic.core.model.PlayContext(UiText.Search(), app.qsmusic.core.model.PlayContextKind.Search),
-            sourceOverride = track.source.takeIf { track.lxId != null })
+        player.playTracks(
+            listOf(track),
+            0,
+            app.qsmusic.core.model.PlayContext(UiText.Search(), app.qsmusic.core.model.PlayContextKind.Search),
+            sourceOverride = track.source.takeIf { track.lxId != null },
+        )
     }
 
     private fun loadHistory(): List<String> =
         prefs.getString(KEY_ITEMS, "").orEmpty().split(SEP).filter { it.isNotBlank() }
-
-    private fun recordHistory(q: String): List<String> {
-        val next = (listOf(q) + _state.value.history.filterNot { it.equals(q, ignoreCase = true) }).take(MAX_HISTORY)
-        saveHistory(next)
-        return next
-    }
 
     private fun saveHistory(list: List<String>) {
         prefs.edit().putString(KEY_ITEMS, list.joinToString(SEP)).apply()
@@ -345,15 +284,7 @@ class SearchViewModel @Inject constructor(
     private companion object {
         const val KEY_ITEMS = "items"
         const val SEP = "\u001F"
-        const val MAX_HISTORY = 20
     }
-}
-
-/** Only show an artist when the query is (part of) their name, so song searches stay uncluttered. */
-private fun ArtistProfile.matches(query: String): Boolean {
-    val a = name.lowercase().filterNot { it.isWhitespace() }
-    val q = query.lowercase().filterNot { it.isWhitespace() }
-    return a.isNotEmpty() && (q.contains(a) || a.contains(q))
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -368,6 +299,7 @@ fun SearchScreen(
     onLxAlbum: (String, String) -> Unit = { id, _ -> onOpenAlbum(id) },
     onLxArtist: ((String, String) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
+    onOpenPlatformsSettings: (() -> Unit)? = null,
     vm: SearchViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(lockedSource) { vm.setLockedSource(lockedSource) }
@@ -390,6 +322,7 @@ fun SearchScreen(
     val enabledSources by vm.enabledSearchSources.collectAsStateWithLifecycle()
     val currentKey by vm.currentKey.collectAsStateWithLifecycle()
     val focus = LocalFocusManager.current
+    val reducedMotion = rememberReducedMotion()
     val listState = rememberLazyListState()
     OnScrollToTop { listState.animateScrollToItem(0) }
     LaunchedEffect(enabledSources, lockedSource) {
@@ -400,24 +333,82 @@ fun SearchScreen(
     }
 
     LaunchedEffect(state.kind, state.filter) { listState.scrollToItem(0) }
-    LaunchedEffect(listState, state.visibleHits.size, state.hasMoreBili) {
+    // Share one filtered list between pagination, status and rows. Editing the
+    // next query must not rebuild the previous result set on every keystroke.
+    val visibleSongs = remember(state.hits, state.kind, state.filter, state.lx) { state.visibleHits }
+    val visibleAlbums = remember(state.albums, state.kind, state.filter, state.lx) { state.visibleAlbums }
+    val visibleArtists = remember(state.artists, state.kind, state.filter, state.lx) { state.visibleArtists }
+    LaunchedEffect(listState, state.searched, visibleSongs.size, state.hasMoreBili, state.biliMoreError, state.kind, state.filter, state.lx) {
         androidx.compose.runtime.snapshotFlow {
             val info = listState.layoutInfo
             val last = info.visibleItemsInfo.lastOrNull()?.index ?: 0
             last to info.totalItemsCount
         }.distinctUntilChanged().collect { (last, total) ->
-            if (state.searched && state.hasMoreBili && total > 0 && last >= total - 6) {
+            if (state.searched && state.hasMoreBili && state.biliMoreError == null && total > 0 && last >= total - 6) {
                 vm.loadMoreBilibili()
             }
         }
     }
-    val showFloatingSearch by remember { derivedStateOf { listState.firstVisibleItemIndex >= 2 } }
+    // Platform searches have an extra row above the title for the back button.
+    val searchIndex = if (onBack == null) 1 else 2
+    val showFloatingSearch by remember(listState, searchIndex) {
+        derivedStateOf { listState.firstVisibleItemIndex > searchIndex }
+    }
+    val floatingVisibility = remember { androidx.compose.animation.core.MutableTransitionState(false) }
+    floatingVisibility.targetState = showFloatingSearch
     var floatingExpanded by remember { mutableStateOf(false) }
     LaunchedEffect(showFloatingSearch) { if (!showFloatingSearch) floatingExpanded = false }
 
     val pageBackdrop = rememberLayerBackdrop()
+    val searchFieldFocus = remember { FocusRequester() }
+    var restoreMainInput by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = floatingExpanded) {
+        focus.clearFocus()
+        floatingExpanded = false
+    }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    LaunchedEffect(restoreMainInput) {
+        if (restoreMainInput) listState.scrollToItem(0)
+    }
+    LaunchedEffect(state.loading, state.submittedQuery) {
+        if (state.loading) listState.scrollToItem(0)
+    }
+    var focusSearchFieldAfterHistoryDelete by remember { mutableStateOf(false) }
+    LaunchedEffect(focusSearchFieldAfterHistoryDelete, state.history.size) {
+        if (focusSearchFieldAfterHistoryDelete && state.history.isEmpty()) {
+            focusSearchFieldAfterHistoryDelete = false
+            runCatching { searchFieldFocus.requestFocus() }
+        }
+    }
+
+    val outcome = remember(
+        state.loading,
+        state.showLoadingIndicator,
+        state.canCancelSearch,
+        state.searched,
+        state.directResolved,
+        state.outcomeUnknown,
+        state.previewStopped,
+        state.kind,
+        state.filter,
+        state.lockedSource,
+        state.lx,
+        state.hits,
+        state.artists,
+        state.albums,
+        state.attemptedSongSources,
+        state.succeededSongSources,
+        state.songFailures,
+        state.attemptedCatalogSources,
+        state.succeededCatalogSources,
+        state.catalogFailures,
+        state.retryingFailed,
+    ) { evaluateSearchOutcome(state, visibleSongs.size + visibleAlbums.size + visibleArtists.size) }
+
     BoxWithConstraints(Modifier.fillMaxSize().background(Qs.colors.background)) {
-        val floatMaxWidth = (maxWidth - 140.dp).coerceAtLeast(160.dp)
+        val floatStart = if (onBack != null) 72.dp else 16.dp
+        val actionsWidth = if (lockedSource == null && lockedLxId == null) 100.dp else 50.dp
+        val floatMaxWidth = (maxWidth - floatStart - actionsWidth - 24.dp).coerceAtLeast(44.dp)
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().qsBackdropSource(pageBackdrop).background(Qs.colors.background),
@@ -431,55 +422,34 @@ fun SearchScreen(
                 LargeTitle(titleText, Modifier.padding(end = if (lockedSource == null && lockedLxId == null) 52.dp else 16.dp), thin = true)
             }
             item {
-                Row(
-                    Modifier
-                        .padding(start = 16.dp, end = 16.dp, top = 10.dp)
-                        .fillMaxWidth()
-                        .height(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Qs.colors.fill)
-                        .padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(painterResource(R.drawable.ic_search), null, tint = Qs.colors.secondaryLabel, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Box(Modifier.weight(1f)) {
-                        if (state.query.isEmpty()) {
-                            Text(
-                                (lockedSource?.label ?: state.lx?.name)?.let { UiText.SearchInPlatform(it) } ?: UiText.SongsArtistsAlbums(),
-                                color = Qs.colors.secondaryLabel,
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
+                // Request focus only after the lazy item is placed and the outgoing editor is gone.
+                if (restoreMainInput && !showFloatingSearch && floatingVisibility.isIdle && state.query.isEmpty()) {
+                    LaunchedEffect(Unit) {
+                        androidx.compose.runtime.withFrameNanos { }
+                        if (restoreMainInput && state.query.isEmpty()) {
+                            searchFieldFocus.requestFocus()
+                            keyboard?.show()
+                            restoreMainInput = false
                         }
-                        BasicTextField(
-                            value = state.query,
-                            onValueChange = vm::onQueryChange,
-                            singleLine = true,
-                            visualTransformation = app.qsmusic.core.designsystem.theme.inputFonts(),
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = Qs.colors.label),
-                            cursorBrush = SolidColor(Qs.colors.accent),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus(); vm.search() }),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    if (state.query.isNotEmpty()) {
-                        Icon(
-                            painterResource(R.drawable.ic_close),
-                            contentDescription = UiText.Clear(),
-                            tint = Qs.colors.secondaryLabel,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable { vm.onQueryChange("") }
-                                .padding(4.dp)
-                                .size(16.dp),
-                        )
                     }
                 }
+                val searchHint = (lockedSource?.label ?: state.lx?.name)?.let { UiText.SearchInPlatform(it) } ?: UiText.SongsArtistsAlbums()
+                app.qsmusic.core.designsystem.component.QsSearchField(
+                    value = state.query,
+                    onValueChange = { restoreMainInput = false; vm.onQueryChange(it) },
+                    placeholder = searchHint,
+                    focusRequester = searchFieldFocus,
+                    canFocus = !showFloatingSearch,
+                    refocusOnClear = true,
+                    onClear = { vm.onQueryChange("") },
+                    onSearch = { focus.clearFocus(); vm.search() },
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp),
+                )
             }
             item { Spacer(Modifier.height(10.dp)) }
             if (!state.loading && !state.searched && state.history.isNotEmpty()) {
                 item(key = "history") {
+                    var pendingFocusTerm by remember { mutableStateOf<String?>(null) }
                     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(
@@ -488,77 +458,275 @@ fun SearchScreen(
                                 color = Qs.colors.label,
                                 modifier = Modifier.weight(1f),
                             )
-                            Text(
-                                UiText.ClearAll(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Qs.colors.secondaryLabel,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable(onClick = vm::clearHistory)
-                                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                            )
+                            Box(
+                                Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .qsFocusRing(RoundedCornerShape(12.dp))
+                                    .clickable(role = Role.Button) {
+                                        focusSearchFieldAfterHistoryDelete = true
+                                        vm.clearHistory()
+                                    }
+                                    .padding(horizontal = 10.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    UiText.ClearAll(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Qs.colors.secondaryLabel,
+                                )
+                            }
                         }
                         Spacer(Modifier.height(10.dp))
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            state.history.forEach { term ->
+                            state.history.forEachIndexed { idx, term ->
+                                val chipFocus = remember(term) { FocusRequester() }
+                                val deleteDesc = stringResource(SearchR.string.search_delete_history, term)
+                                LaunchedEffect(pendingFocusTerm, state.history) {
+                                    if (pendingFocusTerm == term) {
+                                        pendingFocusTerm = null
+                                        runCatching { chipFocus.requestFocus() }
+                                    }
+                                }
+                                // Keep the original compact inset. Reserve the close action before
+                                // measuring the term so even a long query cannot push it off-screen.
                                 Row(
                                     Modifier
                                         .clip(RoundedCornerShape(50))
-                                        .background(Qs.colors.fill)
-                                        .clickable { focus.clearFocus(); vm.searchQuery(term) }
-                                        .padding(start = 14.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+                                        .background(Qs.colors.fill),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    Text(
-                                        term,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = Qs.colors.label,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Icon(
-                                        painterResource(R.drawable.ic_close),
-                                        contentDescription = UiText.Delete(),
-                                        tint = Qs.colors.tertiaryLabel,
-                                        modifier = Modifier
+                                    Box(
+                                        Modifier
+                                            .weight(1f, fill = false)
+                                            .clip(RoundedCornerShape(topStart = 50.dp, bottomStart = 50.dp))
+                                            .qsFocusRing(RoundedCornerShape(topStart = 50.dp, bottomStart = 50.dp))
+                                            .focusRequester(chipFocus)
+                                            .clickable(role = Role.Button) { focus.clearFocus(); vm.searchQuery(term) }
+                                            .padding(start = 14.dp, end = 2.dp, top = 7.dp, bottom = 7.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            term,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = Qs.colors.label,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Box(
+                                        Modifier
+                                            .size(width = 29.dp, height = 30.dp)
                                             .clip(CircleShape)
-                                            .clickable { vm.removeHistory(term) }
-                                            .padding(2.dp)
-                                            .size(13.dp),
-                                    )
+                                            .qsFocusRing(CircleShape)
+                                            .clickable(role = Role.Button) {
+                                                val remaining = state.history.filterNot { it == term }
+                                                val nextTerm = remaining.getOrNull(idx) ?: remaining.getOrNull(idx - 1)
+                                                pendingFocusTerm = nextTerm
+                                                if (nextTerm == null) focusSearchFieldAfterHistoryDelete = true
+                                                vm.removeHistory(term)
+                                            }
+                                            .semantics { contentDescription = deleteDesc },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            painterResource(R.drawable.ic_close),
+                                            contentDescription = null,
+                                            tint = Qs.colors.tertiaryLabel,
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-            state.errors.filterKeys { state.filter.source == null || it == state.filter.source }
-                .filterValues { state.kind == ResultKind.All || state.kind == ResultKind.Songs }
-                .forEach { (source, message) ->
-                item {
-                    Text(
-                        "${source.label}：$message",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Qs.colors.accent,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                    )
+
+            // Keep the early rows above late catalog cards and the loading indicator.
+            val earlyRows = if (state.kind == ResultKind.All && state.filter == SearchFilter.All && state.lx == null)
+                state.previewSize.coerceAtMost(visibleSongs.size) else 0
+            val shownFirst = if (state.loading || state.previewStopped) visibleSongs.size else earlyRows
+            val slowPreview = outcome is SearchOutcomeState.Loading && outcome.showIndicator && shownFirst > 0
+            val showPreviewStatus = slowPreview || outcome is SearchOutcomeState.StoppedWithResults
+            // The default bottom bar and player occupy two rows. Follow the same
+            // three-song boundary as partial-result recovery, without dropping hits.
+            val beforeStatus = if (showPreviewStatus) minOf(shownFirst, 3) else shownFirst
+            items(visibleSongs.subList(0, beforeStatus), key = { it.primary.key }) { hit ->
+                Box(Modifier.animateItem()) {
+                    SearchHitRow(hit = hit, currentKey = currentKey, onClick = { vm.play(hit) })
                 }
             }
-            if (state.loading) {
-                item {
-                    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = Qs.colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+            if (showPreviewStatus) {
+                item(key = "search_preview_status") {
+                    val canStop = outcome is SearchOutcomeState.Loading && outcome.canCancel
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (slowPreview && !reducedMotion) {
+                            CircularProgressIndicator(color = Qs.colors.action, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                        }
+                        Text(
+                            stringResource(if (slowPreview) SearchR.string.search_slow_hint else SearchR.string.search_stopped_with_results),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Qs.colors.secondaryLabel,
+                            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                        if (!slowPreview || canStop) {
+                            RecoveryActionButton(
+                                label = stringResource(if (canStop) R.string.recovery_cancel else R.string.recovery_retry),
+                                onClick = if (canStop) vm::cancelSearch else vm::retryAll,
+                                textOnly = canStop,
+                                modifier = Modifier.widthIn(max = 136.dp),
+                            )
+                        }
                     }
                 }
-            } else if (state.searched && state.visibleHits.isEmpty() && state.visibleArtists.isEmpty() && state.visibleAlbums.isEmpty()) {
-                item { EmptyState(UiText.NoResults(), "") }
             }
+            if (beforeStatus < shownFirst) {
+                items(visibleSongs.subList(beforeStatus, shownFirst), key = { it.primary.key }) { hit ->
+                    Box(Modifier.animateItem()) {
+                        SearchHitRow(hit = hit, currentKey = currentKey, onClick = { vm.play(hit) })
+                    }
+                }
+            }
+            when (outcome) {
+                is SearchOutcomeState.Loading -> {
+                    if (outcome.showIndicator && !slowPreview) {
+                        item(key = "search_loading") {
+                            Column(
+                                Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = 24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                if (!reducedMotion) {
+                                    CircularProgressIndicator(color = Qs.colors.action, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+                                }
+                                if (reducedMotion || outcome.canCancel) {
+                                    Text(
+                                        stringResource(SearchR.string.search_slow_hint),
+                                        style = if (reducedMotion) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
+                                        color = Qs.colors.secondaryLabel,
+                                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                    )
+                                }
+                                if (outcome.canCancel) {
+                                    RecoveryActionButton(
+                                        label = stringResource(R.string.recovery_cancel),
+                                        onClick = vm::cancelSearch,
+                                        textOnly = true,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                SearchOutcomeState.StoppedWithResults -> Unit
+                SearchOutcomeState.NoEnabledSources -> {
+                    item(key = "search_no_sources") {
+                        RecoveryFullState(
+                            title = stringResource(SearchR.string.search_no_enabled_sources),
+                            showBrokenWave = false,
+                            primaryAction = onOpenPlatformsSettings?.takeIf { lockedSource == null && lockedLxId == null }?.let { openSettings ->
+                                RecoveryActionSpec(
+                                    label = stringResource(SearchR.string.search_choose_platforms),
+                                    onClick = openSettings,
+                                )
+                            },
+                        )
+                    }
+                }
+                is SearchOutcomeState.AllFailed -> {
+                    item(key = "search_all_failed") {
+                        RecoveryFullState(
+                            title = localizedFailureTitle(outcome.primaryDetail.kind),
+                            showBrokenWave = shouldShowSearchBrokenWave(outcome),
+                            primaryAction = RecoveryActionSpec(
+                                label = stringResource(R.string.recovery_retry),
+                                onClick = vm::retryAll,
+                                primary = true,
+                            ),
+                            diagnostics = outcome.diagnostics,
+                        )
+                    }
+                }
+                is SearchOutcomeState.PartialEmptyWithFailures -> {
+                    item(key = "search_partial_empty") {
+                        RecoveryFullState(
+                            title = stringResource(SearchR.string.search_partial_empty_title),
+                            message = stringResource(SearchR.string.search_partial_empty_subtitle),
+                            showBrokenWave = shouldShowSearchBrokenWave(outcome),
+                            primaryAction = RecoveryActionSpec(
+                                label = stringResource(SearchR.string.search_retry_unfinished),
+                                onClick = vm::retryFailedSources,
+                                primary = true,
+                            ),
+                            busy = outcome.retryingFailed,
+                            diagnostics = outcome.diagnostics,
+                        )
+                    }
+                }
+                is SearchOutcomeState.FilteredEmpty -> {
+                    item(key = "search_filtered_empty") {
+                        RecoveryFullState(
+                            title = stringResource(SearchR.string.search_filtered_empty_title),
+                            message = if (outcome.hasFailures) stringResource(SearchR.string.search_filtered_incomplete_note) else null,
+                            showBrokenWave = false,
+                            primaryAction = RecoveryActionSpec(
+                                label = stringResource(R.string.recovery_clear_filter),
+                                onClick = vm::clearActiveFilter,
+                                primary = true,
+                            ),
+                            secondaryAction = if (outcome.hasFailures) RecoveryActionSpec(
+                                label = stringResource(SearchR.string.search_retry_unfinished),
+                                onClick = vm::retryFailedSources,
+                            ) else null,
+                            busy = outcome.retryingFailed,
+                            diagnostics = outcome.diagnostics,
+                        )
+                    }
+                }
+                is SearchOutcomeState.TrueEmpty -> {
+                    item(key = "search_true_empty") {
+                        val emptyTitle = stringResource(
+                            when (outcome.kind) {
+                                ResultKind.All -> SearchR.string.search_true_empty_all
+                                ResultKind.Songs -> SearchR.string.search_true_empty_songs
+                                ResultKind.Albums -> SearchR.string.search_true_empty_albums
+                                ResultKind.Artists -> SearchR.string.search_true_empty_artists
+                            },
+                        )
+                        EmptyState(emptyTitle, "")
+                    }
+                }
+                is SearchOutcomeState.Unknown -> {
+                    if (!outcome.hasItems) {
+                        item(key = "search_unknown_empty") {
+                            RecoveryFullState(
+                                title = stringResource(SearchR.string.search_unknown_outcome),
+                                showBrokenWave = false,
+                                primaryAction = if (outcome.failedSources.isNotEmpty()) RecoveryActionSpec(
+                                    label = stringResource(R.string.recovery_retry),
+                                    onClick = vm::retryFailedSources,
+                                ) else null,
+                                diagnostics = outcome.diagnostics,
+                            )
+                        }
+                    }
+                }
+                SearchOutcomeState.Idle,
+                is SearchOutcomeState.PartialSuccess,
+                SearchOutcomeState.Complete,
+                -> Unit
+            }
+
             if (!state.loading) {
-                items(state.visibleAlbums, key = { "album:" + it.id }) { album ->
+                items(visibleAlbums, key = { "album:" + it.id }) { album ->
                     Row(Modifier.animateItem().fillMaxWidth().clickable { state.lx?.let { onLxAlbum(album.id, it.id) } ?: onOpenAlbum(album.id) }.padding(horizontal = 20.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Artwork(album.coverUrl, 56.dp, corner = 8.dp)
@@ -571,56 +739,103 @@ fun SearchScreen(
                         PlatformLogo(album.source, size = 16.dp, color = Qs.colors.secondaryLabel)
                     }
                 }
-                items(state.visibleArtists, key = { "artist:" + it.id }) { artist ->
+                items(visibleArtists, key = { "artist:" + it.id }) { artist ->
                     Box(Modifier.animateItem()) { ArtistRow(artist) { state.lx?.let { onLxArtist?.invoke(artist.id, it.id) } ?: onOpenArtist(artist) } }
                 }
-            }
-            items(state.visibleHits, key = { it.primary.key }) { hit ->
-                Box(Modifier.animateItem()) {
-                    if (hit.primary.source == Source.Bilibili) {
-                        AnimatedContent(
-                            targetState = hit.primary,
-                            transitionSpec = { fadeIn(tween(340)) togetherWith fadeOut(tween(200)) },
-                            label = "biliSearchFade",
-                        ) { shown ->
-                            TrackRow(
-                                track = shown,
-                                sources = hit.sources,
-                                isCurrent = hit.all.any { it.key == currentKey },
-                                onClick = { vm.play(hit) },
-                            )
-                        }
-                    } else {
-                        TrackRow(
-                            track = hit.primary,
-                            sources = hit.sources,
-                            isCurrent = hit.all.any { it.key == currentKey },
-                            onClick = { vm.play(hit) },
+
+                val split = if (outcome is SearchOutcomeState.PartialSuccess ||
+                    (outcome is SearchOutcomeState.Unknown && outcome.hasItems)) {
+                    maxOf(shownFirst, minOf(3, visibleSongs.size))
+                } else visibleSongs.size
+                val headHits = visibleSongs.subList(shownFirst, split)
+                val tailHits = visibleSongs.subList(split, visibleSongs.size)
+
+                items(headHits, key = { it.primary.key }) { hit ->
+                    Box(Modifier.animateItem()) {
+                        SearchHitRow(hit = hit, currentKey = currentKey, onClick = { vm.play(hit) })
+                    }
+                }
+
+                if (outcome is SearchOutcomeState.PartialSuccess) {
+                    item(key = "search_partial_banner") {
+                        val failedCount = outcome.failedSources.size
+                        val bannerTitle = pluralStringResource(SearchR.plurals.search_platforms_unresponsive, failedCount, failedCount)
+                        val actionLabel = pluralStringResource(SearchR.plurals.search_retry_failed_platforms, failedCount, failedCount)
+                        RecoveryInlineBanner(
+                            title = bannerTitle,
+                            action = RecoveryActionSpec(
+                                label = actionLabel,
+                                onClick = vm::retryFailedSources,
+                            ),
+                            busy = outcome.retryingFailed,
+                            diagnostics = outcome.diagnostics,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                        )
+                    }
+                } else if (outcome is SearchOutcomeState.Unknown && outcome.hasItems) {
+                    item(key = "search_unknown_banner") {
+                        RecoveryInlineBanner(
+                            title = stringResource(SearchR.string.search_unknown_outcome),
+                            action = if (outcome.failedSources.isNotEmpty()) RecoveryActionSpec(
+                                label = stringResource(R.string.recovery_retry),
+                                onClick = vm::retryFailedSources,
+                            ) else null,
+                            busy = state.retryingFailed,
+                            diagnostics = outcome.diagnostics,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
                         )
                     }
                 }
+
+                items(tailHits, key = { it.primary.key }) { hit ->
+                    Box(Modifier.animateItem()) {
+                        SearchHitRow(hit = hit, currentKey = currentKey, onClick = { vm.play(hit) })
+                    }
+                }
             }
+
             if (state.loadingMoreBili) {
                 item(key = "loadingMoreBili") {
                     Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = Qs.colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+                        if (!reducedMotion) {
+                            CircularProgressIndicator(color = Qs.colors.action, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+                        } else {
+                            Text(stringResource(SearchR.string.search_slow_hint), style = MaterialTheme.typography.bodySmall, color = Qs.colors.secondaryLabel)
+                        }
                     }
+                }
+            } else if (state.biliMoreError != null && state.hasMoreBili && !state.loading) {
+                item(key = "biliMoreError") {
+                    RecoveryFooter(
+                        message = stringResource(R.string.recovery_load_more_failed),
+                        retryLabel = stringResource(R.string.recovery_retry),
+                        onRetry = vm::retryMoreBilibili,
+                        diagnostics = listOf(state.biliMoreError!!),
+                    )
                 }
             }
         }
         AnimatedVisibility(
-            visible = showFloatingSearch,
+            visibleState = floatingVisibility,
             enter = fadeIn() + scaleIn(initialScale = 0.8f, animationSpec = spring(dampingRatio = 0.72f, stiffness = 400f)),
             exit = fadeOut() + scaleOut(targetScale = 0.8f),
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(top = contentPadding.calculateTopPadding() + 12.dp, start = 16.dp),
+                .padding(top = contentPadding.calculateTopPadding() + 12.dp, start = floatStart),
         ) {
             ExpandableGlassSearch(
                 backdrop = pageBackdrop,
                 expanded = floatingExpanded,
+                refocusAfterClear = false,
                 query = state.query,
-                onQueryChange = vm::onQueryChange,
+                onQueryChange = { value ->
+                    if (value.isEmpty()) {
+                        focus.clearFocus()
+                        floatingExpanded = false
+                        restoreMainInput = true
+                    }
+                    vm.onQueryChange(value)
+                },
                 onExpandedChange = { floatingExpanded = it },
                 maxWidth = floatMaxWidth,
                 placeholder = UiText.SongsArtistsAlbums(),
@@ -669,6 +884,35 @@ fun SearchScreen(
                 )
             },
             modifier = Modifier.align(Alignment.TopEnd).padding(top = contentPadding.calculateTopPadding() + 12.dp, end = 16.dp),
+        )
+    }
+}
+
+@Composable
+private fun SearchHitRow(
+    hit: SearchHit,
+    currentKey: String?,
+    onClick: () -> Unit,
+) {
+    if (hit.primary.source == Source.Bilibili) {
+        AnimatedContent(
+            targetState = hit.primary,
+            transitionSpec = { fadeIn(tween(340)) togetherWith fadeOut(tween(200)) },
+            label = "biliSearchFade",
+        ) { shown ->
+            TrackRow(
+                track = shown,
+                sources = hit.sources,
+                isCurrent = hit.all.any { it.key == currentKey },
+                onClick = onClick,
+            )
+        }
+    } else {
+        TrackRow(
+            track = hit.primary,
+            sources = hit.sources,
+            isCurrent = hit.all.any { it.key == currentKey },
+            onClick = onClick,
         )
     }
 }

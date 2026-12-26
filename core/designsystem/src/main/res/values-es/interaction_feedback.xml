@@ -1,0 +1,17 @@
+<resources>
+    <string name="confirm_queue_clear">Confirmar borrado</string>
+    <string name="release_published">Nueva versión · %1$s</string>
+    <string name="recovery_title_missing">Canción no encontrada</string>
+    <string name="release_empty">Sin notas de versión</string>
+    <string name="help_network">Revisa la conexión o cambia de red.</string>
+    <string name="help_timeout">Tiempo agotado. Reintenta más tarde o cambia de fuente.</string>
+    <string name="help_auth">Inicia sesión en el servicio desde Ajustes.</string>
+    <string name="help_expired">La sesión caducó. Vuelve a iniciar sesión.</string>
+    <string name="help_permission">Permite el acceso al audio o selecciona el archivo de nuevo.</string>
+    <string name="help_limit">Espera antes de volver a intentarlo.</string>
+    <string name="help_server">Servicio no disponible. Cambia de fuente o inténtalo más tarde.</string>
+    <string name="help_missing">Busca la canción de nuevo o comprueba la ruta local.</string>
+    <string name="help_unsupported">Cambia de fuente o reduce la calidad.</string>
+    <string name="help_parse">Vuelve a cargar la canción o usa otra calidad.</string>
+    <string name="help_unknown">Reintenta. Si falla, revisa el registro y describe los pasos en Comentarios.</string>
+</resources>

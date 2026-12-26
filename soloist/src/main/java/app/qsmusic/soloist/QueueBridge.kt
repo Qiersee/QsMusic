@@ -1,5 +1,9 @@
 package app.qsmusic.soloist
 
+internal fun acceptsPlaybackUri(uri: String?, requested: String, continuing: String?): Boolean =
+    (requested.isNotBlank() && uri == "spotify:track:$requested") ||
+        (!continuing.isNullOrBlank() && uri == "spotify:track:$continuing")
+
 /** One request per song, only during the final seconds and with an unchanged local queue. */
 internal class QueueBridge {
     private var candidate: String? = null

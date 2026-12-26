@@ -1,27 +1,68 @@
 package app.qsmusic.core.data.search
 
-import app.qsmusic.core.model.UiText
-
+import app.qsmusic.core.data.classifyDataError
 import app.qsmusic.core.data.kugou.KugouApi
 import app.qsmusic.core.data.netease.NeteaseApi
 import app.qsmusic.core.data.qq.QqMusicApi
 import app.qsmusic.core.data.settings.SettingsRepository
 import app.qsmusic.core.data.spotify.SpotifyGateway
+import app.qsmusic.core.model.DiagnosticDetail
+import app.qsmusic.core.model.FailureKind
 import app.qsmusic.core.model.PlatformFeature
 import app.qsmusic.core.model.SearchHit
 import app.qsmusic.core.model.Source
 import app.qsmusic.core.model.Track
-import kotlinx.coroutines.async
+import app.qsmusic.core.model.UiText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.Normalizer
+import kotlin.math.abs
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.math.abs
 
 data class UnifiedResult(
     val hits: List<SearchHit>,
     val errors: Map<Source, String>,
 )
+
+data class SourceSearchOutcome(
+    val attemptedSources: List<Source>,
+    val succeededTracks: Map<Source, List<Track>>,
+    val failedSources: Map<Source, DiagnosticDetail>,
+    val directResolved: Boolean = false,
+    val directHits: List<SearchHit> = emptyList(),
+)
+
+fun mergeUnifiedTracks(
+    query: String,
+    succeededTracks: Map<Source, List<Track>>,
+    searchPriority: List<Source>,
+    playbackPriority: List<Source>,
+    matchBilibili: (Track, List<Track>, String) -> Track = { track, _, _ -> track },
+): List<SearchHit> {
+    val peers = listOf(Source.Netease, Source.QQ, Source.Kugou, Source.Spotify, Source.AppleMusic, Source.YouTube)
+        .flatMap { succeededTracks[it].orEmpty() }
+    val normQ = normalizeName(query)
+    val artistMatches = peers.count { t -> t.artists.any { normalizeName(it.name) == normQ } }
+    val titleMatches = peers.count { t -> normalizeName(t.title) == normQ }
+    val demoteBilibili = normQ.length >= 2 && artistMatches >= 3 && artistMatches > titleMatches
+    val orderedSources = (searchPriority + succeededTracks.keys).distinct()
+    val lists = orderedSources.map { source ->
+        val tracks = succeededTracks[source].orEmpty()
+        if (source == Source.Bilibili) tracks.map { matchBilibili(it, peers, query) }
+        else tracks
+    }
+    val merged = mergeBySong(lists, playbackPriority)
+    return if (demoteBilibili) {
+        val (biliOnly, others) = merged.partition { it.primary.source == Source.Bilibili && it.alternatives.isEmpty() }
+        others + biliOnly
+    } else {
+        merged
+    }
+}
 
 /** Searches all services (NetEase, Spotify, KuGou, QQ Music, Apple Music, YouTube Music) in parallel and merges identical recordings. */
 @Singleton
@@ -37,108 +78,155 @@ class UnifiedSearch @Inject constructor(
     private val bilibiliEnricher: app.qsmusic.core.data.bilibili.BilibiliMetadataEnricher,
     private val settings: SettingsRepository,
 ) {
-    suspend fun search(query: String, onlySource: Source? = null): UnifiedResult = coroutineScope {
-        val cfg = settings.currentSettings()
-        fun allowed(s: Source) = if (onlySource != null) s == onlySource else cfg.isFeatureEnabled(s, PlatformFeature.Search)
+    suspend fun searchSources(
+        query: String,
+        sources: List<Source>,
+        allowDirectLink: Boolean = true,
+        onSongs: (Source, List<Track>) -> Unit = { _, _ -> },
+    ): SourceSearchOutcome = coroutineScope {
+        val targets = sources.filter { it != Source.Local }.distinct()
+        if (targets.isEmpty()) {
+            return@coroutineScope SourceSearchOutcome(
+                attemptedSources = emptyList(),
+                succeededTracks = emptyMap(),
+                failedSources = emptyMap(),
+            )
+        }
         // Direct Bilibili BV/AV/b23.tv link resolution (expands multi-P parts cleanly)
-        if (allowed(Source.Bilibili)) {
-            val directBili = runCatching { bilibili.resolveDirectInput(query) }.getOrNull()
+        if (allowDirectLink && Source.Bilibili in targets) {
+            val directBili = try {
+                bilibili.resolveDirectInput(query)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
             if (!directBili.isNullOrEmpty()) {
-                return@coroutineScope UnifiedResult(
-                    hits = directBili.map { SearchHit(it) },
-                    errors = emptyMap(),
+                return@coroutineScope SourceSearchOutcome(
+                    attemptedSources = listOf(Source.Bilibili),
+                    succeededTracks = mapOf(Source.Bilibili to directBili),
+                    failedSources = emptyMap(),
+                    directResolved = true,
+                    directHits = directBili.map { SearchHit(it) },
                 )
             }
         }
-        val nJob = if (allowed(Source.Netease)) async { runCatching { netease.searchSongs(query) } } else null
-        val sJob = if (allowed(Source.Spotify)) async { runCatching { spotify.searchTracks(query) } } else null
-        val kJob = if (allowed(Source.Kugou)) async { runCatching { kugou.searchSongs(query) } } else null
-        val qJob = if (allowed(Source.QQ)) async { runCatching { qq.searchSongs(query) } } else null
-        val aJob = if (allowed(Source.AppleMusic)) async { timed { apple.searchSongs(query) } } else null
-        val yJob = if (allowed(Source.YouTube)) async { timed { youtube.searchSongs(query) } } else null
-        val bJob = if (allowed(Source.Bilibili)) async { timed { bilibili.searchSongs(query) } } else null
-        val qsJob = if (allowed(Source.Qishui)) async { timed { qishui.searchSongs(query) } } else null
-        val n = nJob?.await() ?: Result.success(emptyList())
-        val s = sJob?.await() ?: Result.success(emptyList())
-        val k = kJob?.await() ?: Result.success(emptyList())
-        val q = qJob?.await() ?: Result.success(emptyList())
-        val a = aJob?.await() ?: Result.success(emptyList())
-        val y = yJob?.await() ?: Result.success(emptyList())
-        val rawB = bJob?.await() ?: Result.success(emptyList())
-        val qs = qsJob?.await() ?: Result.success(emptyList())
-        val peers = n.getOrDefault(emptyList()) + q.getOrDefault(emptyList()) + k.getOrDefault(emptyList()) +
-            s.getOrDefault(emptyList()) + a.getOrDefault(emptyList()) + y.getOrDefault(emptyList())
-        val b = rawB.map { list -> list.map { t -> bilibiliEnricher.matchFromPeers(t, peers, query) } }
-        val normQ = normalize(query)
-        val artistMatches = peers.count { t -> t.artists.any { normalize(it.name) == normQ } }
-        val titleMatches = peers.count { t -> normalize(t.title) == normQ }
-        val demoteBilibili = normQ.length >= 2 && artistMatches >= 3 && artistMatches > titleMatches
-        val errors = buildMap {
-            n.exceptionOrNull()?.let { put(Source.Netease, it.message ?: UiText.SearchFailed()) }
-            s.exceptionOrNull()?.let { put(Source.Spotify, it.message ?: UiText.SearchFailed()) }
-            k.exceptionOrNull()?.let { put(Source.Kugou, it.message ?: UiText.SearchFailed()) }
-            q.exceptionOrNull()?.let { put(Source.QQ, it.message ?: UiText.SearchFailed()) }
-            a.exceptionOrNull()?.let { put(Source.AppleMusic, it.message ?: UiText.SearchFailed()) }
-            y.exceptionOrNull()?.let { put(Source.YouTube, it.message ?: UiText.SearchFailed()) }
-            b.exceptionOrNull()?.let { put(Source.Bilibili, it.message ?: UiText.SearchFailed()) }
-            qs.exceptionOrNull()?.let { put(Source.Qishui, it.message ?: UiText.SearchFailed()) }
-        }
-        val merged = merge(
-            cfg.searchPriority.map { src ->
-                when (src) {
-                    Source.Netease -> n
-                    Source.QQ -> q
-                    Source.Kugou -> k
-                    Source.Spotify -> s
-                    Source.AppleMusic -> a
-                    Source.YouTube -> y
-                    Source.Bilibili -> b
-                    Source.Qishui -> qs
-                    Source.Local -> Result.success(emptyList())
-                }.getOrDefault(emptyList())
+        val result = querySources(
+            targets,
+            timeoutMs = {
+                when (it) {
+                    Source.AppleMusic, Source.YouTube, Source.Bilibili, Source.Qishui -> 8_000L
+                    else -> null
+                }
             },
-            cfg.playbackPriority,
+        ) { source ->
+            when (source) {
+                Source.Netease -> netease.searchSongs(query)
+                Source.Spotify -> spotify.searchTracks(query)
+                Source.Kugou -> kugou.searchSongs(query)
+                Source.QQ -> qq.searchSongs(query)
+                Source.AppleMusic -> apple.searchSongs(query)
+                Source.YouTube -> youtube.searchSongs(query)
+                Source.Bilibili -> bilibili.searchSongs(query)
+                Source.Qishui -> qishui.searchSongs(query)
+                Source.Local -> emptyList()
+            }.also { tracks -> if (tracks.isNotEmpty()) onSongs(source, tracks) }
+        }
+        val failures = result.failures.mapValues { (source, failure) ->
+            classifyDataError(failure, source)
+        }
+        SourceSearchOutcome(
+            attemptedSources = targets,
+            succeededTracks = result.values,
+            failedSources = failures,
         )
-        val ordered = if (demoteBilibili) {
-            val (biliOnly, others) = merged.partition { it.primary.source == Source.Bilibili && it.alternatives.isEmpty() }
-            others + biliOnly
-        } else {
-            merged
-        }
-        UnifiedResult(ordered, errors)
     }
 
-    private suspend fun timed(block: suspend () -> List<Track>): Result<List<Track>> =
-        runCatching { kotlinx.coroutines.withTimeout(8_000) { block() } }
-            .recoverCatching { e -> if (e is kotlinx.coroutines.TimeoutCancellationException) throw java.io.IOException(UiText.ConnectionTimedOut()) else throw e }
+    fun merge(
+        query: String,
+        succeededTracks: Map<Source, List<Track>>,
+        searchPriority: List<Source>,
+        playbackPriority: List<Source>,
+    ): List<SearchHit> = mergeUnifiedTracks(
+        query = query,
+        succeededTracks = succeededTracks,
+        searchPriority = searchPriority,
+        playbackPriority = playbackPriority,
+        matchBilibili = { track, peers, q -> bilibiliEnricher.matchFromPeers(track, peers, q) },
+    )
 
-    private fun merge(lists: List<List<Track>>, playback: List<Source>): List<SearchHit> {
-        val groups = mutableListOf<MutableList<Track>>()
-        val maxLen = lists.maxOfOrNull { it.size } ?: 0
-        for (i in 0 until maxLen) {
-            for (list in lists) {
-                val track = list.getOrNull(i) ?: continue
-                val existing = groups.firstOrNull { g -> g.none { it.source == track.source } && g.first().isSameSongAs(track) }
-                if (existing != null) existing += track else groups += mutableListOf(track)
+    suspend fun search(query: String, onlySource: Source? = null): UnifiedResult = coroutineScope {
+        val cfg = settings.currentSettings()
+        val sources = if (onlySource != null) listOf(onlySource)
+        else Source.entries.filter { it != Source.Local && cfg.isFeatureEnabled(it, PlatformFeature.Search) }
+        val outcome = searchSources(query, sources, allowDirectLink = true)
+        if (outcome.directResolved) {
+            return@coroutineScope UnifiedResult(hits = outcome.directHits, errors = emptyMap())
+        }
+        val hits = merge(query, outcome.succeededTracks, cfg.searchPriority, cfg.playbackPriority)
+        val errors = outcome.failedSources.mapValues { (_, detail) ->
+            if (detail.kind == FailureKind.Timeout) UiText.ConnectionTimedOut()
+            else UiText.SearchFailed()
+        }
+        UnifiedResult(hits, errors)
+    }
+}
+
+private fun mergeBySong(lists: List<List<Track>>, playback: List<Source>): List<SearchHit> {
+    val groups = mutableListOf<MutableList<Track>>()
+    val maxLen = lists.maxOfOrNull { it.size } ?: 0
+    for (i in 0 until maxLen) {
+        for (list in lists) {
+            val track = list.getOrNull(i) ?: continue
+            val existing = groups.firstOrNull { g -> g.none { it.source == track.source } && g.first().isSameSongAs(track) }
+            if (existing != null) existing += track else groups += mutableListOf(track)
+        }
+    }
+    return groups.map { g ->
+        val sorted = g.sortedBy { t -> playback.indexOf(t.source).let { if (it < 0) Int.MAX_VALUE else it } }
+        SearchHit(sorted.first(), sorted.drop(1))
+    }
+}
+
+private fun Track.isSameSongAs(other: Track): Boolean {
+    if (normalizeName(title) != normalizeName(other.title)) return false
+    val mine = artists.map { normalizeName(it.name) }.toSet()
+    val theirs = other.artists.map { normalizeName(it.name) }.toSet()
+    if (mine.intersect(theirs).isEmpty()) return false
+    return durationMs == 0L || other.durationMs == 0L || abs(durationMs - other.durationMs) < 5_000
+}
+
+private fun normalizeName(text: String): String =
+    Normalizer.normalize(text, Normalizer.Form.NFKC)
+        .lowercase()
+        .replace(Regex("[（(\\[【].*?[)）\\]】]"), "")
+        .replace(Regex("[\\s\\p{Punct}·・]"), "")
+
+private data class SearchResults(val values: Map<Source, List<Track>>, val failures: Map<Source, Throwable>)
+
+private suspend fun querySources(
+    targets: List<Source>,
+    timeoutMs: (Source) -> Long?,
+    query: suspend (Source) -> List<Track>,
+): SearchResults = coroutineScope {
+    val tasks = targets.map { source ->
+        async {
+            val result = try {
+                val limit = timeoutMs(source)
+                val tracks = if (limit == null) query(source)
+                    else withTimeoutOrNull(limit) { query(source) }
+                        ?: throw app.qsmusic.core.data.SourceTimeoutException(limit)
+                Result.success(tracks)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
             }
-        }
-        return groups.map { g ->
-            val sorted = g.sortedBy { t -> playback.indexOf(t.source).let { if (it < 0) Int.MAX_VALUE else it } }
-            SearchHit(sorted.first(), sorted.drop(1))
+            source to result
         }
     }
-
-    private fun Track.isSameSongAs(other: Track): Boolean {
-        if (normalize(title) != normalize(other.title)) return false
-        val mine = artists.map { normalize(it.name) }.toSet()
-        val theirs = other.artists.map { normalize(it.name) }.toSet()
-        if (mine.intersect(theirs).isEmpty()) return false
-        return durationMs == 0L || other.durationMs == 0L || abs(durationMs - other.durationMs) < 5_000
-    }
-
-    private fun normalize(text: String): String =
-        Normalizer.normalize(text, Normalizer.Form.NFKC)
-            .lowercase()
-            .replace(Regex("[（(\\[【].*?[)）\\]】]"), "")
-            .replace(Regex("[\\s\\p{Punct}·・]"), "")
+    val successes = linkedMapOf<Source, List<Track>>()
+    val failures = linkedMapOf<Source, Throwable>()
+    for ((source, result) in tasks.awaitAll()) result.fold({ successes[source] = it }, { failures[source] = it })
+    SearchResults(successes, failures)
 }

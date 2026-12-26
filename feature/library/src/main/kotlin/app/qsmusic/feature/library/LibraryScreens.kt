@@ -1,8 +1,22 @@
 package app.qsmusic.feature.library
 
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
+import app.qsmusic.core.designsystem.component.openPermissionSettings
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.graphics.compositeOver
+import app.qsmusic.core.designsystem.component.SurfaceMotion
+import app.qsmusic.core.designsystem.component.rememberReducedMotion
+import app.qsmusic.core.designsystem.component.qsCommit
+import app.qsmusic.core.designsystem.component.qsTick
 import app.qsmusic.core.designsystem.theme.QsText as Text
 import app.qsmusic.core.model.UiText
 
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
@@ -11,7 +25,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.togetherWith
@@ -26,6 +40,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -40,10 +55,48 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.core.app.ActivityCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.res.pluralStringResource
+import app.qsmusic.core.data.local.LocalScanStatus
+import app.qsmusic.core.designsystem.component.RecoveryActionSpec
+import app.qsmusic.core.designsystem.component.RecoveryFullState
+import app.qsmusic.core.designsystem.component.RecoveryInlineBanner
+import app.qsmusic.core.designsystem.component.localizedFailureTitle
+import app.qsmusic.core.model.FailureKind
+import app.qsmusic.core.designsystem.component.computeMoveTarget
+import app.qsmusic.core.designsystem.component.qsFocusRing
+import app.qsmusic.core.designsystem.component.reorderCapabilities
+import app.qsmusic.feature.library.R as LibR
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -130,13 +183,6 @@ import app.qsmusic.core.model.Source
 import coil3.compose.AsyncImage
 import kotlin.math.roundToInt
 
-/**
- * 资料库：
- * - 收藏歌单默认排第一位，网易云用红底爱心、Spotify 用绿底爱心（强制替换原封面）。
- * - 筛选顺序：全部 → 网易云 → Spotify → 创建的 → 收藏的。
- * - 网易云与 Spotify 歌单均支持长按菜单（重命名、更换本地封面、调整顺序、删除 / 移除）。
- * - 排序保留原宫格 / 列表布局直接拖动，不再割裂跳转。
- */
 @Composable
 fun LibraryScreen(
     contentPadding: PaddingValues,
@@ -162,18 +208,52 @@ fun LibraryScreen(
     } else {
         android.Manifest.permission.READ_EXTERNAL_STORAGE
     }
+    var pendingSettingsReturn by rememberSaveable { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val awaiting = pendingSettingsReturn
+                pendingSettingsReturn = false
+                viewModel.onResumeCheckAudioPermission(awaiting)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val openAppSettings: () -> Unit = {
+        pendingSettingsReturn = context.openPermissionSettings()
+    }
+    val launchScanWithFeedback: () -> Unit = {
+        viewModel.scanLocalMusic(
+            emptyMessage = context.getString(LibR.string.library_local_empty),
+            foundMessage = { n -> context.resources.getQuantityString(LibR.plurals.library_local_found, n, n) },
+        )
+    }
     val requestAudioPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) viewModel.scanLocalMusic()
-        else Toast.makeText(context, "需要音频读取权限才能扫描本地音乐", Toast.LENGTH_SHORT).show()
+        if (granted) {
+            launchScanWithFeedback()
+        } else {
+            val activity = context.findActivity()
+            val showRationale = activity?.let {
+                ActivityCompat.shouldShowRequestPermissionRationale(it, audioPermission)
+            } ?: true
+            viewModel.onAudioPermissionDenied(permanentlyDenied = !showRationale)
+        }
     }
     val triggerScanLocal: () -> Unit = {
         val ok = androidx.core.content.ContextCompat.checkSelfPermission(context, audioPermission) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (ok) viewModel.scanLocalMusic() else requestAudioPerm.launch(audioPermission)
+        val denial = state.localScanStatus as? LocalScanStatus.PermissionRequired
+        when {
+            ok -> launchScanWithFeedback()
+            denial?.permanentlyDenied == true -> openAppSettings()
+            else -> requestAudioPerm.launch(audioPermission)
+        }
     }
 
     LaunchedEffect(state.message) {
         state.message?.let {
-            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+            app.qsmusic.core.model.PhoneNotices.show(it, app.qsmusic.core.model.PhoneNotices.Kind.Playlist)
             viewModel.messageShown()
         }
     }
@@ -201,6 +281,8 @@ fun LibraryScreen(
         onHide = viewModel::hide,
         onPlayPlaylist = { p, shuffle, queue -> viewModel.playPlaylist(p, shuffle, queue) },
         onScanLocal = triggerScanLocal,
+        onRetryLocalScan = viewModel::retryLocalScanOnly,
+        onOpenAppSettings = openAppSettings,
     )
 
     if (creating) {
@@ -271,10 +353,11 @@ private fun LibraryContent(
     onHide: (Playlist) -> Unit = {},
     onPlayPlaylist: (Playlist, Boolean, Boolean) -> Unit = { _, _, _ -> },
     onScanLocal: () -> Unit = {},
+    onRetryLocalScan: () -> Unit = {},
+    onOpenAppSettings: () -> Unit = {},
 ) {
     val menu = LocalContextMenu.current
     val haptic = LocalHapticFeedback.current
-    // 网格 / 列表切换先淡出、换排版、再淡入回弹，不再整页瞬间跳变。
     val wantGrid = state.layout == LibraryLayout.Grid
     var grid by remember { mutableStateOf(wantGrid) }
     val swap = remember { Animatable(1f) }
@@ -287,6 +370,21 @@ private fun LibraryContent(
     val visible = state.visible
     val reordering = state.reorderDraft != null
     val gridState = rememberLazyGridState()
+    val gridColumns = app.qsmusic.core.designsystem.component.PhoneContentLayout.libraryColumns(
+        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    )
+    val view = androidx.compose.ui.platform.LocalView.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val previewDensity = LocalDensity.current
+    val editLabel = stringResource(LibR.string.library_edit)
+    val moreActionsLabel = stringResource(LibR.string.library_more_actions)
+    val moveEarlierLabel = stringResource(LibR.string.library_move_earlier)
+    val moveLaterLabel = stringResource(LibR.string.library_move_later)
+    val moveUpLabel = stringResource(LibR.string.library_move_up)
+    val moveDownLabel = stringResource(LibR.string.library_move_down)
+    var focusPlaylistIdAfterMove by remember { mutableStateOf<String?>(null) }
+    val reorderScope = rememberCoroutineScope()
+    BackHandler(enabled = reordering) { onCancelReorder() }
     OnScrollToTop { gridState.animateScrollToItem(0) }
 
     fun previewFor(p: Playlist): @Composable () -> Unit = {
@@ -300,17 +398,18 @@ private fun LibraryContent(
                     .background(Qs.colors.secondaryBackground)
                     .padding(4.dp),
             ) {
-                PlaylistTile(p, onClick = {}, onLongPress = {}, inSeaShuffle = inSea)
+                PlaylistTile(p, onClick = {}, onLongPress = null, inSeaShuffle = inSea, interactive = false)
             }
         } else {
             Box(
                 Modifier
                     .fillMaxSize()
+                    .padding(horizontal = 12.dp)
                     .clip(shape)
                     .background(Qs.colors.secondaryBackground),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                PlaylistListRow(p, onClick = {}, onLongPress = {}, inSeaShuffle = inSea)
+                PlaylistListRow(p, onClick = {}, onLongPress = null, inSeaShuffle = inSea, interactive = false)
             }
         }
     }
@@ -320,8 +419,9 @@ private fun LibraryContent(
         menu.beginPeek(bounds, previewFor(p))
     }
 
-    fun openMenu(p: Playlist, bounds: Rect) {
+    fun openMenu(p: Playlist, bounds: Rect, onClosed: (() -> Unit)? = null) {
         if (reordering) return
+        var editOrigin = bounds
         val editableSource = p.source == Source.Netease || p.source == Source.Spotify ||
             app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(p.id)
         val inSea = p.id in state.seaLibraryIds
@@ -336,7 +436,7 @@ private fun LibraryContent(
                         R.drawable.ic_shuffle,
                     ) { onToggleSeaLibrary(p) },
                 )
-                add(MenuAction("编辑", R.drawable.ic_edit) { onEdit(p, bounds) })
+                add(MenuAction(editLabel, R.drawable.ic_edit) { onEdit(p, editOrigin) })
             }
             if (editableSource && !p.isLiked) {
                 add(
@@ -348,7 +448,16 @@ private fun LibraryContent(
             add(MenuAction(UiText.Hide(), R.drawable.ic_eye_off) { onHide(p) })
         }
         if (actions.isNotEmpty()) {
-            menu.commitMenu(bounds, actions, title = p.name, preview = previewFor(p))
+            menu.commitMenu(bounds, actions, title = p.name, preview = previewFor(p), onDismissComplete = onClosed,
+                onPreviewPlaced = { card ->
+                    val scale = card.width / bounds.width.coerceAtLeast(1f)
+                    with(previewDensity) {
+                        val x = card.left + (if (grid) 4.dp else 20.dp).toPx() * scale
+                        val side = if (grid) card.width - 8.dp.toPx() * scale else 64.dp.toPx() * scale
+                        val y = if (grid) card.top + 4.dp.toPx() * scale else card.center.y - side / 2f
+                        if (side > 1f) editOrigin = Rect(x, y, x + side, y + side)
+                    }
+                })
         }
     }
 
@@ -366,13 +475,13 @@ private fun LibraryContent(
                     .align(Alignment.TopCenter)
                     .padding(top = contentPadding.calculateTopPadding() + 6.dp),
                 containerColor = Qs.colors.secondaryBackground,
-                color = Qs.colors.accent,
+                color = Qs.colors.action,
             )
         },
     ) {
     LazyVerticalGrid(
         state = gridState,
-        columns = if (grid) GridCells.Fixed(3) else GridCells.Fixed(1),
+        columns = if (grid) GridCells.Fixed(gridColumns) else GridCells.Fixed(1),
         modifier = Modifier.fillMaxSize().graphicsLayer { alpha = swap.value; val s = 0.97f + 0.03f * swap.value; scaleX = s; scaleY = s },
         contentPadding = PaddingValues(
             top = contentPadding.calculateTopPadding(),
@@ -392,39 +501,75 @@ private fun LibraryContent(
                         .padding(horizontal = if (grid) 2.dp else 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onCancelReorder) { Text(UiText.Cancel(), color = Qs.colors.accent, style = MaterialTheme.typography.bodyLarge) }
+                    TextButton(onCancelReorder, modifier = Modifier.heightIn(min = 48.dp).qsFocusRing(CircleShape)) {
+                        Text(UiText.Cancel(), color = Qs.colors.action, style = MaterialTheme.typography.bodyLarge)
+                    }
                     Text(UiText.Reorder(), style = MaterialTheme.typography.titleMedium, color = Qs.colors.label, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
-                    TextButton(onSaveReorder) { Text(UiText.Done(), color = Qs.colors.accent, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)) }
+                    TextButton(onSaveReorder, modifier = Modifier.heightIn(min = 48.dp).qsFocusRing(CircleShape)) {
+                        Text(UiText.Done(), color = Qs.colors.action, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold))
+                    }
                 }
             } else {
                 LargeTitle(UiText.Library(), Modifier.offset(x = if (grid) (-14).dp else 0.dp), thin = true)
             }
         }
         if (!state.anyLoggedIn) {
+            item(key = "localActions", span = full) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = if (grid) 6.dp else 20.dp)
+                        .padding(top = 6.dp, bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    LibraryEntry(R.drawable.ic_folder, stringResource(LibR.string.library_scan_local), onScanLocal)
+                    LibraryEntry(R.drawable.ic_plus, UiText.NewPlaylist(), onCreate)
+                    LibraryEntry(R.drawable.ic_person, UiText.ScanToSignInToNetease(), onLogin)
+                }
+            }
+            when (val scanStatus = state.localScanStatus) {
+                is LocalScanStatus.PermissionRequired -> item(key = "localPermSignedOut", span = full) {
+                    RecoveryInlineBanner(
+                        title = stringResource(LibR.string.library_local_perm_title),
+                        subtitle = stringResource(
+                            if (scanStatus.permanentlyDenied) LibR.string.library_local_perm_settings_subtitle
+                            else LibR.string.library_local_perm_subtitle,
+                        ),
+                        action = RecoveryActionSpec(
+                            label = stringResource(
+                                if (scanStatus.permanentlyDenied) R.string.recovery_open_settings
+                                else LibR.string.library_local_grant_access,
+                            ),
+                            onClick = if (scanStatus.permanentlyDenied) onOpenAppSettings else onScanLocal,
+                        ),
+                        modifier = Modifier.padding(horizontal = if (grid) 6.dp else 20.dp),
+                    )
+                }
+                is LocalScanStatus.Failed -> item(key = "localFailSignedOut", span = full) {
+                    RecoveryInlineBanner(
+                        title = stringResource(LibR.string.library_local_scan_failed),
+                        subtitle = if (scanStatus.hasCachedTracks) stringResource(LibR.string.library_local_scan_failed_cached) else null,
+                        action = RecoveryActionSpec(
+                            label = stringResource(LibR.string.library_local_retry_scan),
+                            onClick = onRetryLocalScan,
+                        ),
+                        diagnostics = listOf(scanStatus.detail),
+                        modifier = Modifier.padding(horizontal = if (grid) 6.dp else 20.dp),
+                    )
+                }
+                else -> Unit
+            }
             if (state.dailyArchives.isNotEmpty()) {
                 val archiveEntry = Playlist(Source.Netease, LOCAL_DAILY_ARCHIVE_ID, UiText.DailyPlatformPicks(), state.dailyArchives.first().coverUrl, state.dailyArchives.size, null)
                 val sub = UiText.Archive() + " · " + UiText.DayCount(state.dailyArchives.size)
                 item(key = LOCAL_DAILY_ARCHIVE_ID) {
-                    if (grid) PlaylistTile(archiveEntry, onClick = onOpenDailyArchives, onLongPress = {}, local = true, customSubtitle = sub, archiveIcon = true)
-                    else PlaylistListRow(archiveEntry, onClick = onOpenDailyArchives, onLongPress = {}, local = true, customSubtitle = sub, archiveIcon = true)
+                    if (grid) PlaylistTile(archiveEntry, onClick = onOpenDailyArchives, onLongPress = null, local = true, customSubtitle = sub, archiveIcon = true)
+                    else PlaylistListRow(archiveEntry, onClick = onOpenDailyArchives, onLongPress = null, local = true, customSubtitle = sub, archiveIcon = true)
                 }
             }
             if (state.recent.isNotEmpty()) {
                 val local = Playlist(Source.Netease, LOCAL_RECENT_ID, UiText.RecentlyPlayed(), state.recent.first().coverUrl, state.recent.size, null)
                 item(key = LOCAL_RECENT_ID) {
-                    if (grid) PlaylistTile(local, onClick = onOpenRecent, onLongPress = {}, local = true)
-                    else PlaylistListRow(local, onClick = onOpenRecent, onLongPress = {}, local = true)
-                }
-            }
-            item(key = "login", span = full) {
-                EmptyState(UiText.SignedOut(), "") {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        PillButton(UiText.ScanToSignInToNetease(), onLogin)
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            PillButton("新建本地歌单", onCreate)
-                            PillButton("扫描本地音乐", onScanLocal)
-                        }
-                    }
+                    if (grid) PlaylistTile(local, onClick = onOpenRecent, onLongPress = null, local = true)
+                    else PlaylistListRow(local, onClick = onOpenRecent, onLongPress = null, local = true)
                 }
             }
             return@LazyVerticalGrid
@@ -444,27 +589,85 @@ private fun LibraryContent(
                         color = Qs.colors.label,
                         modifier = Modifier.weight(1f),
                     )
-                    MotionIconButton(R.drawable.ic_folder, "扫描本地音乐", Qs.colors.secondaryLabel, onScanLocal, Modifier.size(40.dp), iconSize = 19.dp)
-                    MotionIconButton(R.drawable.ic_plus, UiText.NewPlaylist(), Qs.colors.secondaryLabel, onCreate, Modifier.size(40.dp), iconSize = 20.dp)
+                    MotionIconButton(R.drawable.ic_folder, stringResource(LibR.string.library_scan_local), Qs.colors.secondaryLabel, onScanLocal, Modifier.size(48.dp), iconSize = 19.dp)
+                    MotionIconButton(R.drawable.ic_plus, UiText.NewPlaylist(), Qs.colors.secondaryLabel, onCreate, Modifier.size(48.dp), iconSize = 20.dp)
                     MotionIconButton(
                         if (grid) R.drawable.ic_list else R.drawable.ic_grid,
                         if (grid) UiText.SwitchToList() else UiText.SwitchToGrid(),
                         Qs.colors.secondaryLabel,
                         { onLayout(if (grid) LibraryLayout.List else LibraryLayout.Grid) },
-                        Modifier.size(40.dp),
+                        Modifier.size(48.dp),
                         iconSize = 20.dp,
                     )
                 }
             }
+            when (val scanStatus = state.localScanStatus) {
+                is LocalScanStatus.PermissionRequired -> item(key = "localPerm", span = full) {
+                    RecoveryInlineBanner(
+                        title = stringResource(LibR.string.library_local_perm_title),
+                        subtitle = stringResource(
+                            if (scanStatus.permanentlyDenied) LibR.string.library_local_perm_settings_subtitle
+                            else LibR.string.library_local_perm_subtitle,
+                        ),
+                        action = RecoveryActionSpec(
+                            label = stringResource(
+                                if (scanStatus.permanentlyDenied) R.string.recovery_open_settings
+                                else LibR.string.library_local_grant_access,
+                            ),
+                            onClick = if (scanStatus.permanentlyDenied) onOpenAppSettings else onScanLocal,
+                        ),
+                        modifier = Modifier.padding(horizontal = if (grid) 6.dp else 20.dp, vertical = 4.dp),
+                    )
+                }
+                is LocalScanStatus.Failed -> item(key = "localFail", span = full) {
+                    RecoveryInlineBanner(
+                        title = stringResource(LibR.string.library_local_scan_failed),
+                        subtitle = if (scanStatus.hasCachedTracks) stringResource(LibR.string.library_local_scan_failed_cached) else null,
+                        action = RecoveryActionSpec(
+                            label = stringResource(LibR.string.library_local_retry_scan),
+                            onClick = onRetryLocalScan,
+                        ),
+                        diagnostics = listOf(scanStatus.detail),
+                        modifier = Modifier.padding(horizontal = if (grid) 6.dp else 20.dp, vertical = 4.dp),
+                    )
+                }
+                else -> Unit
+            }
+            state.refreshErrorDetail?.let { refreshDetail ->
+                if (state.playlists != null) {
+                    item(key = "refreshError", span = full) {
+                        RecoveryInlineBanner(
+                            title = localizedFailureTitle(refreshDetail.kind),
+                            subtitle = stringResource(LibR.string.library_refresh_failed_cached),
+                            action = RecoveryActionSpec(
+                                label = stringResource(R.string.recovery_retry),
+                                onClick = onRetry,
+                            ),
+                            busy = state.refreshing,
+                            diagnostics = listOf(refreshDetail),
+                            modifier = Modifier.padding(horizontal = if (grid) 6.dp else 20.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
         }
         when {
-            state.error != null && state.playlists == null -> item(key = "error", span = full) {
-                EmptyState(UiText.CouldnTLoad(), state.error) { PillButton(UiText.Retry(), onRetry) }
+            (state.errorDetail != null || state.error != null) && state.playlists == null -> item(key = "error", span = full) {
+                val detail = state.errorDetail
+                RecoveryFullState(
+                    title = if (detail != null) localizedFailureTitle(detail.kind) else UiText.CouldnTLoad(),
+                    showBrokenWave = true,
+                    primaryAction = RecoveryActionSpec(
+                        label = stringResource(R.string.recovery_retry),
+                        onClick = onRetry,
+                        primary = true,
+                    ),
+                    diagnostics = listOfNotNull(detail),
+                )
             }
             visible == null -> item(key = "loading", span = full) { Loading() }
             else -> Unit
         }
-        // 所有平台的默认收藏歌单（isLiked）一律排在资料库最前面，随后是「每日平台推荐」存档入口与「最近播放」，最后是其余歌单。
         val recent = state.recent
         val likedItems = if (reordering) emptyList() else visible.orEmpty().filter { it.isLiked }
         val nonLikedItems = if (reordering) visible.orEmpty() else visible.orEmpty().filterNot { it.isLiked }
@@ -473,13 +676,27 @@ private fun LibraryContent(
             if (grid) {
                 itemsIndexed(likedItems, key = { _, p -> p.id }) { _, p ->
                     Box(Modifier.animateItem()) {
-                        PlaylistTile(p, onClick = { onOpenPlaylist(p) }, onLongPress = { openMenu(p, it) }, onPeek = { startPeek(p, it) }, onCancelPeek = menu::cancelPeek)
+                        PlaylistTile(
+                            p,
+                            onClick = { onOpenPlaylist(p) },
+                            onLongPress = { b, onClosed -> openMenu(p, b, onClosed) },
+                            onPeek = { startPeek(p, it) },
+                            onCancelPeek = menu::cancelPeek,
+                            moreActionsLabel = moreActionsLabel,
+                        )
                     }
                 }
             } else {
                 itemsIndexed(likedItems, key = { _, p -> p.id }) { _, p ->
                     Box(Modifier.animateItem()) {
-                        PlaylistListRow(p, onClick = { onOpenPlaylist(p) }, onLongPress = { openMenu(p, it) }, onPeek = { startPeek(p, it) }, onCancelPeek = menu::cancelPeek)
+                        PlaylistListRow(
+                            p,
+                            onClick = { onOpenPlaylist(p) },
+                            onLongPress = { b, onClosed -> openMenu(p, b, onClosed) },
+                            onPeek = { startPeek(p, it) },
+                            onCancelPeek = menu::cancelPeek,
+                            moreActionsLabel = moreActionsLabel,
+                        )
                     }
                 }
             }
@@ -492,16 +709,16 @@ private fun LibraryContent(
             item(key = LOCAL_DAILY_ARCHIVE_ID) {
                 Box(Modifier.animateItem()) {
                     val sub = if (archiveCount > 0) UiText.Archive() + " · " + UiText.DayCount(archiveCount) else UiText.DailyPlatformPicks()
-                    if (grid) PlaylistTile(archiveEntry, onClick = onOpenDailyArchives, onLongPress = {}, local = true, customSubtitle = sub, archiveIcon = true)
-                    else PlaylistListRow(archiveEntry, onClick = onOpenDailyArchives, onLongPress = {}, local = true, customSubtitle = sub, archiveIcon = true)
+                    if (grid) PlaylistTile(archiveEntry, onClick = onOpenDailyArchives, onLongPress = null, local = true, customSubtitle = sub, archiveIcon = true)
+                    else PlaylistListRow(archiveEntry, onClick = onOpenDailyArchives, onLongPress = null, local = true, customSubtitle = sub, archiveIcon = true)
                 }
             }
             if (recent.isNotEmpty()) {
                 val local = Playlist(Source.Netease, LOCAL_RECENT_ID, UiText.RecentlyPlayed(), recent.first().coverUrl, recent.size, null)
                 item(key = LOCAL_RECENT_ID) {
                     Box(Modifier.animateItem()) {
-                        if (grid) PlaylistTile(local, onClick = onOpenRecent, onLongPress = {}, local = true)
-                        else PlaylistListRow(local, onClick = onOpenRecent, onLongPress = {}, local = true)
+                        if (grid) PlaylistTile(local, onClick = onOpenRecent, onLongPress = null, local = true)
+                        else PlaylistListRow(local, onClick = onOpenRecent, onLongPress = null, local = true)
                     }
                 }
             }
@@ -513,27 +730,68 @@ private fun LibraryContent(
                 EmptyState(UiText.NoPlaylistsYet(), "")
             }
             grid -> itemsIndexed(nonLikedItems, key = { _, p -> p.id }) { index, p ->
+                val cardFocus = remember(p.id) { FocusRequester() }
+                val caps = reorderCapabilities(index, nonLikedItems.size)
+                val positionState = if (reordering) stringResource(LibR.string.library_position_of, index + 1, nonLikedItems.size) else null
+                LaunchedEffect(focusPlaylistIdAfterMove, index) {
+                    if (reordering && focusPlaylistIdAfterMove == p.id) {
+                        focusPlaylistIdAfterMove = null
+                        runCatching { cardFocus.requestFocus() }
+                    }
+                }
+                fun moveDraftBy(delta: Int): Boolean {
+                    val target = computeMoveTarget(index, nonLikedItems.size, delta) ?: return false
+                    onMoveDraft(index, target)
+                    focusPlaylistIdAfterMove = p.id
+                    view.announceForAccessibility(context.getString(LibR.string.library_moved_to, target + 1, nonLikedItems.size))
+                    reorderScope.launch { gridState.animateScrollToItem((target + 1).coerceAtLeast(0)) }
+                    return true
+                }
                 DraggableWrapper(
-                    enabled = reordering,
+                    enabled = reordering && nonLikedItems.size > 1,
                     index = index,
                     count = nonLikedItems.size,
-                    columns = 3,
+                    columns = gridColumns,
                     onMove = onMoveDraft,
                     modifier = Modifier.animateItem(),
                 ) {
                     PlaylistTile(
                         p,
                         onClick = { if (!reordering) onOpenPlaylist(p) },
-                        onLongPress = { openMenu(p, it) },
+                        onLongPress = if (!reordering) ({ b, onClosed -> openMenu(p, b, onClosed) }) else null,
                         onPeek = if (!reordering) ({ startPeek(p, it) }) else null,
                         onCancelPeek = menu::cancelPeek,
                         inSeaShuffle = p.id in state.seaLibraryIds,
+                        reordering = reordering,
+                        cardFocusRequester = cardFocus,
+                        moreActionsLabel = moreActionsLabel,
+                        reorderStateLabel = positionState,
+                        reorderEarlierLabel = if (reordering && caps.canMoveEarlier) moveEarlierLabel else null,
+                        reorderLaterLabel = if (reordering && caps.canMoveLater) moveLaterLabel else null,
+                        onReorderMove = if (reordering && caps.hasAnyMove) ::moveDraftBy else null,
                     )
                 }
             }
             else -> itemsIndexed(nonLikedItems, key = { _, p -> p.id }) { index, p ->
+                val cardFocus = remember(p.id) { FocusRequester() }
+                val caps = reorderCapabilities(index, nonLikedItems.size)
+                val positionState = if (reordering) stringResource(LibR.string.library_position_of, index + 1, nonLikedItems.size) else null
+                LaunchedEffect(focusPlaylistIdAfterMove, index) {
+                    if (reordering && focusPlaylistIdAfterMove == p.id) {
+                        focusPlaylistIdAfterMove = null
+                        runCatching { cardFocus.requestFocus() }
+                    }
+                }
+                fun moveDraftBy(delta: Int): Boolean {
+                    val target = computeMoveTarget(index, nonLikedItems.size, delta) ?: return false
+                    onMoveDraft(index, target)
+                    focusPlaylistIdAfterMove = p.id
+                    view.announceForAccessibility(context.getString(LibR.string.library_moved_to, target + 1, nonLikedItems.size))
+                    reorderScope.launch { gridState.animateScrollToItem((target + 1).coerceAtLeast(0)) }
+                    return true
+                }
                 DraggableWrapper(
-                    enabled = reordering,
+                    enabled = reordering && nonLikedItems.size > 1,
                     index = index,
                     count = nonLikedItems.size,
                     columns = 1,
@@ -542,12 +800,19 @@ private fun LibraryContent(
                 ) {
                     PlaylistListRow(
                         p,
-                        showDragHandle = reordering,
+                        showDragHandle = reordering && nonLikedItems.size > 1,
                         onClick = { if (!reordering) onOpenPlaylist(p) },
-                        onLongPress = { openMenu(p, it) },
+                        onLongPress = if (!reordering) ({ b, onClosed -> openMenu(p, b, onClosed) }) else null,
                         onPeek = if (!reordering) ({ startPeek(p, it) }) else null,
                         onCancelPeek = menu::cancelPeek,
                         inSeaShuffle = p.id in state.seaLibraryIds,
+                        reordering = reordering,
+                        cardFocusRequester = cardFocus,
+                        moreActionsLabel = moreActionsLabel,
+                        reorderStateLabel = positionState,
+                        reorderEarlierLabel = if (reordering && caps.canMoveEarlier) moveUpLabel else null,
+                        reorderLaterLabel = if (reordering && caps.canMoveLater) moveDownLabel else null,
+                        onReorderMove = if (reordering && caps.hasAnyMove) ::moveDraftBy else null,
                     )
                 }
             }
@@ -575,7 +840,7 @@ private fun LibraryContent(
                         PlaylistTile(
                             asPlaylist,
                             onClick = { onOpenAlbum(a.id) },
-                            onLongPress = {},
+                            onLongPress = null,
                             customSubtitle = a.artistText.ifBlank { UiText.Album() },
                         )
                     }
@@ -587,7 +852,7 @@ private fun LibraryContent(
                         PlaylistListRow(
                             asPlaylist,
                             onClick = { onOpenAlbum(a.id) },
-                            onLongPress = {},
+                            onLongPress = null,
                             customSubtitle = a.artistText.ifBlank { UiText.Album() },
                         )
                     }
@@ -598,7 +863,6 @@ private fun LibraryContent(
     }
 }
 
-/** 在原布局（宫格或列表）里直接拖动换位，不切布局、无割裂感。 */
 @Composable
 private fun DraggableWrapper(
     enabled: Boolean,
@@ -609,9 +873,6 @@ private fun DraggableWrapper(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    // 排序模式下按住立刻拿起（不等滑动阈值）。手势只以「是否在排序」为 key：
-    // 以前以 index 为 key，换位一次手势就被重启，拖动会断、会抽一下。
-    val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     var dragging by remember { mutableStateOf(false) }
     var dx by remember { mutableFloatStateOf(0f) }
@@ -619,8 +880,6 @@ private fun DraggableWrapper(
     val latestIndex by rememberUpdatedState(index)
     val latestCount by rememberUpdatedState(count)
     val latestMove by rememberUpdatedState(onMove)
-    val stepX = with(density) { 116.dp.toPx() }
-    val stepY = with(density) { (if (columns == 1) 78.dp else 156.dp).toPx() }
     val lift by animateFloatAsState(if (dragging) 1f else 0f, spring(stiffness = Spring.StiffnessMediumLow), label = "reorderLift")
     val settle = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
     val scope = rememberCoroutineScope()
@@ -639,9 +898,11 @@ private fun DraggableWrapper(
                 clip = false
             }
             .then(
-                if (!enabled) Modifier else Modifier.pointerInput(Unit) {
+                if (!enabled) Modifier else Modifier.pointerInput(columns) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        val stepX = size.width + 12.dp.toPx()
+                        val stepY = size.height.coerceAtLeast(1) + if (columns == 1) 0f else 18.dp.toPx()
                         down.consume()
                         scope.launch { settle.snapTo(Offset.Zero) }
                         dragging = true; dx = 0f; dy = 0f
@@ -668,10 +929,9 @@ private fun DraggableWrapper(
                                     dy -= deltaIdx * stepY
                                 }
                                 cur = target
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                haptic.qsTick()
                             }
                         }
-                        // 松手：从手指所在处弹回格子，不瞬移。
                         val from = Offset(dx, dy)
                         dragging = false
                         scope.launch {
@@ -686,19 +946,81 @@ private fun DraggableWrapper(
 
 @Composable
 private fun FilterRow(filters: List<LibraryFilter>, selected: LibraryFilter, onSelect: (LibraryFilter) -> Unit, modifier: Modifier = Modifier) {
-    LazyRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(filters) { f ->
+    val state = rememberLazyListState()
+    val haptic = LocalHapticFeedback.current
+    LaunchedEffect(selected, filters) {
+        val index = filters.indexOf(selected)
+        if (index < 0) return@LaunchedEffect
+        val info = state.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.index == index }
+        if (item == null || item.offset < info.viewportStartOffset || item.offset + item.size > info.viewportEndOffset) {
+            state.animateScrollToItem(index)
+        }
+    }
+    val reduced = rememberReducedMotion()
+    val limit = with(LocalDensity.current) { 44.dp.toPx() }
+    val scope = rememberCoroutineScope()
+    var pull by remember(limit, reduced, filters) { mutableFloatStateOf(0f) }
+    val edge = remember(limit, reduced, filters, scope) {
+        object : NestedScrollConnection {
+            private var rebound: kotlinx.coroutines.Job? = null
+            private fun release() {
+                if (pull == 0f || rebound?.isActive == true) return
+                rebound = scope.launch {
+                    androidx.compose.animation.core.animate(pull, 0f, animationSpec = spring(.82f, 480f)) { value, _ ->
+                        pull = value
+                    }
+                }
+            }
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || available.x == 0f) return Offset.Zero
+                rebound?.cancel()
+                if (pull * available.x >= 0f) return Offset.Zero
+                val consumed = available.x.coerceIn(-kotlin.math.abs(pull), kotlin.math.abs(pull))
+                pull += consumed
+                return Offset(consumed, 0f)
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (reduced || source != NestedScrollSource.UserInput || available.x == 0f) return Offset.Zero
+                pull = (pull + available.x).coerceIn(-limit * 6, limit * 6)
+                return Offset(available.x, 0f)
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (pull == 0f) return Velocity.Zero
+                release()
+                return Velocity(available.x, 0f)
+            }
+        }
+    }
+    LaunchedEffect(state.isScrollInProgress, edge) {
+        if (!state.isScrollInProgress) edge.onPreFling(Velocity.Zero)
+    }
+    LazyRow(modifier.selectableGroup().nestedScroll(edge).graphicsLayer {
+        translationX = pull * limit / (2f * limit + kotlin.math.abs(pull))
+    }, state = state, overscrollEffect = null, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(end = 14.dp)) {
+        items(filters, key = { it.name }) { f ->
             val on = f == selected
-            Text(
-                f.label,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                color = if (on) Color.White else Qs.colors.label,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(if (on) Qs.colors.accent else Qs.colors.fill)
-                    .clickable { onSelect(f) }
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-            )
+            val interaction = remember { MutableInteractionSource() }
+            val pressed by interaction.collectIsPressedAsState()
+            val scale by animateFloatAsState(if (pressed) .96f else 1f, SurfaceMotion.release, label = "filterPress")
+            val fill by animateColorAsState(if (on) Qs.colors.action else Qs.colors.fill, tween(170), label = "filterFill")
+            val ink = app.qsmusic.core.designsystem.theme.QsColorContrast.pickReadableOnColor(
+                fill.compositeOver(Qs.colors.background))
+            Box(Modifier.heightIn(min = 48.dp).qsFocusRing(CircleShape)
+                .selectable(on, interactionSource = interaction, indication = null, role = Role.RadioButton) {
+                    if (!on) { haptic.qsTick(); onSelect(f) }
+                }, contentAlignment = Alignment.Center) {
+                Row(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+                    .background(fill, CircleShape).padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(f.label, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        color = ink, maxLines = 1)
+                }
+            }
         }
     }
 }
@@ -712,82 +1034,154 @@ private fun Playlist.subtitle(): String = when {
 @Composable
 private fun Modifier.pressAndHold(
     onClick: () -> Unit,
-    onLongPress: (Rect) -> Unit,
+    onLongPress: ((Rect, () -> Unit) -> Unit)?,
     onPeek: ((Rect) -> Unit)? = null,
     onCancelPeek: (() -> Unit)? = null,
+    interactive: Boolean = true,
+    reordering: Boolean = false,
+    focusRequester: FocusRequester? = null,
+    moreActionsLabel: String? = null,
+    reorderStateLabel: String? = null,
+    reorderEarlierLabel: String? = null,
+    reorderLaterLabel: String? = null,
+    onReorderMove: ((Int) -> Boolean)? = null,
+    onBoundsChanged: ((Rect) -> Unit)? = null,
 ): Modifier {
+    if (!interactive) return this
     val latestClick by rememberUpdatedState(onClick)
     val latestLong by rememberUpdatedState(onLongPress)
+    val haptic = LocalHapticFeedback.current
+    val reduceMotion = rememberReducedMotion()
     val latestPeek by rememberUpdatedState(onPeek)
     val latestCancel by rememberUpdatedState(onCancelPeek)
-    val view = androidx.compose.ui.platform.LocalView.current
+    val latestMove by rememberUpdatedState(onReorderMove)
     val scope = rememberCoroutineScope()
+    val ownFocus = focusRequester ?: remember { FocusRequester() }
     var pressed by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (pressed) 0.97f else 1f, spring(dampingRatio = 0.65f, stiffness = 520f), label = "tilePress")
+    val scale by animateFloatAsState(if (pressed) 0.97f else 1f, SurfaceMotion.release, label = "tilePress")
     var bounds by remember { mutableStateOf(Rect.Zero) }
+    val restoreFocus: () -> Unit = { runCatching { ownFocus.requestFocus() } }
     return this
-        .onGloballyPositioned { bounds = it.boundsInRoot() }
+        .onGloballyPositioned {
+            bounds = it.boundsInRoot()
+            onBoundsChanged?.invoke(bounds)
+        }
         .graphicsLayer { scaleX = scale; scaleY = scale }
-        .pointerInput(onPeek != null) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                pressed = true
-                var committed = false
-                var moved = false
-                val startPos = down.position
-                val slop = viewConfiguration.touchSlop
-                val holdJob = if (latestPeek != null) scope.launch {
-                    kotlinx.coroutines.delay(75L)
-                    if (!moved && !committed) {
-                        pressed = false
-                        latestPeek?.invoke(bounds)
+        .qsFocusRing(RoundedCornerShape(10.dp))
+        .focusRequester(ownFocus)
+        .onKeyEvent { ev ->
+            if (ev.type != KeyEventType.KeyUp) return@onKeyEvent false
+            if (reordering) {
+                when (ev.key) {
+                    Key.DirectionLeft, Key.DirectionUp -> latestMove?.invoke(-1) == true
+                    Key.DirectionRight, Key.DirectionDown -> latestMove?.invoke(+1) == true
+                    else -> false
+                }
+            } else {
+                when {
+                    ev.key == Key.Enter || ev.key == Key.NumPadEnter || ev.key == Key.Spacebar || ev.key == Key.DirectionCenter -> {
+                        latestClick()
+                        true
                     }
-                    kotlinx.coroutines.delay(215L)
-                    if (!moved && !committed) {
-                        committed = true
-                        val hapticCode = if (android.os.Build.VERSION.SDK_INT >= 30) {
-                            android.view.HapticFeedbackConstants.CONFIRM
-                        } else {
-                            android.view.HapticFeedbackConstants.LONG_PRESS
-                        }
-                        view.performHapticFeedback(hapticCode)
-                        latestLong(bounds)
+                    (ev.key == Key.Menu || (ev.key == Key.F10 && ev.isShiftPressed)) && latestLong != null -> {
+                        latestLong?.invoke(bounds, restoreFocus)
+                        true
                     }
-                } else null
-                try {
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            if (!moved && !committed) {
-                                holdJob?.cancel()
-                                latestCancel?.invoke()
-                                latestClick()
-                            }
-                            break
-                        }
-                        if ((change.position - startPos).getDistance() > slop) {
-                            moved = true
-                            holdJob?.cancel()
-                            if (!committed) latestCancel?.invoke()
-                            break
-                        }
-                        if (committed) change.consume()
-                    }
-                } finally {
-                    pressed = false
-                    if (!committed) {
-                        holdJob?.cancel()
-                        latestCancel?.invoke()
-                    }
+                    else -> false
                 }
             }
         }
+        .focusable()
+        .semantics(mergeDescendants = true) {
+            if (reordering) {
+                reorderStateLabel?.let { stateDescription = it }
+                val actions = buildList {
+                    if (reorderEarlierLabel != null && latestMove != null) {
+                        add(CustomAccessibilityAction(reorderEarlierLabel) { latestMove?.invoke(-1) == true })
+                    }
+                    if (reorderLaterLabel != null && latestMove != null) {
+                        add(CustomAccessibilityAction(reorderLaterLabel) { latestMove?.invoke(+1) == true })
+                    }
+                }
+                if (actions.isNotEmpty()) customActions = actions
+            } else {
+                role = Role.Button
+                onClick {
+                    latestClick()
+                    true
+                }
+                if (latestLong != null && moreActionsLabel != null) {
+                    customActions = listOf(
+                        CustomAccessibilityAction(moreActionsLabel) {
+                            latestLong?.invoke(bounds, restoreFocus)
+                            true
+                        },
+                    )
+                }
+            }
+        }
+        .then(
+            if (reordering) Modifier else Modifier.pointerInput(onPeek != null, onLongPress != null, reduceMotion) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    pressed = true
+                    var committed = false
+                    var moved = false
+                    var peeking = false
+                    val startPos = down.position
+                    val slop = viewConfiguration.touchSlop
+                    val holdMillis = viewConfiguration.longPressTimeoutMillis
+                    val holdJob = if (latestPeek != null && latestLong != null) scope.launch {
+                        kotlinx.coroutines.delay(minOf(75L, holdMillis))
+                        if (!moved && !committed && !reduceMotion) {
+                            peeking = true
+                            pressed = false
+                            latestPeek?.invoke(bounds)
+                        }
+                        kotlinx.coroutines.delay((holdMillis - 75L).coerceAtLeast(0L))
+                        if (!moved && !committed) {
+                            committed = true
+                            haptic.qsCommit()
+                            latestLong?.invoke(bounds, restoreFocus)
+                        }
+                    } else null
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (change.isConsumed && !committed) break
+                            // Hand multi-touch and scrolling back to the parent before confirming.
+                            if (!committed && event.changes.any { it.id != down.id && it.pressed }) break
+                            if (!change.pressed) {
+                                if (!moved && !committed) {
+                                    holdJob?.cancel()
+                                    if (peeking) {
+                                        peeking = false
+                                        latestCancel?.invoke()
+                                    }
+                                    latestClick()
+                                }
+                                break
+                            }
+                            if ((change.position - startPos).getDistance() > slop) {
+                                moved = true
+                                holdJob?.cancel()
+                                break
+                            }
+                            if (committed) change.consume()
+                        }
+                    } finally {
+                        pressed = false
+                        if (!committed) {
+                            holdJob?.cancel()
+                            if (peeking) latestCancel?.invoke()
+                        }
+                    }
+                }
+            },
+        )
 }
 
-/**
- * 收藏歌单强制使用平台专属预设封面（网易云红 / Spotify 绿），直接替换原封面。
- */
 @Composable
 fun PlaylistCover(p: Playlist, modifier: Modifier, corner: Dp) {
     if (p.isLiked) {
@@ -826,18 +1220,55 @@ fun PlaylistCover(p: Playlist, modifier: Modifier, corner: Dp) {
 }
 
 @Composable
+private fun LibraryEntry(icon: Int, title: String, action: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Qs.colors.surfaceAlt)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = action)
+            .heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(icon), null, tint = Qs.colors.action, modifier = Modifier.size(21.dp))
+        Spacer(Modifier.width(14.dp))
+        Text(title, style = MaterialTheme.typography.bodyLarge, color = Qs.colors.label)
+    }
+}
+
+@Composable
 private fun PlaylistTile(
     p: Playlist,
     onClick: () -> Unit,
-    onLongPress: (Rect) -> Unit,
+    onLongPress: ((Rect, () -> Unit) -> Unit)?,
     onPeek: ((Rect) -> Unit)? = null,
     onCancelPeek: (() -> Unit)? = null,
     local: Boolean = false,
     inSeaShuffle: Boolean = false,
     customSubtitle: String? = null,
     archiveIcon: Boolean = false,
+    interactive: Boolean = true,
+    reordering: Boolean = false,
+    cardFocusRequester: FocusRequester? = null,
+    moreActionsLabel: String? = null,
+    reorderStateLabel: String? = null,
+    reorderEarlierLabel: String? = null,
+    reorderLaterLabel: String? = null,
+    onReorderMove: ((Int) -> Boolean)? = null,
 ) {
-    Column(Modifier.pressAndHold(onClick, onLongPress, onPeek, onCancelPeek)) {
+    Column(
+        Modifier.pressAndHold(
+            onClick = onClick,
+            onLongPress = onLongPress,
+            onPeek = onPeek,
+            onCancelPeek = onCancelPeek,
+            interactive = interactive,
+            reordering = reordering,
+            focusRequester = cardFocusRequester,
+            moreActionsLabel = moreActionsLabel,
+            reorderStateLabel = reorderStateLabel,
+            reorderEarlierLabel = reorderEarlierLabel,
+            reorderLaterLabel = reorderLaterLabel,
+            onReorderMove = onReorderMove,
+        ),
+    ) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
             if (archiveIcon && p.coverUrl == null) {
                 Box(
@@ -892,57 +1323,131 @@ private fun PlaylistListRow(
     p: Playlist,
     showDragHandle: Boolean = false,
     onClick: () -> Unit,
-    onLongPress: (Rect) -> Unit,
+    onLongPress: ((Rect, () -> Unit) -> Unit)?,
     onPeek: ((Rect) -> Unit)? = null,
     onCancelPeek: (() -> Unit)? = null,
     local: Boolean = false,
     inSeaShuffle: Boolean = false,
     customSubtitle: String? = null,
     archiveIcon: Boolean = false,
+    interactive: Boolean = true,
+    reordering: Boolean = false,
+    cardFocusRequester: FocusRequester? = null,
+    moreActionsLabel: String? = null,
+    reorderStateLabel: String? = null,
+    reorderEarlierLabel: String? = null,
+    reorderLaterLabel: String? = null,
+    onReorderMove: ((Int) -> Boolean)? = null,
 ) {
+    var rowBounds by remember { mutableStateOf(Rect.Zero) }
+    val moreFocus = remember { FocusRequester() }
+    val moreForLabel = if (interactive && onLongPress != null) stringResource(LibR.string.library_more_actions_for, p.name) else null
     Row(
         Modifier
             .fillMaxWidth()
-            .pressAndHold(onClick, onLongPress, onPeek, onCancelPeek)
-            .padding(horizontal = 20.dp, vertical = 7.dp),
+            .onGloballyPositioned { rowBounds = it.boundsInRoot() }
+            .padding(start = if (interactive) 20.dp else 8.dp, end = if (!interactive || onLongPress != null || showDragHandle) 8.dp else 20.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (archiveIcon && p.coverUrl == null) {
-            Box(
-                Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xFF3B1D5E), Color(0xFF7A2E6C), Color(0xFFC85A53)))),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(painterResource(R.drawable.ic_calendar), null, tint = Color.White, modifier = Modifier.size(26.dp))
+        Row(
+            Modifier
+                .weight(1f)
+                .pressAndHold(
+                    onClick = onClick,
+                    onLongPress = onLongPress?.let { open -> { _, restore -> open(rowBounds, restore) } },
+                    onPeek = onPeek?.let { peek -> { _ -> peek(rowBounds) } },
+                    onCancelPeek = onCancelPeek,
+                    interactive = interactive,
+                    reordering = reordering,
+                    focusRequester = cardFocusRequester,
+                    moreActionsLabel = moreActionsLabel,
+                    reorderStateLabel = reorderStateLabel,
+                    reorderEarlierLabel = reorderEarlierLabel,
+                    reorderLaterLabel = reorderLaterLabel,
+                    onReorderMove = onReorderMove,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (archiveIcon && p.coverUrl == null) {
+                Box(
+                    Modifier
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Brush.linearGradient(listOf(Color(0xFF3B1D5E), Color(0xFF7A2E6C), Color(0xFFC85A53)))),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(painterResource(R.drawable.ic_calendar), null, tint = Color.White, modifier = Modifier.size(26.dp))
+                }
+            } else {
+                PlaylistCover(p, Modifier.sharedCover(if (p.isLiked) null else p.coverUrl).size(64.dp), corner = 8.dp)
             }
-        } else {
-            PlaylistCover(p, Modifier.sharedCover(if (p.isLiked) null else p.coverUrl).size(64.dp), corner = 8.dp)
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(p.name, style = MaterialTheme.typography.bodyLarge, color = Qs.colors.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                if (!local) PlatformLogo(p.source, size = 13.dp, color = Qs.colors.secondaryLabel)
-                Text(
-                    customSubtitle ?: if (local) UiText.Local() + " · " + UiText.SongCount(p.trackCount) else if (inSeaShuffle) UiText.LibraryMix() + " · " + p.subtitle() else p.subtitle(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Qs.colors.secondaryLabel,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(p.name, style = MaterialTheme.typography.bodyLarge, color = Qs.colors.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    if (!local) PlatformLogo(p.source, size = 13.dp, color = Qs.colors.secondaryLabel)
+                    Text(
+                        customSubtitle ?: if (local) UiText.Local() + " · " + UiText.SongCount(p.trackCount) else if (inSeaShuffle) UiText.LibraryMix() + " · " + p.subtitle() else p.subtitle(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Qs.colors.secondaryLabel,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         if (showDragHandle) {
-            Icon(painterResource(R.drawable.ic_drag), null, tint = Qs.colors.tertiaryLabel, modifier = Modifier.size(20.dp))
-        } else if (inSeaShuffle) {
-            Icon(painterResource(R.drawable.ic_shuffle), null, tint = Qs.colors.accent, modifier = Modifier.size(16.dp))
+            if (reorderEarlierLabel != null && onReorderMove != null) {
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .qsFocusRing(CircleShape)
+                        .clickable(role = Role.Button) { onReorderMove(-1) }
+                        .semantics { contentDescription = reorderEarlierLabel },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(painterResource(R.drawable.ic_arrow_up), null, tint = Qs.colors.secondaryLabel, modifier = Modifier.size(18.dp))
+                }
+            }
+            if (reorderLaterLabel != null && onReorderMove != null) {
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .qsFocusRing(CircleShape)
+                        .clickable(role = Role.Button) { onReorderMove(+1) }
+                        .semantics { contentDescription = reorderLaterLabel },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(painterResource(R.drawable.ic_chevron_down), null, tint = Qs.colors.secondaryLabel, modifier = Modifier.size(18.dp))
+                }
+            }
+            Icon(painterResource(R.drawable.ic_drag), null, tint = Qs.colors.tertiaryLabel, modifier = Modifier.padding(horizontal = 8.dp).size(20.dp))
+        } else {
+            if (inSeaShuffle) {
+                Icon(painterResource(R.drawable.ic_shuffle), null, tint = Qs.colors.action, modifier = Modifier.padding(end = 4.dp).size(16.dp))
+            }
+            if (interactive && onLongPress != null && moreForLabel != null) {
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .qsFocusRing(CircleShape)
+                        .focusRequester(moreFocus)
+                        .clickable(role = Role.Button) {
+                            onLongPress(rowBounds) { runCatching { moreFocus.requestFocus() } }
+                        }
+                        .semantics { contentDescription = moreForLabel },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(painterResource(R.drawable.ic_more), null, tint = Qs.colors.secondaryLabel, modifier = Modifier.size(20.dp))
+                }
+            }
         }
     }
 }
 
-/** 新建歌单改为统一底部弹出面板（QsGlasmioSheet + 长胶囊输入与按钮）。 */
 @Composable
 private fun CreatePlaylistSheet(
     availableSources: List<Source>,
@@ -957,7 +1462,7 @@ private fun CreatePlaylistSheet(
         animationSpec = spring(dampingRatio = 0.82f, stiffness = 460f),
         label = "createPlaylistChevron",
     )
-    fun sourceDisplayName(s: Source): String = if (s == Source.Local) "本地歌单" else s.label
+    fun sourceDisplayName(s: Source): String = if (s == Source.Local) UiText.LocalPlaylists() else s.label
     app.qsmusic.core.designsystem.component.QsGlasmioSheet(
         title = UiText.NewPlaylist(),
         onDismissRequest = onDismiss,
@@ -1036,7 +1541,7 @@ private fun CreatePlaylistSheet(
                                 modifier = Modifier.weight(1f),
                             )
                             if (s == source) {
-                                Icon(painterResource(R.drawable.ic_check), null, tint = Qs.colors.accent, modifier = Modifier.size(16.dp))
+                                Icon(painterResource(R.drawable.ic_check), null, tint = Qs.colors.action, modifier = Modifier.size(16.dp))
                             }
                         }
                     }
@@ -1058,7 +1563,7 @@ private fun CreatePlaylistSheet(
                     singleLine = true,
                     visualTransformation = app.qsmusic.core.designsystem.theme.inputFonts(),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = Qs.colors.label),
-                    cursorBrush = SolidColor(Qs.colors.accent),
+                    cursorBrush = SolidColor(Qs.colors.action),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -1069,7 +1574,7 @@ private fun CreatePlaylistSheet(
                         .height(48.dp)
                         .clip(RoundedCornerShape(50))
                         .background(Qs.colors.fill)
-                        .clickable(onClick = onDismiss),
+                        .clickable(onClick = app.qsmusic.core.designsystem.component.LocalSheetClose.current),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(UiText.Cancel(), color = Qs.colors.label, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium))
@@ -1080,21 +1585,17 @@ private fun CreatePlaylistSheet(
                         .weight(1f)
                         .height(48.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(if (canSave) Qs.colors.accent else Qs.colors.accent.copy(alpha = 0.35f))
+                        .background(if (canSave) Qs.colors.action else Qs.colors.action.copy(alpha = 0.35f))
                         .clickable(enabled = canSave) { onConfirm(source, text) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(UiText.Create(), color = Color.White, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                    Text(UiText.Create(), color = Qs.colors.onAction, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
                 }
             }
         }
     }
 }
 
-/**
- * 统一歌单「编辑」底部面板——整合封面选择、名称编辑与「恢复平台原样式」，
- * 打开时封面从原位置平滑飞入底部编辑页封面槽位。
- */
 @Composable
 private fun PlaylistEditSheet(
     playlist: Playlist,
@@ -1104,11 +1605,10 @@ private fun PlaylistEditSheet(
     onRestoreStyle: (() -> Unit)?,
     onSaveName: (String) -> Unit,
 ) {
-    var name by remember(playlist.id) { mutableStateOf(playlist.name) }
-    LaunchedEffect(playlist.name) { name = playlist.name }
-    val validSource = remember(sourceBounds) { sourceBounds?.takeIf { it.width > 1f && it.height > 1f } }
+    var name by rememberSaveable(playlist.id, playlist.name) { mutableStateOf(playlist.name) }
+    val reduce = rememberReducedMotion()
+    val validSource = sourceBounds?.takeIf { !reduce && it.width > 1f && it.height > 1f }
     val hostView = androidx.compose.ui.platform.LocalView.current
-    // 将来源 boundsInRoot 换算到屏幕坐标，以便跨 Dialog 窗口精确对齐
     val sourceOnScreen = remember(validSource, hostView) {
         if (validSource == null) null else {
             val loc = IntArray(2)
@@ -1128,11 +1628,10 @@ private fun PlaylistEditSheet(
     val fly = remember(playlist.id) { Animatable(if (sourceOnScreen != null) 0f else 1f) }
     var flyDone by remember(playlist.id) { mutableStateOf(sourceOnScreen == null) }
 
-    // 仅以布尔 hasTarget 作为 key，避免 Sheet 上滑过程中 targetOnScreen 逐帧更新把飞行动画取消导致封面永久透明！
     LaunchedEffect(playlist.id, hasTarget) {
         if (!flyDone && hasTarget && sourceOnScreen != null) {
             try {
-                fly.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 460f))
+                fly.animateTo(1f, SurfaceMotion.present)
             } finally {
                 fly.snapTo(1f)
                 flyDone = true
@@ -1143,7 +1642,7 @@ private fun PlaylistEditSheet(
     val density = LocalDensity.current
 
     app.qsmusic.core.designsystem.component.QsGlasmioSheet(
-        title = "编辑歌单",
+        title = UiText.EditPlaylist(),
         onDismissRequest = onDismiss,
     ) {
         Column(
@@ -1154,7 +1653,6 @@ private fun PlaylistEditSheet(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // 封面槽位（点击更换封面）
             Box(
                 Modifier
                     .size(136.dp)
@@ -1186,7 +1684,6 @@ private fun PlaylistEditSheet(
                 }
             }
 
-            // 名称长胶囊输入框
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -1203,12 +1700,11 @@ private fun PlaylistEditSheet(
                     singleLine = true,
                     visualTransformation = app.qsmusic.core.designsystem.theme.inputFonts(),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = Qs.colors.label),
-                    cursorBrush = SolidColor(Qs.colors.accent),
+                    cursorBrush = SolidColor(Qs.colors.action),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
 
-            // 恢复平台原样式（非本地歌单显示）
             if (onRestoreStyle != null) {
                 Row(
                     Modifier
@@ -1223,11 +1719,10 @@ private fun PlaylistEditSheet(
                 ) {
                     Icon(painterResource(R.drawable.ic_repeat), null, tint = Qs.colors.secondaryLabel, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(7.dp))
-                    Text("恢复平台原样式", color = Qs.colors.label, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+                    Text(UiText.RestorePlaylist(), color = Qs.colors.label, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
                 }
             }
 
-            // 底部双长胶囊按钮
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
                     Modifier
@@ -1235,7 +1730,7 @@ private fun PlaylistEditSheet(
                         .height(48.dp)
                         .clip(RoundedCornerShape(50))
                         .background(Qs.colors.fill)
-                        .clickable(onClick = onDismiss),
+                        .clickable(onClick = app.qsmusic.core.designsystem.component.LocalSheetClose.current),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(UiText.Cancel(), color = Qs.colors.label, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium))
@@ -1246,18 +1741,17 @@ private fun PlaylistEditSheet(
                         .weight(1f)
                         .height(48.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(if (canSave) Qs.colors.accent else Qs.colors.accent.copy(alpha = 0.35f))
+                        .background(if (canSave) Qs.colors.action else Qs.colors.action.copy(alpha = 0.35f))
                         .clickable(enabled = canSave) {
                             if (name.trim() != playlist.name) onSaveName(name) else onDismiss()
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(UiText.Save(), color = Color.White, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                    Text(UiText.Save(), color = Qs.colors.onAction, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
                 }
             }
         }
 
-        // 在 Sheet 窗口之上渲染飞行封面，从原歌单封面平滑飞到底部编辑页封面槽位
         if (flying) {
             val from = sourceOnScreen
             val to = latestTarget
@@ -1297,27 +1791,23 @@ private fun PlaylistEditSheet(
     }
 }
 
-/**
- * 歌单页：
- * - 背景从封面取主色并压暗（收藏歌单取红/绿主题压暗），观感与播放页统一。
- * - 右上角常驻液态玻璃搜索键，点击向左灵动回弹展开至返回键边缘。
- * - 本地缓存秒开，刷新差分通过 animateItem 平滑位移新增/删除歌曲。
- */
 @Composable
 fun PlaylistScreen(
     onOpenArtist: (String) -> Unit,
     onOpenAlbum: (String) -> Unit,
     contentPadding: PaddingValues,
     onBack: () -> Unit,
+    dark: Boolean = true,
     viewModel: PlaylistViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val playlist = state.playlist
     val listState = rememberLazyListState()
+    val scrollScope = rememberCoroutineScope()
     val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 700 } }
-    var searchExpanded by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
-    var editing by remember { mutableStateOf(false) }
+    val searchExpanded = state.filterDraft.expanded
+    val searchQuery = state.filterDraft.query
+    var editing by rememberSaveable(state.filterDraft.playlistId) { mutableStateOf(false) }
     var headerCoverBounds by remember { mutableStateOf<Rect?>(null) }
     val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) viewModel.setPlaylistCover(uri)
@@ -1328,12 +1818,17 @@ fun PlaylistScreen(
     val sheet = app.qsmusic.core.designsystem.component.LocalSheet.current
     val toastContext = androidx.compose.ui.platform.LocalContext.current
     val density = LocalDensity.current
+    val editLabel = stringResource(LibR.string.library_action_edit)
+    val removeLabel = stringResource(LibR.string.library_action_remove)
+    val openPlaylistSettings: () -> Unit = {
+        toastContext.openPermissionSettings()
+    }
     LaunchedEffect(state.message) {
-        state.message?.let { android.widget.Toast.makeText(toastContext, it, android.widget.Toast.LENGTH_SHORT).show(); viewModel.messageShown() }
+        state.message?.let { app.qsmusic.core.model.PhoneNotices.show(it, app.qsmusic.core.model.PhoneNotices.Kind.Playlist); viewModel.messageShown() }
     }
 
     val palette = rememberTintPalette(if (playlist?.isLiked == true) null else playlist?.coverUrl)
-    val baseTint = when {
+    val seed = when {
         playlist?.isLiked == true && playlist.source == Source.Netease -> Color(0xFF5A1120)
         playlist?.isLiked == true && playlist.source == Source.Spotify -> Color(0xFF0E4424)
         playlist?.isLiked == true && playlist.source == Source.QQ -> Color(0xFF0E4A2D)
@@ -1342,20 +1837,63 @@ fun PlaylistScreen(
         playlist?.isLiked == true && playlist.source == Source.Kugou -> Color(0xFF0A2E5C)
         else -> lerp(palette.background, Color.Black, 0.35f)
     }
-    val bottomDark = lerp(baseTint, Color.Black, 0.72f)
+    val baseTint = if (dark) seed else lerp(Color.White, palette.background, .14f)
+    val bottomDark = if (dark) lerp(baseTint, Color.Black, .72f) else lerp(Color.White, seed, .035f)
+    val ink = if (dark) Color.White else Color(0xFF17171A)
 
     val allTracks = state.tracks
     val filteredTracks = remember(allTracks, searchQuery) {
-        val q = searchQuery.trim()
-        if (q.isEmpty()) allTracks else allTracks?.filter {
-            it.title.contains(q, ignoreCase = true) ||
-                it.artistText.contains(q, ignoreCase = true) ||
-                it.album.contains(q, ignoreCase = true)
+        filterPlaylistTracks(allTracks, searchQuery)
+    }
+    val contentState = remember(allTracks, filteredTracks, searchQuery, state.errorDetail, state.refreshErrorDetail) {
+        evaluatePlaylistContentState(allTracks, filteredTracks, searchQuery, state.errorDetail, state.refreshErrorDetail)
+    }
+    fun captureVisibleTrackAnchor(): Pair<String?, Int> {
+        val visibleTrack = listState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
+            val k = info.key as? String ?: return@firstOrNull false
+            k != "header" && k != "footer" && !k.startsWith("playlist")
         }
+        val trackKey = (visibleTrack?.key as? String)?.substringBeforeLast(':')
+        val trackOffset = if (visibleTrack != null) (-visibleTrack.offset).coerceAtLeast(0) else 0
+        return trackKey to trackOffset
+    }
+    fun clearPlaylistFilter(keepExpanded: Boolean) {
+        viewModel.clearFilter(keepExpanded = keepExpanded)
+    }
+    val pendingRestore = state.filterDraft.pendingRestore
+    LaunchedEffect(
+        state.filterDraft.playlistId,
+        pendingRestore?.token,
+        searchQuery.isBlank(),
+        contentState is PlaylistContentState.Ready,
+        allTracks?.size,
+    ) {
+        val req = pendingRestore ?: return@LaunchedEffect
+        if (searchQuery.isNotBlank() || contentState !is PlaylistContentState.Ready) return@LaunchedEffect
+        val tracks = allTracks.orEmpty()
+        val hasBanner = contentState.refreshError != null
+        val expectedItems = 1 + (if (hasBanner) 1 else 0) + tracks.size
+        androidx.compose.runtime.snapshotFlow { listState.layoutInfo.totalItemsCount }
+            .first { it >= expectedItems }
+        val (targetIndex, targetOffset) = resolvePlaylistScrollAnchor(
+            anchor = req.anchor,
+            tracks = tracks,
+            hasHeader = true,
+            hasRefreshBanner = hasBanner,
+        )
+        androidx.compose.runtime.withFrameNanos { }
+        listState.scrollToItem(targetIndex, targetOffset)
+        androidx.compose.runtime.withFrameNanos { }
+        if (listState.firstVisibleItemIndex != targetIndex || listState.firstVisibleItemScrollOffset != targetOffset) {
+            listState.scrollToItem(targetIndex, targetOffset)
+        }
+        viewModel.consumePendingRestore(req.token)
+    }
+    androidx.activity.compose.BackHandler(enabled = searchExpanded) {
+        clearPlaylistFilter(keepExpanded = false)
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        // 返回键宽 44dp + 左右各 16dp 边距 + 间距 10dp = 86dp
         val searchMaxWidth = (maxWidth - 86.dp).coerceAtLeast(160.dp)
         GlassPage(
             onBack = onBack,
@@ -1363,10 +1901,9 @@ fun PlaylistScreen(
             title = if (searchExpanded) null else playlist?.name,
             titleVisible = scrolled && !searchExpanded,
             background = baseTint,
-            backTint = Color.White,
-            titleColor = Color.White,
+            backTint = ink,
+            titleColor = ink,
             actions = { backdrop ->
-                // 歌单右上角双键胶囊与展开搜索栏之间使用平滑弹性过渡动画。
                 androidx.compose.animation.AnimatedContent(
                     targetState = searchExpanded,
                     transitionSpec = {
@@ -1386,21 +1923,49 @@ fun PlaylistScreen(
                             backdrop = backdrop,
                             expanded = true,
                             query = searchQuery,
-                            onQueryChange = { searchQuery = it },
-                            onExpandedChange = {
-                                searchExpanded = it
-                                if (!it) searchQuery = ""
+                            onQueryChange = { q ->
+                                if (q.isEmpty() && searchQuery.isNotEmpty()) {
+                                    clearPlaylistFilter(keepExpanded = true)
+                                } else {
+                                    val (trackKey, trackOffset) = captureVisibleTrackAnchor()
+                                    viewModel.updateFilterQuery(
+                                        q,
+                                        listState.firstVisibleItemIndex,
+                                        listState.firstVisibleItemScrollOffset,
+                                        trackKey,
+                                        trackOffset,
+                                    )
+                                }
+                            },
+                            onExpandedChange = { open ->
+                                if (open) {
+                                    val (trackKey, trackOffset) = captureVisibleTrackAnchor()
+                                    viewModel.beginFilterSearch(
+                                        listState.firstVisibleItemIndex,
+                                        listState.firstVisibleItemScrollOffset,
+                                        trackKey,
+                                        trackOffset,
+                                    )
+                                } else {
+                                    clearPlaylistFilter(keepExpanded = false)
+                                }
                             },
                             maxWidth = searchMaxWidth,
                             placeholder = UiText.SearchInPlaylist(),
-                            tint = Color.White,
+                            tint = ink,
                         )
                     } else {
                         app.qsmusic.core.designsystem.component.GlassActionCapsule(
                             backdrop = backdrop,
                             actions = listOf(
                                 app.qsmusic.core.designsystem.component.GlassAction(R.drawable.ic_search, UiText.SearchInPlaylist(), onClick = {
-                                    searchExpanded = true
+                                    val (trackKey, trackOffset) = captureVisibleTrackAnchor()
+                                    viewModel.beginFilterSearch(
+                                        listState.firstVisibleItemIndex,
+                                        listState.firstVisibleItemScrollOffset,
+                                        trackKey,
+                                        trackOffset,
+                                    )
                                 }),
                                 app.qsmusic.core.designsystem.component.GlassAction(
                                     R.drawable.ic_select,
@@ -1409,15 +1974,15 @@ fun PlaylistScreen(
                                         buildList {
                                             if (viewModel.canAddToLibrary()) add(app.qsmusic.core.designsystem.component.MorphMenuItem(UiText.AddToLibrary(), R.drawable.ic_plus) { viewModel.addToLibrary() })
                                             if (viewModel.canEditStyle()) {
-                                                add(app.qsmusic.core.designsystem.component.MorphMenuItem("编辑", R.drawable.ic_edit) { editing = true })
+                                                add(app.qsmusic.core.designsystem.component.MorphMenuItem(editLabel, R.drawable.ic_edit) { editing = true })
                                             }
                                             if (trackActions != null) addAll(app.qsmusic.core.designsystem.component.batchMenuItems(trackActions, sheet, playlist?.name.orEmpty(), allTracks.orEmpty()))
-                                            if (viewModel.canRemovePlaylist()) add(app.qsmusic.core.designsystem.component.MorphMenuItem("移除", R.drawable.ic_trash, destructive = true) { viewModel.removePlaylist(onBack) })
+                                            if (viewModel.canRemovePlaylist()) add(app.qsmusic.core.designsystem.component.MorphMenuItem(removeLabel, R.drawable.ic_trash, destructive = true) { viewModel.removePlaylist(onBack) })
                                         }
                                     },
                                 ),
                             ),
-                            tint = Color.White,
+                            tint = ink,
                         )
                     }
                 }
@@ -1451,9 +2016,13 @@ fun PlaylistScreen(
                                     meta = UiText.Playlist(),
                                     description = playlist?.description,
                                     playEnabled = allTracks?.isNotEmpty() == true,
-                                    onDark = true,
+                                    onDark = dark,
                                     coverContent = if (playlist?.isLiked == true) {
                                         { PlaylistCover(playlist, Modifier.size(250.dp), corner = 10.dp) }
+                                    } else if (!dark) {
+                                        // An opaque paper layer keeps the cover shadow out of translucent placeholders.
+                                        { app.qsmusic.core.designsystem.component.Artwork(playlist?.coverUrl, 250.dp,
+                                            Modifier.sharedCover(playlist?.coverUrl).background(baseTint, RoundedCornerShape(10.dp)), corner = 10.dp) }
                                     } else null,
                                     onPlay = { viewModel.play(0) },
                                     onShuffle = viewModel::shuffle,
@@ -1461,18 +2030,73 @@ fun PlaylistScreen(
                             }
                         }
                     }
-                    when {
-                        state.error != null && allTracks == null -> item { EmptyState(UiText.CouldnTLoad(), state.error.orEmpty()) { PillButton(UiText.Retry(), viewModel::retry) } }
-                        filteredTracks == null -> item { Loading() }
-                        else -> {
-                            itemsIndexed(filteredTracks, key = { index, t -> "${t.key}:$index" }) { index, track ->
+                    when (contentState) {
+                        is PlaylistContentState.InitialFailed -> item(key = "playlistError") {
+                            val isPerm = contentState.detail.kind == FailureKind.PermissionRequired
+                            RecoveryFullState(
+                                title = localizedFailureTitle(contentState.detail.kind),
+                                message = if (isPerm) stringResource(LibR.string.library_local_perm_settings_subtitle) else null,
+                                showBrokenWave = !isPerm,
+                                primaryAction = RecoveryActionSpec(
+                                    label = stringResource(if (isPerm) R.string.recovery_open_settings else R.string.recovery_retry),
+                                    onClick = if (isPerm) openPlaylistSettings else viewModel::retry,
+                                    primary = true,
+                                ),
+                                diagnostics = listOf(contentState.detail),
+                                onDark = dark,
+                            )
+                        }
+                        PlaylistContentState.Loading -> item(key = "playlistLoading") { Loading() }
+                        PlaylistContentState.TrueEmpty -> item(key = "playlistTrueEmpty") {
+                            RecoveryFullState(
+                                title = stringResource(LibR.string.library_playlist_empty_title),
+                                showBrokenWave = false,
+                                onDark = dark,
+                                announceLive = false,
+                            )
+                        }
+                        is PlaylistContentState.FilterEmpty -> item(key = "playlistFilterEmpty") {
+                            RecoveryFullState(
+                                title = stringResource(LibR.string.library_playlist_filter_empty_title),
+                                message = pluralStringResource(
+                                    LibR.plurals.library_playlist_filter_empty_count,
+                                    contentState.totalCount,
+                                    contentState.totalCount,
+                                ),
+                                showBrokenWave = false,
+                                primaryAction = RecoveryActionSpec(
+                                    label = stringResource(R.string.recovery_clear_filter),
+                                    onClick = { clearPlaylistFilter(keepExpanded = true) },
+                                    primary = true,
+                                ),
+                                onDark = dark,
+                            )
+                        }
+                        is PlaylistContentState.Ready -> {
+                            contentState.refreshError?.let { refreshErr ->
+                                item(key = "playlistRefreshError") {
+                                    RecoveryInlineBanner(
+                                        title = localizedFailureTitle(refreshErr.kind),
+                                        subtitle = stringResource(LibR.string.library_playlist_refresh_failed),
+                                        action = RecoveryActionSpec(
+                                            label = stringResource(R.string.recovery_retry),
+                                            onClick = viewModel::retry,
+                                        ),
+                                        diagnostics = listOf(refreshErr),
+                                        onDark = dark,
+                                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                                    )
+                                }
+                            }
+                            val tracksToShow = filteredTracks.orEmpty()
+                            itemsIndexed(tracksToShow, key = { index, t -> "${t.key}:$index" }) { index, track ->
                                 LaunchedEffect(track) { viewModel.resolve(track) }
                                 TrackRow(
                                     track = track,
                                     isCurrent = track.key == state.currentKey,
-                                    onDark = true,
+                                    onDark = dark,
                                     modifier = Modifier.animateItem(),
-                                    onClick = { viewModel.play(filteredTracks, index) },
+                                    onClick = { viewModel.play(tracksToShow, index) },
                                     menu = {
                                         buildList {
                                             add(app.qsmusic.core.designsystem.component.MorphMenuItem(UiText.PlayNext(), R.drawable.ic_play_next) { viewModel.playNext(track) })
@@ -1487,13 +2111,13 @@ fun PlaylistScreen(
                                             }
                                             trackActions?.downloadMenuItem(track)?.let(::add)
                                             if (viewModel.canRemoveTrack()) {
-                                                add(app.qsmusic.core.designsystem.component.MorphMenuItem("移除", R.drawable.ic_trash, destructive = true) { viewModel.removeTrack(track) })
+                                                add(app.qsmusic.core.designsystem.component.MorphMenuItem(removeLabel, R.drawable.ic_trash, destructive = true) { viewModel.removeTrack(track) })
                                             }
                                         }
                                     },
                                 )
                             }
-                            item(key = "footer") { CollectionFooter(listOf(songsSummary(filteredTracks)), onDark = true) }
+                            item(key = "footer") { CollectionFooter(listOf(songsSummary(tracksToShow)), onDark = dark) }
                         }
                     }
                 }
@@ -1516,3 +2140,9 @@ fun PlaylistScreen(
 }
 internal const val LOCAL_RECENT_ID = "local:recent"
 internal const val LOCAL_DAILY_ARCHIVE_ID = "local:daily_archive"
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}

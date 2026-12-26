@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="download_cancel_for">取消下载《%1$s》</string>
+    <string name="download_state_waiting">等待中</string>
+    <string name="download_state_progress">进度 %1$d%%</string>
+    <string name="download_state_indeterminate">进度未知，下载中</string>
+    <string name="download_cancel_done">已取消下载《%1$s》</string>
+    <string name="download_cancel_already_done">《%1$s》已完成，已保留文件</string>
+    <string name="download_cancel_failed">未能取消《%1$s》</string>
+    <string name="download_retry_for">重试下载《%1$s》</string>
+</resources>

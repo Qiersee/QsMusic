@@ -1,5 +1,7 @@
 package app.qsmusic.feature.player
 
+import app.qsmusic.core.model.supportsCache
+import app.qsmusic.core.designsystem.component.qsCommit
 import app.qsmusic.core.designsystem.theme.QsText as Text
 import app.qsmusic.core.model.UiText
 
@@ -17,6 +19,8 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.animation.core.animateFloat
@@ -44,7 +48,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -142,16 +148,6 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/*
- * "正在播放"，参照 MelaChat 的 iOS 26 Apple Music 实现：
- * - 浮在整个 App 上的一张卡：点迷你胶囊，胶囊长成整屏，封面从胶囊飞到大图位置，后面的 App 缩成圆角卡片。
- *   向下拖动卡片跟手，松手按距离 / 速度决定收回还是弹回。
- * - 背景是封面放大、模糊、提高饱和度后缓慢漂移旋转的几层。
- * - 封面：播放时满尺寸，暂停时回弹缩小到 84%。
- * - 歌词：封面缩到左上角，大号粗体左对齐；其它句随距离变暗变模糊；手动滚动 3 秒后回到当前句；
- *   前奏 / 长间奏显示呼吸的三个点；播放中 5 秒不碰屏幕自动收起控件。
- * - 待播清单：随机 / 循环 / 清除，长按把手拖动排序。
- */
 
 /** Opens and closes the now-playing card. Created at the app root. */
 @Stable
@@ -171,7 +167,6 @@ class NowPlayingController internal constructor(private val scope: CoroutineScop
     internal var originArt by mutableStateOf<Rect?>(null)
     private var transition: Job? = null
 
-    /** 播放页完全展开、盖住整个 App（没在拖动）。首页的环境动画据此暂停。 */
     val coversApp: Boolean get() = shown && !dragging && closeFrom == null && progress.value >= 0.999f
 
     fun open() {
@@ -185,7 +180,6 @@ class NowPlayingController internal constructor(private val scope: CoroutineScop
         }
     }
 
-    /** 先收起播放页，卡片快缩回迷你条时再跳转（视频里「前往专辑 / 艺人」的节奏）。 */
     fun closeThen(action: () -> Unit) {
         close()
         scope.launch { delay(260); action() }
@@ -217,10 +211,11 @@ fun NowPlayingHost(
     controller: NowPlayingController,
     onOpenArtist: (Artist) -> Unit = {},
     onOpenAlbum: (String) -> Unit = {},
+    onOpenModels: () -> Unit = {},
+    onSignInSource: ((app.qsmusic.core.model.Source) -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val preload: PlayerViewModel = hiltViewModel()
-    // 只取封面地址，播放进度每 0.5 秒刷新时不再让整个宿主重组。
     val preloadState = preload.state.collectAsStateWithLifecycle()
     val preloadCover by remember { derivedStateOf { preloadState.value.track?.coverUrl } }
     PreloadAlbumBackdrop(preloadCover)
@@ -229,8 +224,6 @@ fun NowPlayingHost(
         val p = controller.progress.value.coerceIn(0f, 1f)
         val distance = controller.closeFrom?.top ?: if (controller.dragging) controller.drag else 0f
         val behind = (1f - distance / height * 1.4f).coerceIn(0f, 1f) * p
-        // 播放页完全展开、没在拖动或收起时，卡片不透明且铺满全屏（圆角为 0），下面的界面完全看不见，
-        // 但它带着 10dp 模糊每帧照画（菜单取样背景时还要再画一遍）。这时不画它；一开始拖动或收起就照常画。
         val covered = controller.shown && p >= 0.999f && !controller.dragging && controller.closeFrom == null
         Box(
             Modifier
@@ -252,7 +245,7 @@ fun NowPlayingHost(
             CompositionLocalProvider(LocalMusicMotionActive provides (p < .999f)) { content() }
             if (behind > 0.001f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f * behind)))
         }
-        if (controller.shown) NowPlayingSheet(controller, onOpenArtist, onOpenAlbum)
+        if (controller.shown) NowPlayingSheet(controller, onOpenArtist, onOpenAlbum, onOpenModels, onSignInSource)
     }
 }
 
@@ -270,6 +263,8 @@ private fun NowPlayingSheet(
     controller: NowPlayingController,
     onOpenArtist: (Artist) -> Unit,
     onOpenAlbum: (String) -> Unit,
+    onOpenModels: () -> Unit,
+    onSignInSource: ((app.qsmusic.core.model.Source) -> Unit)? = null,
     player: PlayerViewModel = hiltViewModel(),
 ) {
     val playback = player.state.collectAsStateWithLifecycle()
@@ -289,10 +284,12 @@ private fun NowPlayingSheet(
     val context = LocalContext.current
     val message by player.message.collectAsStateWithLifecycle()
     LaunchedEffect(message) {
-        message?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show(); player.consumeMessage() }
+        message?.let { event ->
+            app.qsmusic.core.model.PhoneNotices.show(event.text, event.kind)
+            player.consumeMessage()
+        }
     }
     val settings by player.settings.collectAsStateWithLifecycle()
-    app.qsmusic.core.designsystem.component.LightStatusBarIcons()
     val hostView = androidx.compose.ui.platform.LocalView.current
     if (settings.keepScreenOn) {
         androidx.compose.runtime.DisposableEffect(hostView) {
@@ -321,7 +318,16 @@ private fun NowPlayingSheet(
     val scope = rememberCoroutineScope()
 
     var mode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(if (settings.showLyricsByDefault) Mode.Lyrics else Mode.Art) }
-    var lyrics by remember(track?.key) { mutableStateOf<Lyrics?>(null) }
+    var lyricsPane by remember(track?.key, currentLyricProvider) {
+        mutableStateOf(
+            app.qsmusic.core.data.lyrics.LyricsPaneState(
+                trackKey = track?.key,
+                provider = currentLyricProvider,
+                loading = track != null,
+            )
+        )
+    }
+    val lyrics = lyricsPane.lyrics
     val showKana by player.alignment.showKana.collectAsStateWithLifecycle()
     val kanaEnabled = showKana && app.qsmusic.core.data.alignment.AlignmentModel.Japanese in modelState.installed
     var readings by remember(lyrics, kanaEnabled) { mutableStateOf(emptyMap<String, String>()) }
@@ -331,21 +337,13 @@ private fun NowPlayingSheet(
     var lyricsAttempt by remember(track?.key) { mutableIntStateOf(0) }
     LaunchedEffect(track?.key, track?.title, lyricsAttempt, currentLyricProvider, customLyricsVersion, alignmentVersion) {
         val t = track ?: return@LaunchedEffect
-        lyrics = null
-        lyrics = player.lyricsFor(t)
+        val reqKey = t.key
+        val reqProvider = currentLyricProvider
+        lyricsPane = lyricsPane.copy(trackKey = reqKey, provider = reqProvider, loading = true, refreshError = null)
+        val result = player.fetchLyricsWithResult(t)
+        lyricsPane = app.qsmusic.core.data.lyrics.reduceLyricsResponse(lyricsPane, reqKey, reqProvider, result)
     }
-    // 没有歌词 = 已查完且为空。手动切换歌词源后即使无歌词也留在歌词页，方便用户点顶部继续切其他源。
-    val noLyrics = lyrics?.lines?.isEmpty() == true
-    var openLyricsWhenFound by remember(track?.key) { mutableStateOf(false) }
-    LaunchedEffect(lyrics) {
-        val l = lyrics ?: return@LaunchedEffect
-        if (l.lines.isNotEmpty() && openLyricsWhenFound) { openLyricsWhenFound = false; mode = Mode.Lyrics }
-        if (l.lines.isEmpty() && mode == Mode.Lyrics && currentLyricProvider == app.qsmusic.core.data.lyrics.LyricsRepository.LyricProvider.Auto) {
-            mode = Mode.Art
-        }
-    }
-    // Apple Music 动态封面（任何平台的歌都按艺人 + 专辑去 Apple 找）。
-    // 换歌时旧视频先淡出，再换成新视频，第一帧出来后再淡入；不瞬间切换、不闪黑。
+    val lyricsEmpty = lyricsPane.emptyReason != null && lyricsPane.lyrics?.lines.isNullOrEmpty()
     var motionTarget by remember { mutableStateOf<MotionArtworkRepository.MotionArt?>(null) }
     var motion by remember { mutableStateOf<MotionArtworkRepository.MotionArt?>(null) }
     var motionReady by remember { mutableStateOf(false) }
@@ -365,8 +363,6 @@ private fun NowPlayingSheet(
     }
     val motionShown = motionFade.value
 
-    // 播放进度独立状态容器，避免 NowPlayingSheet 整页每帧（60–120fps）重组；
-    // 暂停时停止计时，歌词页约 30fps（33ms），封面/队列页 4Hz（250ms），仅由叶节点局部读取。
     val positionState = remember(player) { mutableLongStateOf(player.state.value.positionNow()) }
     val lyricMotion = rememberMotionEnabled()
     val followFrames = mode == Mode.Lyrics && lyricMotion && !settings.powerSaving && lyrics?.isWordSynced == true &&
@@ -395,14 +391,11 @@ private fun NowPlayingSheet(
         }
     }
 
-    BackHandler(enabled = mode != Mode.Art) { mode = Mode.Art }
-    // 点歌名 / 艺人名弹出「前往专辑 · 前往艺人」（视频里的玻璃小菜单）。
     var goMenu by remember { mutableStateOf(false) }
-    BackHandler(enabled = goMenu) { goMenu = false }
-    // 预测性返回。封面模式下系统返回手势直接把播放页往下带（和下拉关闭同一套状态），
-    // 松手收回迷你播放条；取消则弹回原位。
-    val windowSize = LocalWindowInfo.current.containerSize
     val overlayOpen = showToolsSheet || goMenu
+    BackHandler(enabled = mode != Mode.Art && !overlayOpen) { mode = Mode.Art }
+    BackHandler(enabled = goMenu) { goMenu = false }
+    val windowSize = LocalWindowInfo.current.containerSize
     PredictiveBackHandler(enabled = mode == Mode.Art && !overlayOpen) { events ->
         val h = windowSize.height.toFloat()
         try {
@@ -420,15 +413,24 @@ private fun NowPlayingSheet(
 
     val mRaw by animateFloatAsState(if (mode == Mode.Art) 0f else 1f, spring(dampingRatio = 0.94f, stiffness = 260f), label = "mode")
     val m = mRaw.coerceIn(0f, 1f)
-    // 封面模式歌名下的一栏歌词。纯音乐（网易云只给一句「纯音乐，请欣赏」）和没有歌词时不显示，这一栏收起。
-    val inlineLines = lyrics?.lines?.takeIf { l -> l.isNotEmpty() && !l.all { it.text.isBlank() || "纯音乐" in it.text } }
-    val inlineOn = settings.inlineLyric && inlineLines != null
-    val inlineSlot by animateFloatAsState(if (inlineOn) 1f else 0f, spring(dampingRatio = 0.9f, stiffness = 300f), label = "inlineSlot")
-    val pausedShrink by animateFloatAsState(if (!style.shrink || p.isPlaying || p.loading) 1f else 0.84f, spring(dampingRatio = 0.62f, stiffness = 220f), label = "shrink")
+    val inlineTimeline = remember(lyrics, settings.inlineLyric) {
+        if (settings.inlineLyric) lyrics?.let(::InlineTimeline) else null
+    }
+    val inlineText by remember(inlineTimeline, lyricPositionProvider) {
+        derivedStateOf {
+            inlineTimeline?.at(lyricPositionProvider()).orEmpty()
+        }
+    }
+    val inlineOn = inlineText.isNotBlank()
+    val trackBlur = style.trackBlur && lyricMotion && !settings.powerSaving
+    val inlineSlot by animateFloatAsState(if (inlineOn) 1f else 0f, if (lyricMotion && !previewing) spring(dampingRatio = 0.9f, stiffness = 300f) else androidx.compose.animation.core.snap(), label = "inlineSlot")
+    val pausedShrink by animateFloatAsState(if (!style.shrink || p.isPlaying) 1f else 0.84f, spring(dampingRatio = 0.62f, stiffness = 220f), label = "shrink")
     val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
     val split = window.width >= with(density) { 480.dp.roundToPx() } &&
         (window.width > window.height || settings.splitPlayer && window.width >= with(density) { 700.dp.roundToPx() })
 
+    // Split and enlarged layouts retain their own measurements.
+    val originalSpacing = !split && density.fontScale <= 1f
     val statusTop = WindowInsets.statusBars.getTop(density).toFloat()
     // Drag down to dismiss. In lyrics / queue mode only the header drags; when tools/lyrics sheets are open, let them handle gestures.
     var lastTouch by remember { mutableLongStateOf(0L) }
@@ -473,7 +475,7 @@ private fun NowPlayingSheet(
                 val v = tracker.calculateVelocity().y
                 val full = Rect(0f, 0f, size.width.toFloat(), size.height.toFloat())
                 if (controller.drag > size.height * 0.16f || v > 1400f) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    haptic.qsCommit()
                     controller.close(dragRect(full, controller.drag))
                 } else scope.launch {
                     val a = Animatable(controller.drag)
@@ -488,14 +490,20 @@ private fun NowPlayingSheet(
         val w = constraints.maxWidth.toFloat()
         val h = constraints.maxHeight.toFloat()
         val pad = with(density) { (if (split && maxWidth < 600.dp) 16 else 28).dp.toPx() }
-        val nav = WindowInsets.navigationBars
+        val nav = if (split) WindowInsets.navigationBars.union(WindowInsets.displayCutout) else WindowInsets.navigationBars
         val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
         val leftInset = if (split) nav.getLeft(density, direction).toFloat() else 0f
         val rightInset = if (split) nav.getRight(density, direction).toFloat() else 0f
         val leftWidth = if (split) leftInset + (w - leftInset - rightInset) * .49f else w
-        val compact = split && maxHeight < 420.dp
-        val tight = compact && maxHeight < 362.dp
-        val transportHeight = if (split) 88.dp else (maxHeight - 560.dp).coerceIn(62.dp, 88.dp)
+        val bottomInset = if (split) nav.getBottom(density).toFloat() else 0f
+        val usableHeight = with(density) { (h - statusTop - bottomInset).toDp() }
+        val compact = split && (maxHeight < 420.dp || usableHeight < 360.dp)
+        val tight = compact && (maxHeight < 362.dp || usableHeight < 310.dp)
+        val transportHeight = when {
+            !split -> (maxHeight - 560.dp).coerceIn(62.dp, 88.dp)
+            tight -> (usableHeight - 148.dp).coerceIn(52.dp, 88.dp)
+            else -> 88.dp
+        }
         val buttonSpacing = when {
             tight -> 2.dp
             compact -> 12.dp
@@ -513,31 +521,34 @@ private fun NowPlayingSheet(
             else -> lerpF(mini.height / 2f, with(density) { 40.dp.toPx() }, prog)
         }
         val miniTint = if (android.os.Build.VERSION.SDK_INT < 31) Qs.colors.background.copy(alpha = 0.92f) else Qs.colors.glassTint
-        // 动态封面的可见度——封面模式、播放页完全展开、视频第一帧出来之后才显示。
-        // Apple 的动态封面铺满上半屏（motionA）；TIDAL 的就是封面本身在动，放进封面卡片里（coverMotionA）。
         val motionInCover = split || style.compactCover || motion?.inCover == true || style.shape != ArtworkShape.Rounded ||
             style.background == PlayerBackground.Black || style.background == PlayerBackground.Accent
         val motionA = if (motionInCover) 0f else motionShown * (1f - m) * smooth01((prog - 0.8f) / 0.2f)
         val coverMotionA = if (motionInCover) motionShown * smooth01((prog - 0.8f) / 0.2f) else 0f
         val contentAlpha = ((prog - 0.55f) / 0.45f).coerceIn(0f, 1f)
-        var controlsHeight by remember { mutableIntStateOf(0) }
-        var titleHeight by remember { mutableIntStateOf(with(density) { 56.dp.toPx().roundToInt() }) }
-        var artTitleHeight by remember { mutableIntStateOf(with(density) { 56.dp.toPx().roundToInt() }) }
+        var controlsHeight by remember(constraints, density, bottomInset) { mutableIntStateOf(0) }
+        var titleHeight by remember(constraints, density) { mutableIntStateOf(with(density) { 56.sp.roundToPx() }) }
+        var artTitleHeight by remember(constraints, density) { mutableIntStateOf(titleHeight) }
 
         // Artwork: big (shrinks when paused) ↔ small top-left (lyrics / queue), morphed from the mini player.
-        // 封面模式下歌名和进度条之间原来有一大块空位。现在整组「封面 + 歌名」贴着下方控件排：
-        // 歌名下面只留一栏当前歌词（[InlineLyric]），没有歌词或在设置里关掉时这一栏收起，只剩一点间距；
-        // 封面受屏幕宽度限制放不满时，多出来的空间放到封面上方。
-        val artTopMin = statusTop + with(density) { 60.dp.toPx() }
-        val reservedControls = controlsHeight.takeIf { it > 0 }?.toFloat() ?: with(density) { 290.dp.toPx() }
+        val reservedControls = controlsHeight.takeIf { it > 0 }?.toFloat() ?: with(density) {
+            if (compact) 196.dp.toPx() + bottomInset else 290.dp.toPx()
+        }
+        val columns = if (split) splitPlayerLayout(
+            h, statusTop, bottomInset, reservedControls, maxOf(titleHeight, artTitleHeight).toFloat(),
+            compact, density.density,
+        ) else null
+        val titleLeft = columns?.titleLeft == true
+        val artTopMin = columns?.contentTop ?: (statusTop + with(density) { 60.dp.toPx() })
+        val artBottom = (columns?.artworkBottom ?: h) - if (titleLeft) 0f else pad
         val titleGap = with(density) { 26.dp.toPx() }
         val slot = with(density) { (InlineLyricHeight * inlineSlot + 14.dp).toPx() }
         val stackBottom = h - reservedControls - slot
-        val availableSize = (if (split) min(leftWidth - leftInset - 2 * pad, h - artTopMin - pad)
+        val availableSize = (if (split) min(leftWidth - leftInset - 2 * pad, artBottom - artTopMin)
             else min(w - pad * 2, stackBottom - artTitleHeight - titleGap - artTopMin))
-            .coerceAtLeast(with(density) { 64.dp.toPx() })
+            .coerceAtLeast(if (split) 0f else with(density) { 64.dp.toPx() })
         val bigSize = if (style.compactCover) availableSize * .76f else availableSize
-        val artTop = if (split) (h + artTopMin - pad - bigSize) / 2 else
+        val artTop = if (split) (artBottom + artTopMin - bigSize) / 2 else
             max(artTopMin, stackBottom - artTitleHeight - titleGap - bigSize)
         val bigLeft = (leftWidth + leftInset - bigSize) / 2
         val bigRect = Rect(bigLeft, artTop, bigLeft + bigSize, artTop + bigSize)
@@ -549,8 +560,7 @@ private fun NowPlayingSheet(
         val smallTop = statusTop + with(density) { 68.dp.toPx() }
         val smallRect = if (split) Rect(bigRect.center.x, bigRect.center.y, bigRect.center.x, bigRect.center.y)
             else Rect(pad, smallTop, pad + smallSize, smallTop + smallSize)
-        val splitTitle = max(statusTop + with(density) { (if (compact) 10 else 56).dp.toPx() },
-            (h - reservedControls - titleHeight) * 0.65f)
+        val splitTitle = columns?.titleTop ?: 0f
         val cardScale = if (controller.dragging || controller.closeFrom != null) (sheet.width / w).coerceIn(0.3f, 1f) else 1f
         val artInSheet = lerpRect(shrunk, smallRect, m.coerceIn(0f, 1f)).let { r ->
             Rect(sheet.left + r.left * cardScale, sheet.top + r.top * cardScale, sheet.left + r.right * cardScale, sheet.top + r.bottom * cardScale)
@@ -566,25 +576,27 @@ private fun NowPlayingSheet(
         }
         val artRadius = lerpF(with(density) { 7.dp.toPx() }, radius, prog)
 
-        // 仅在菜单或功能面板展开/退场期间采集全屏 backdrop，常规播放零离屏 GPU 拷贝。
         val menuBackdrop = rememberLayerBackdrop()
         var captureMenuBackdrop by remember { mutableStateOf(false) }
-        LaunchedEffect(goMenu, showToolsSheet) {
-            if (goMenu || showToolsSheet) {
+        LaunchedEffect(overlayOpen) {
+            if (overlayOpen) {
                 captureMenuBackdrop = true
             } else if (captureMenuBackdrop) {
                 delay(450L)
                 captureMenuBackdrop = false
             }
         }
-        Box(Modifier.fillMaxSize().then(if (captureMenuBackdrop) Modifier.layerBackdrop(menuBackdrop) else Modifier)) {
+        Box(
+            Modifier.fillMaxSize()
+                .then(app.qsmusic.core.designsystem.component.rememberPanelReturnFocus(overlayOpen))
+                .then(if (overlayOpen) Modifier.clearAndSetSemantics { } else Modifier)
+                .then(if (captureMenuBackdrop) Modifier.layerBackdrop(menuBackdrop) else Modifier),
+        ) {
         // —— the card ——
         Box(
             Modifier
                 .offset { IntOffset(sheet.left.roundToInt(), sheet.top.roundToInt()) }
                 .size(with(density) { sheet.width.toDp() }, with(density) { sheet.height.toDp() })
-                // 卡片整体先是透明的（下面就是真的迷你播放条），随展开很快淡入；
-                // 原来一开始就是一块实心深灰底，迷你条会先「变成灰块」再出现模糊封面。
                 .graphicsLayer { alpha = smooth01(prog / 0.32f) }
                 .clip(RoundedCornerShape(with(density) { sheetRadius.toDp() }))
                 .background(Color(0xFF1C1C1E))
@@ -605,8 +617,6 @@ private fun NowPlayingSheet(
                     }
                 },
         ) {
-            // 背景始终按全屏尺寸渲染再按卡片宽度缩放，卡片只是一扇窗口。
-            // 原来按卡片尺寸渲染，卡片小时 25dp 的模糊把封面糊成一块均匀的灰，长大后才显出颜色，看起来像灰底突然变成模糊。
             when (style.background) {
                 PlayerBackground.Black -> Box(Modifier.fillMaxSize().background(Color.Black))
                 PlayerBackground.Accent -> Box(Modifier.fillMaxSize().background(
@@ -626,17 +636,10 @@ private fun NowPlayingSheet(
                         },
                 )
             }
-            // 起点和迷你条同一层玻璃色，随展开褪掉，颜色不会跳。
             Box(Modifier.fillMaxSize().background(miniTint.copy(alpha = miniTint.alpha * (1f - smooth01(prog / 0.45f)))))
-            // 动态封面——像 iOS 26 的 Apple Music，视频铺满播放页上半部，向下渐隐到视频底色，歌名和控件压在上面。
             val mo = motion
             if (mo != null && !motionInCover && prog > 0.01f) {
-                // 视频高度只跟屏幕宽度走（3:4 竖版或 1:1），不再跟着歌词栏的展开 / 收起每帧改尺寸——
-                // TextureView 每帧改大小时旧缓冲会在底边露出一条。底边整块用视频底色盖住，并裁掉视频本身的边界外内容。
                 val url = mo.tallUrl ?: mo.squareUrl
-                // Apple 竖版视频的主体大约在高度的 15%–67%（封面框在中间、四周延展的，或整幅画面、下方压着专辑名文字的）。
-                // 视频按比例放大（最多 1.3 倍，左右裁掉），让主体正好填满「Playing From」下方到歌名上方 24dp 之间，
-                // 主体不被顶部文字压住、离歌名不空一大段，封面也尽量大。上方用视频底色补齐，接缝渐变。
                 val baseH = if (url == mo.tallUrl) w * 4f / 3f else w
                 val subjectTop = if (url == mo.tallUrl) 0.155f else 0f
                 val subjectBottom = if (url == mo.tallUrl) 0.67f else 1f
@@ -694,8 +697,6 @@ private fun NowPlayingSheet(
                             .fillMaxSize()
                             .background(base),
                     )
-                    // 浅色视频（底色接近白）时，白字压在白底上看不见。照 Apple Music 的做法，
-                    // 从歌名上方开始往下逐渐压暗成中性灰（歌名处约 26%，控件处约 38%），白色文字和按键始终看得清。
                     val bright = base.luminance() > 0.55f
                     if (bright) {
                         val fadeTop = titleTopArt - with(density) { 110.dp.toPx() }
@@ -737,11 +738,11 @@ private fun NowPlayingSheet(
                         renderEffect = if (blur > .1f) BlurEffect(blur, blur) else null
                     },
             ) {
-                // Grabber
+                // Keep the grip below the notification shade drag area, without moving the cover.
                 Box(
                     Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = with(density) { statusTop.toDp() } + 8.dp)
+                        .padding(top = with(density) { statusTop.toDp() } + 18.dp)
                         .size(width = 38.dp, height = 5.dp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.38f))
@@ -763,19 +764,24 @@ private fun NowPlayingSheet(
                     lyricSourceSplit = lyricSourceSplit,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
+                        .trackTransition(track?.key, trackBlur)
                         .fillMaxWidth()
-                        .padding(top = with(density) { statusTop.toDp() } + 18.dp, start = 28.dp, end = 28.dp),
+                        .padding(top = with(density) { statusTop.toDp() } + 23.dp, start = 28.dp, end = 28.dp),
                 )
 
                 // Title: below the big artwork, or beside the small one.
-                // 标题行左右边距与进度条严格同为 pad（28dp），右侧 GlassCircle 靠右对齐，左右视觉边距一致且不超出进度条。
-                // 歌名与艺人名同步跑马灯——先滚完一轮的项在起点等待另一项滚完，双方都完成后至少停顿 3 秒再开始下一轮。
                 val titleY = if (split) splitTitle else lerpF(bigRect.bottom + titleGap, smallRect.top + with(density) { 8.dp.toPx() }, m)
-                val titleX = if (split) leftWidth + pad else lerpF(pad, smallRect.right + with(density) { 14.dp.toPx() }, m)
-                Row(
+                val titleX = when {
+                    titleLeft -> leftInset + pad
+                    split -> leftWidth + pad
+                    else -> lerpF(pad, smallRect.right + with(density) { 14.dp.toPx() }, m)
+                }
+                val titleEnd = if (titleLeft) leftWidth else w - rightInset
+                if (!titleLeft || m < .3f) Row(
                     Modifier
                         .offset { IntOffset(titleX.roundToInt(), titleY.roundToInt()) }
-                        .width(with(density) { (w - titleX - pad - rightInset).coerceAtLeast(1f).toDp() })
+                        .then(if (titleLeft) Modifier.graphicsLayer { alpha = 1f - m / .3f } else Modifier)
+                        .width(with(density) { (titleEnd - titleX - pad).coerceAtLeast(1f).toDp() })
                         .onSizeChanged {
                             titleHeight = it.height
                             if (m < 0.05f && it.height > 0) artTitleHeight = it.height
@@ -825,6 +831,7 @@ private fun NowPlayingSheet(
                             .weight(1f)
                             .padding(end = 6.dp)
                             .onSizeChanged { titleBoxW = it.width }
+                            .trackTransition(track?.key, trackBlur)
                             .clip(RoundedCornerShape(8.dp))
                             .clickable(enabled = track != null) { goMenu = true },
                     ) {
@@ -855,7 +862,6 @@ private fun NowPlayingSheet(
                             liked = t.key in likedIds,
                             modifier = starAnchor.modifier,
                             onLongClick = {
-                                // 长按列出所有能收藏的平台，每行右边一颗星（空心 = 未收藏，实心 = 已收藏），点了切换、菜单不收。
                                 player.prepareLikeTargets(t)
                                 starAnchor.open(
                                     player.likeSources.map { src ->
@@ -864,7 +870,6 @@ private fun NowPlayingSheet(
                                     width = 220.dp,
                                     bare = true,
                                 ) {
-                                    // 与 StarButton 里的图标同一张、同一尺寸，交接时不闪。
                                     androidx.compose.material3.Icon(
                                         androidx.compose.ui.res.painterResource(if (t.key in likedIds) R.drawable.ic_star else R.drawable.ic_star_outline),
                                         null, Modifier.size(23.dp), tint = Color.White,
@@ -873,24 +878,15 @@ private fun NowPlayingSheet(
                             },
                         ) { player.toggleLike(t) }
                     }
-                    val effectsLabel = androidx.compose.ui.res.stringResource(app.qsmusic.core.data.R.string.lyric_effects)
-                    val sweepLabel = androidx.compose.ui.res.stringResource(app.qsmusic.core.data.R.string.lyric_sweep)
-                    val reboundLabel = androidx.compose.ui.res.stringResource(app.qsmusic.core.data.R.string.lyric_rebound)
-                    GlassCircle(R.drawable.ic_more, UiText.More(), 32.dp, inner = moreAnchor.modifier) {
+                    GlassCircle(
+                        R.drawable.ic_more,
+                        UiText.More(),
+                        32.dp,
+                        inner = moreAnchor.modifier,
+                    ) {
                         val t = track ?: return@GlassCircle
                         moreAnchor.open(
                             buildList {
-                                if (mode == Mode.Lyrics) {
-                                    add(MorphMenuItem(effectsLabel, checked = settings.lyricEffects) {
-                                        player.setLyricEffects(!settings.lyricEffects)
-                                    })
-                                    add(MorphMenuItem(sweepLabel, checked = settings.lyricSweep) {
-                                        player.setLyricSweep(!settings.lyricSweep)
-                                    })
-                                    add(MorphMenuItem(reboundLabel, checked = settings.lyricRebound) {
-                                        player.setLyricRebound(!settings.lyricRebound)
-                                    })
-                                }
                                 val own = player.ownPlaylists(t.source)
                                 if (own.isNotEmpty()) add(MorphMenuItem(UiText.AddToPlaylist(), R.drawable.ic_plus, children = own.take(12).map { pl -> MorphMenuItem(pl.name) { player.addToPlaylist(pl, t) } }))
                                 player.removablePlaylist(t)?.let { pl -> add(MorphMenuItem(UiText.RemoveFromPlaylist(), R.drawable.ic_trash, destructive = true) { player.removeFromPlaylist(pl, t) }) }
@@ -909,15 +905,9 @@ private fun NowPlayingSheet(
                 }
 
                 if (!split && inlineSlot > 0.01f) {
-                    // 单行歌词局部派生当前行文本，避免整页随播放进度重组。
-                    val inlineText by remember(lyrics, inlineLines, lyricPositionProvider) {
-                        derivedStateOf {
-                            inlineLines?.let { l -> lyrics?.leadIndexAt(lyricPositionProvider())?.takeIf { it in l.indices }?.let { l[it].text } }.orEmpty()
-                        }
-                    }
                     LiveInlineLyric(
                         textProvider = { inlineText },
-                        instant = previewing,
+                        instant = previewing || !lyricMotion,
                         enabled = m < 0.5f,
                         onOpenLyrics = { mode = Mode.Lyrics },
                         modifier = Modifier
@@ -929,18 +919,20 @@ private fun NowPlayingSheet(
                 }
 
                 // Middle: lyrics or queue (empty in artwork mode).
-                // 记住最近一次非封面面板（activePane），从歌词切回封面时不再把 AnimatedContent 切到空 Box，
-                // 高度也不突变，只随 m 平滑淡出，彻底解决歌词闪现到屏幕顶端的问题。
                 var activePane by remember { mutableStateOf(if (mode == Mode.Queue) Mode.Queue else Mode.Lyrics) }
                 if (mode != Mode.Art) activePane = mode
-                val listTop = if (split) statusTop + with(density) { (if (compact) 22 else 58).dp.toPx() }
-                    else smallRect.bottom + with(density) { (if (h < 690.dp.toPx()) 14 else 20).dp.toPx() }
+                val listTop = columns?.contentTop ?: smallRect.bottom + with(density) { (if (h < 690.dp.toPx()) 14 else 20).dp.toPx() }
+                val listBottom = when {
+                    columns != null -> columns.paneBottom
+                    activePane == Mode.Lyrics -> h
+                    else -> h - controlsHeight
+                }
                 if (m > 0.01f) {
                     Box(
                         Modifier
                             .offset { IntOffset(leftInset.roundToInt(), listTop.roundToInt()) }
                             .width(with(density) { (leftWidth - leftInset).toDp() })
-                            .height(with(density) { (h - listTop - (if (activePane == Mode.Lyrics || split) 0f else controlsHeight.toFloat())).coerceAtLeast(0f).toDp() })
+                            .height(with(density) { (listBottom - listTop).coerceAtLeast(0f).toDp() })
                             .graphicsLayer { alpha = ((m - 0.3f) / 0.7f).coerceIn(0f, 1f) },
                     ) {
                         AnimatedContent(activePane, transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(180)) }, label = "pane") { pane ->
@@ -968,9 +960,11 @@ private fun NowPlayingSheet(
                                         alignment = settings.lyricAlignment,
                                         onRetry = { lyricsAttempt++ },
                                         onSeek = { seek((it - lyricOffsetMs).coerceAtLeast(0L)) },
+                                        paneState = lyricsPane,
+                                        onManualMatch = if (track != null) ({ openTools(ToolPage.Manual) }) else null,
                                     )
                                 }
-                                Mode.Queue -> AppleQueue(p, player)
+                                Mode.Queue -> AppleQueue(p, player, compact = compact, originalSpacing = originalSpacing)
                                 Mode.Art -> Box(Modifier)
                             }
                         }
@@ -978,7 +972,6 @@ private fun NowPlayingSheet(
                 }
 
                 // Bottom controls: progress + quality badge, transport, volume, lyrics / tools / queue.
-                // 在歌词模式下，底部控制栏展开时拦截空白处触摸与滑动，防止穿透误触底下的歌词行。
                 Column(
                     Modifier
                         .align(if (split) Alignment.BottomEnd else Alignment.BottomCenter)
@@ -1004,14 +997,62 @@ private fun NowPlayingSheet(
                         .padding(horizontal = with(density) { pad.toDp() })
                         .padding(bottom = if (tight) 2.dp else 10.dp),
                 ) {
+                    val activeFailure = p.failure?.takeIf {
+                        it.scope == app.qsmusic.core.model.PlaybackFailureScope.CurrentTrack && it.trackKey == track?.key
+                    }
+                    if (activeFailure != null && !controlsHidden) {
+                        val actionSpec = when (activeFailure.action) {
+                            app.qsmusic.core.model.PlaybackRecoveryAction.ReloadCurrent -> app.qsmusic.core.designsystem.component.RecoveryActionSpec(
+                                label = androidx.compose.ui.res.stringResource(R.string.recovery_retry),
+                                onClick = { player.retryFailedCurrentTrack(activeFailure.operationId, activeFailure.trackKey) },
+                                primary = true,
+                            )
+                            app.qsmusic.core.model.PlaybackRecoveryAction.SignInSource -> onSignInSource?.let { signIn ->
+                                app.qsmusic.core.designsystem.component.RecoveryActionSpec(
+                                    label = androidx.compose.ui.res.stringResource(R.string.recovery_sign_in),
+                                    onClick = {
+                                        player.dismissFailure(activeFailure.operationId)
+                                        signIn(activeFailure.source)
+                                    },
+                                    primary = true,
+                                )
+                            }
+                            app.qsmusic.core.model.PlaybackRecoveryAction.SwitchSource -> track?.takeIf { player.otherSourcesOf(it.source).isNotEmpty() }?.let {
+                                app.qsmusic.core.designsystem.component.RecoveryActionSpec(
+                                    label = androidx.compose.ui.res.stringResource(app.qsmusic.feature.player.R.string.playback_switch_source),
+                                    onClick = { openTools(ToolPage.Main) },
+                                )
+                            }
+                            app.qsmusic.core.model.PlaybackRecoveryAction.None -> null
+                        }
+                        app.qsmusic.core.designsystem.component.RecoveryInlineBanner(
+                            title = app.qsmusic.core.designsystem.component.localizedFailureTitle(activeFailure.detail.kind),
+                            action = actionSpec,
+                            diagnostics = listOf(activeFailure.detail),
+                            onDismiss = { player.dismissFailure(activeFailure.operationId) },
+                            onDark = true,
+                            modifier = Modifier.padding(bottom = if (compact) 4.dp else 8.dp),
+                        )
+                    }
                     val duration = p.durationMs
                     val soloistQuality = if (track?.source == app.qsmusic.core.model.Source.Spotify) {
                         app.qsmusic.core.data.spotify.SoloistSettings.route.collectAsStateWithLifecycle().value
                             .outputFor(track.id)?.qualityName()
                     } else null
-                    val qualityLabel = soloistQuality ?: audioDetails?.takeIf { it.key == track?.key }?.label
-                        ?.takeIf { it.isNotBlank() } ?: UiText.DefaultQuality()
+                    val actual = audioDetails?.takeIf { it.key == track?.key }
+                    val auto = track?.source?.supportsCache == true && when {
+                        settings.autoWifiQuality == settings.autoCellularQuality -> settings.autoWifiQuality
+                        player.wifiNetwork.collectAsStateWithLifecycle(initialValue = null).value == true -> settings.autoWifiQuality
+                        else -> settings.autoCellularQuality
+                    }
+                    val qualityLabel = if (auto) {
+                        val rate = actual?.bitrate?.takeIf { it > 0 }?.let { "${(it.toLong() + 500) / 1000} kbps" }
+                        val format = rate ?: actual?.codec?.takeIf { it.isNotBlank() }
+                        if (format == null) UiText.Automatic() else UiText.Automatic() + "·" + format
+                    } else soloistQuality ?: actual?.label?.takeIf { it.isNotBlank() } ?: UiText.DefaultQuality()
                     LivePlaybackScrubber(
+                        originalSpacing = originalSpacing,
+                        trackKey = track?.key,
                         durationMs = duration,
                         positionProvider = positionProvider,
                         visible = controlsAlpha > 0f,
@@ -1026,8 +1067,8 @@ private fun NowPlayingSheet(
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        TransportButton(R.drawable.ic_previous, UiText.PreviousSong(), 36.dp) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); player.previous()
+                        TransportButton(R.drawable.ic_previous, UiText.PreviousSong(), 36.dp, enabled = !p.singleTrackLocked(settings)) {
+                            haptic.qsCommit(); player.previous()
                         }
                         TransportButton(
                             if (p.isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
@@ -1036,22 +1077,23 @@ private fun NowPlayingSheet(
                             swap = p.isPlaying,
                             loading = p.loading,
                         ) { player.togglePlayPause() }
-                        TransportButton(R.drawable.ic_next, UiText.NextSong(), 36.dp) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); player.next()
+                        TransportButton(R.drawable.ic_next, UiText.NextSong(), 36.dp, enabled = !p.singleTrackLocked(settings)) {
+                            haptic.qsCommit(); player.next()
                         }
                     }
-                    if (style.volume && !compact) VolumeScrubber(enabled = true)
+                    if (style.volume && !compact) VolumeScrubber(enabled = true, originalSpacing = originalSpacing)
                     Row(
                         Modifier.fillMaxWidth().padding(top = buttonSpacing).padding(horizontal = if (compact) 12.dp else 26.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // 长按底部歌词键弹出歌词源切换二级菜单（bare = true + 匹配 keyContent 无缝变形）。
                         style.actions.forEach { action ->
                             when (action) {
                                 PlayerAction.Lyrics -> {
                                     val lyricsSelected = mode == Mode.Lyrics
-                                    val lyricsDimmed = noLyrics && !lyricsSelected
+                                    val lyricsDimmed = lyricsEmpty &&
+                                        lyricsPane.emptyReason != app.qsmusic.core.data.lyrics.LyricsEmptyReason.Failed &&
+                                        !lyricsSelected
                                     ToggleGlyph(
                                         icon = R.drawable.ic_lyrics,
                                         label = UiText.Lyrics(),
@@ -1059,11 +1101,13 @@ private fun NowPlayingSheet(
                                         dimmed = lyricsDimmed,
                                         onLongClick = { if (track != null) openTools(ToolPage.Lyrics) },
                                     ) {
-                                        if (noLyrics && mode != Mode.Lyrics) {
-                                            openLyricsWhenFound = true
-                                            lyricsAttempt++
+                                        if (mode == Mode.Lyrics) {
+                                            mode = Mode.Art
                                         } else {
-                                            mode = if (mode == Mode.Lyrics) Mode.Art else Mode.Lyrics
+                                            mode = Mode.Lyrics
+                                            if (lyricsPane.emptyReason == app.qsmusic.core.data.lyrics.LyricsEmptyReason.Failed) {
+                                                lyricsAttempt++
+                                            }
                                         }
                                     }
                                 }
@@ -1089,7 +1133,6 @@ private fun NowPlayingSheet(
             Box(
                 Modifier
                     .offset { IntOffset(art.left.roundToInt(), art.top.roundToInt()) }
-                    // 动态封面出来后，静态封面淡出（切到歌词页时再淡入并飞到左上角）。
                     .graphicsLayer { alpha = 1f - motionA }
                     .size(with(density) { art.width.coerceAtLeast(0f).toDp() }, with(density) { art.height.coerceAtLeast(0f).toDp() })
                     .shadow(
@@ -1112,7 +1155,7 @@ private fun NowPlayingSheet(
                         last = next
                     }
                 }
-                Cover(track, with(density) { bigSize.toDp() }, if (spin) Modifier.graphicsLayer {
+                PlayerCover(track, with(density) { bigSize.toDp() }, trackBlur, if (spin) Modifier.graphicsLayer {
                     rotationZ = angle.floatValue
                 } else Modifier)
                 val cm = motion
@@ -1122,7 +1165,6 @@ private fun NowPlayingSheet(
                             u,
                             active = p.isPlaying && m < 0.5f && prog > 0.98f,
                             onFirstFrame = { motionReady = true },
-                            // 固定按大封面尺寸布局、只用缩放跟着卡片变大变小：TextureView 每帧改尺寸会在边上露出旧画面。
                             modifier = Modifier
                                 .wrapContentSize(Alignment.TopStart, unbounded = true)
                                 .requiredSize(with(density) { bigSize.toDp() })
@@ -1140,7 +1182,6 @@ private fun NowPlayingSheet(
 
         }
 
-        // —— 「前往专辑 · 前往艺人」，盖在最上面 ——
         if (track != null) {
             val menuBottom = sheet.top + if (split) splitTitle else lerpF(bigRect.bottom + titleGap, smallRect.top + with(density) { 8.dp.toPx() }, m) + with(density) { 14.dp.toPx() }
             val menuTop = sheet.top + if (split) splitTitle + titleHeight else lerpF(bigRect.bottom + titleGap + titleHeight, smallRect.bottom, m) + with(density) { 10.dp.toPx() }
@@ -1149,7 +1190,7 @@ private fun NowPlayingSheet(
                 backdrop = menuBackdrop,
                 track = track,
                 bottomPx = menuBottom,
-                startPx = if (split) leftWidth else 0f,
+                startPx = if (titleLeft) leftInset else if (split) leftWidth else 0f,
                 topPx = menuTop,
                 onDismiss = { goMenu = false },
                 onAlbum = { id -> goMenu = false; controller.closeThen { onOpenAlbum(id) } },
@@ -1166,6 +1207,7 @@ private fun NowPlayingSheet(
             sleepTimer = sleepTimer,
             currentLyricProvider = currentLyricProvider,
             player = player,
+            onOpenModels = { showToolsSheet = false; controller.closeThen(onOpenModels) },
             onDismiss = { showToolsSheet = false },
         )
     }
@@ -1185,12 +1227,13 @@ private fun PlaybackClock(
     fun tick(now: Long) {
         val state = playback.value
         val raw = state.positionNow(now.coerceAtLeast(state.sampledAt))
-        position.longValue = raw
         val track = state.track
         val audible = if (state.isPlaying && track?.source == app.qsmusic.core.model.Source.Spotify)
             app.qsmusic.core.data.spotify.SoloistSettings.audible?.takeIf { it.valid(track.id, now) } else null
+        val heard = (audible?.now(now) ?: raw).let { if (state.durationMs > 0) minOf(it, state.durationMs) else it }
+        position.longValue = heard
         visualTime.longValue = clock.update(now, audible?.at ?: state.sampledAt,
-            audible?.now(now) ?: raw, state.isPlaying, state.durationMs, audible?.position ?: state.positionMs)
+            heard, state.isPlaying, state.durationMs, audible?.position ?: state.positionMs)
     }
     if (!sample.isPlaying) SideEffect { tick(app.qsmusic.core.model.monotonicMs()) }
     LaunchedEffect(owner, playback, clock, sample.isPlaying, lyrics, followFrames) {
@@ -1230,7 +1273,51 @@ private fun LiveInlineLyric(
 }
 
 @Composable
+private fun spokenDuration(ms: Long): String {
+    val totalSec = (ms.coerceAtLeast(0L) / 1000L).toInt()
+    val hours = totalSec / 3600
+    val minutes = (totalSec % 3600) / 60
+    val seconds = totalSec % 60
+    return when {
+        hours > 0 -> androidx.compose.ui.res.stringResource(
+            app.qsmusic.feature.player.R.string.slider_time_hour_min_sec,
+            hours,
+            minutes,
+            seconds,
+        )
+        minutes > 0 -> androidx.compose.ui.res.stringResource(
+            app.qsmusic.feature.player.R.string.slider_time_min_sec,
+            minutes,
+            seconds,
+        )
+        else -> androidx.compose.ui.res.stringResource(
+            app.qsmusic.feature.player.R.string.slider_time_sec,
+            seconds,
+        )
+    }
+}
+
+@Composable
+private fun PlaybackTimeRow(
+    originalSpacing: Boolean,
+    content: @Composable (Modifier, Modifier, Modifier) -> Unit,
+) {
+    val row = Modifier.fillMaxWidth().padding(top = 8.dp)
+    if (originalSpacing) {
+        Box(row, contentAlignment = Alignment.Center) {
+            content(Modifier.align(Alignment.CenterStart), Modifier.fillMaxWidth(.62f), Modifier.align(Alignment.CenterEnd))
+        }
+    } else {
+        Row(row, verticalAlignment = Alignment.CenterVertically) {
+            content(Modifier, Modifier.weight(1f), Modifier)
+        }
+    }
+}
+
+@Composable
 private fun LivePlaybackScrubber(
+    originalSpacing: Boolean,
+    trackKey: String?,
     durationMs: Long,
     positionProvider: () -> Long,
     visible: Boolean,
@@ -1242,29 +1329,62 @@ private fun LivePlaybackScrubber(
 ) {
     // The time display and progress bar have no reason to recompose at lyric frame rate.
     val sample by remember(positionProvider) { derivedStateOf { positionProvider() / 100L * 100L } }
-    val posNow = if (visible) sample else 0L
+    val posNow = if (visible) sample.coerceIn(0L, durationMs.coerceAtLeast(0L)) else 0L
+    val canSeek = enabled && durationMs > 0L
+    val progressLabel = androidx.compose.ui.res.stringResource(app.qsmusic.feature.player.R.string.slider_playback_progress)
+    val seekUnavailable = androidx.compose.ui.res.stringResource(app.qsmusic.feature.player.R.string.slider_seek_unavailable)
+    val spokenState = if (canSeek) {
+        androidx.compose.ui.res.stringResource(
+            app.qsmusic.feature.player.R.string.slider_playback_state,
+            spokenDuration(posNow),
+            spokenDuration(durationMs),
+        )
+    } else {
+        seekUnavailable
+    }
     AppleScrubber(
+        originalSpacing = originalSpacing,
         value = if (durationMs > 0) posNow.toFloat() / durationMs else 0f,
         onCommit = onCommit,
         preview = preview,
-        enabled = enabled,
+        enabled = canSeek,
+        trackKey = trackKey,
+        sliderModifier = app.qsmusic.core.designsystem.component.AdjustableSlider.modifier(
+            label = progressLabel,
+            value = posNow.toFloat(),
+            valueRange = 0f..durationMs.coerceAtLeast(1L).toFloat(),
+            steps = ((durationMs / 5_000L).toInt() - 1).coerceAtLeast(0),
+            stepSize = 5_000f,
+            stateText = spokenState,
+            enabled = canSeek,
+            disabledReason = seekUnavailable,
+            onSetValue = { targetMs ->
+                if (durationMs > 0L) {
+                    val frac = (targetMs.coerceIn(0f, durationMs.toFloat()) / durationMs.toFloat()).coerceIn(0f, 1f)
+                    preview.value = frac
+                    onCommit(frac)
+                }
+            },
+            shape = RoundedCornerShape(10.dp),
+            onDark = true,
+        ),
     ) { f, active ->
-        Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+        PlaybackTimeRow(originalSpacing) { start, center, end ->
             val pos = if (active || preview.value != null) (f * durationMs).toLong() else posNow
             val tint = Color.White.copy(alpha = if (active) 0.95f else 0.72f)
             Text(
                 formatTime(pos),
+                modifier = start,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 color = tint,
-                modifier = Modifier.align(Alignment.CenterStart),
+                maxLines = 1,
             )
-            // 音质切换按键改为透明样式。
             Box(
-                Modifier.fillMaxWidth(.62f)
+                center
                     .clip(RoundedCornerShape(50))
                     .then(if (enabled) qualityModifier else Modifier)
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                    .padding(horizontal = if (originalSpacing) 4.dp else 8.dp, vertical = 2.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 AnimatedContent(
@@ -1288,10 +1408,11 @@ private fun LivePlaybackScrubber(
             }
             Text(
                 "−" + formatTime((durationMs - pos).coerceAtLeast(0)),
+                modifier = end,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 color = tint,
-                modifier = Modifier.align(Alignment.CenterEnd),
+                maxLines = 1,
             )
         }
     }
@@ -1299,7 +1420,6 @@ private fun LivePlaybackScrubber(
 
 @Composable
 private fun SourcePill(track: Track) {
-    // 音源用白色平台 logo，不再写名称。
     PlatformLogo(track.source, Modifier.padding(end = 10.dp), size = 22.dp, color = Color.White.copy(alpha = 0.9f))
 }
 
@@ -1308,10 +1428,6 @@ internal fun formatTime(ms: Long): String {
     return "%d:%02d".format(total / 60, total % 60)
 }
 
-/**
- * 点歌名弹出的小菜单：半透明的磨砂圆角卡，从歌名左上方弹簧放大出来；
- * 「前往专辑 / 专辑名」「前往艺人 / 艺人名」。点空白处或返回键收起。
- */
 @Composable
 private fun GoToMenu(
     visible: Boolean,
@@ -1340,7 +1456,6 @@ private fun GoToMenu(
     LaunchedEffect(Unit) { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
     val density = LocalDensity.current
     var menuHeight by remember { mutableIntStateOf(0) }
-    // 上方放得下就从标题上方弹出（大封面模式，同视频）；歌词模式标题贴近顶部，改为从标题下方弹出。
     val minTop = with(density) { 56.dp.toPx() }
     val above = bottomPx - menuHeight >= minTop
     val bounds = LocalWindowInfo.current.containerSize
@@ -1371,7 +1486,6 @@ private fun GoToMenu(
                     transformOrigin = TransformOrigin(0.15f, if (above) 1f else 0f)
                 }
                 .shadow(24.dp, RoundedCornerShape(26.dp), clip = false, ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f))
-                // 真正的背景模糊（Kyant backdrop 取播放页画面，模糊 + 提亮），再压一层白和一层黑，接近 iOS 的磨砂菜单。
                 .drawBackdrop(
                     backdrop = app.qsmusic.core.designsystem.component.rememberFrostedBackdrop(backdrop),
                     shape = { RoundedCornerShape(26.dp) },
@@ -1456,7 +1570,6 @@ private fun GoToRow(icon: Int, title: String, subtitle: String, showChevron: Boo
     }
 }
 
-/** 多艺人二级选择行（不带左侧麦克风图标，简洁排版）。 */
 @Composable
 private fun GoToArtistRow(name: String, subtitle: String, onClick: () -> Unit) {
     Column(
@@ -1472,10 +1585,6 @@ private fun GoToArtistRow(name: String, subtitle: String, onClick: () -> Unit) {
 
 private val InlineLyricHeight = 44.dp
 
-/**
- * 封面模式歌名下的一栏歌词：只显示正在唱的那一句，最多两行。
- * 换句时旧句往上淡出、新句从下方淡入，两句在过渡中都是模糊的，落定后才清晰。
- */
 @Composable
 private fun InlineLyric(text: String, instant: Boolean, modifier: Modifier = Modifier) {
     if (instant) {
@@ -1519,10 +1628,6 @@ private fun InlineText(line: String, modifier: Modifier, blur: Float) {
     )
 }
 
-/**
- * 下拉（或预测性返回）时卡片不只是平移，而是边跟手边收窄、变矮，
- * 已经在往迷你播放条的方向缩，松手后接着缩回去，不会先跳回全屏大小。
- */
 internal fun dragRect(full: Rect, drag: Float): Rect {
     val f = (drag / full.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
     val inset = full.width * 0.07f * f
@@ -1535,7 +1640,6 @@ private fun smooth01(x: Float): Float {
 }
 
 
-/** 长按星标菜单里每个平台行尾的星：找对应歌曲时半透明，空心 / 实心交叉淡化。 */
 @Composable
 private fun LoadingStar() {
     val tint = app.qsmusic.core.designsystem.theme.Qs.colors.label
@@ -1569,7 +1673,6 @@ private fun LikeStar(player: PlayerViewModel, source: app.qsmusic.core.model.Sou
     val t = targets[source]
     val reading by player.readingLikes.collectAsState()
     val known = source in targets && source !in reading
-    // 读取中是描边流动的星，读完后交叉淡化成空心 / 实心星，不瞬间替换。
     val ready by animateFloatAsState(if (known) 1f else 0f, tween(260, easing = FastOutSlowInEasing), label = "likeStarReady")
     val on = known && t != null && t.key in liked
     val dim by animateFloatAsState(if (!known || t != null) 1f else 0.32f, tween(260), label = "likeStarDim")
@@ -1595,7 +1698,6 @@ private fun LikeStarGlyphs(tint: Color, fill: Float, modifier: Modifier) {
     }
 }
 
-/** 固定音源菜单里的勾（多选，随设置实时变化、淡入淡出）。null = 「不固定」那一行。 */
 @Composable
 private fun PinCheck(player: PlayerViewModel, source: app.qsmusic.core.model.Source?) {
     val settings by player.settings.collectAsStateWithLifecycle()
@@ -1608,7 +1710,6 @@ private fun PinCheck(player: PlayerViewModel, source: app.qsmusic.core.model.Sou
     )
 }
 
-/** 歌词偏移实时数值徽章（放在 keepOpen 二级菜单行尾，点 ±0.1s 时实时跳变）。 */
 @Composable
 private fun LyricOffsetBadge(player: PlayerViewModel, trackKey: String) {
     val offsets by player.lyricOffsets.collectAsStateWithLifecycle()
@@ -1617,7 +1718,7 @@ private fun LyricOffsetBadge(player: PlayerViewModel, trackKey: String) {
         formatLyricOffset(ms),
         fontSize = 14.sp,
         fontWeight = FontWeight.SemiBold,
-        color = if (ms != 0L) Qs.colors.accent else Qs.colors.secondaryLabel,
+        color = if (ms != 0L) Qs.colors.action else Qs.colors.secondaryLabel,
     )
 }
 
@@ -1627,9 +1728,6 @@ internal fun formatLyricOffset(ms: Long): String {
     return String.format("%s%.1fs", sign, tenths / 10.0)
 }
 
-/**
- * 可同步协调的跑马灯单行文本——支持双份无缝首尾衔接与左右羽化渐隐。
- */
 @Composable
 private fun SyncedMarqueeText(
     text: String,
@@ -1678,9 +1776,6 @@ private fun SyncedMarqueeText(
     }
 }
 
-/**
- * 超长歌名/艺人滚动时在右端（以及滚动中的左端）做平滑羽化渐隐，不再硬截断。
- */
 @Composable
 private fun Modifier.fadeHorizontalEdges(
     fadeLeft: Boolean,
@@ -1710,7 +1805,6 @@ private fun Modifier.fadeHorizontalEdges(
         }
 }
 
-/** 睡眠定时的时长文字：90 → 1 小时 30 分钟。 */
 internal fun formatTimerMinutes(m: Int): String = when {
     m < 60 -> UiText.Minutes(m)
     m % 60 == 0 -> UiText.Hours(m / 60)

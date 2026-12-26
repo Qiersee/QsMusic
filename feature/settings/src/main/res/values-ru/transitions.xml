@@ -1,0 +1,4 @@
+<resources>
+    <string name="playlist_appearance">Оформление плейлиста</string>
+    <string name="track_blur">Размытие при смене трека</string>
+</resources>

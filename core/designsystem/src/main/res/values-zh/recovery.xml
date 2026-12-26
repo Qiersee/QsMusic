@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_title_network">无法连接音乐平台</string>
+    <string name="recovery_title_timeout">连接超时</string>
+    <string name="recovery_title_auth_required">需要登录账号</string>
+    <string name="recovery_title_auth_expired">登录已过期</string>
+    <string name="recovery_title_permission">需要音频读取权限</string>
+    <string name="recovery_title_rate_limited">请求过于频繁</string>
+    <string name="recovery_title_server">服务暂时不可用</string>
+    <string name="recovery_title_unsupported">当前来源暂不支持</string>
+    <string name="recovery_title_parse">无法读取返回内容</string>
+    <string name="recovery_title_unknown">暂时无法加载</string>
+
+    <string name="recovery_cat_network">网络异常</string>
+    <string name="recovery_cat_timeout">超时</string>
+    <string name="recovery_cat_auth_required">需要登录</string>
+    <string name="recovery_cat_auth_expired">登录过期</string>
+    <string name="recovery_cat_permission">缺少权限</string>
+    <string name="recovery_cat_rate_limited">请求受限</string>
+    <string name="recovery_cat_server">服务不可用</string>
+    <string name="recovery_cat_not_found">未找到</string>
+    <string name="recovery_cat_unsupported">暂不支持</string>
+    <string name="recovery_cat_parse">解析失败</string>
+    <string name="recovery_cat_unknown">暂不可用</string>
+
+    <string name="recovery_retry">重试</string>
+    <string name="recovery_retrying">正在重试…</string>
+    <string name="recovery_cancel">取消</string>
+    <string name="recovery_dismiss">关闭</string>
+    <string name="recovery_show_details">查看详情</string>
+    <string name="recovery_hide_details">收起详情</string>
+    <string name="recovery_showing_saved">已显示上次加载的内容</string>
+    <string name="recovery_sign_in">去登录</string>
+    <string name="recovery_open_settings">去设置</string>
+    <string name="recovery_clear_filter">清除筛选</string>
+    <string name="recovery_load_more_failed">加载更多失败</string>
+</resources>

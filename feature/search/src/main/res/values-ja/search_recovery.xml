@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_no_enabled_sources">検索可能なプラットフォームがありません</string>
+    <string name="search_choose_platforms">プラットフォームを選択</string>
+    <string name="search_partial_empty_title">確認済みプラットフォームに一致する結果はありません</string>
+    <string name="search_partial_empty_subtitle">一部のプラットフォームが応答しませんでした。</string>
+    <string name="search_filtered_empty_title">現在のフィルターに一致する項目がありません</string>
+    <string name="search_filtered_incomplete_note">一部のプラットフォームが応答しませんでした。</string>
+    <string name="search_true_empty_all">一致する結果が見つかりません</string>
+    <string name="search_true_empty_songs">一致する曲が見つかりません</string>
+    <string name="search_true_empty_albums">一致するアルバムが見つかりません</string>
+    <string name="search_true_empty_artists">一致するアーティストが見つかりません</string>
+    <string name="search_unknown_outcome">検索結果を完全に確認できませんでした</string>
+    <string name="search_slow_hint">検索中です…</string>
+    <string name="search_retry_unfinished">未完了を再試行</string>
+    <plurals name="search_platforms_unresponsive">
+        <item quantity="other">%d 件のプラットフォームが応答しませんでした</item>
+    </plurals>
+    <plurals name="search_retry_failed_platforms">
+        <item quantity="other">残り %d 件を再試行</item>
+    </plurals>
+    <string name="search_stopped_with_results">検索を停止しました。一部の結果のみ表示しています。</string>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mini_player_failed_open">無法播放 · 點此恢復</string>
+    <string name="mini_player_failed_state">播放失敗</string>
+    <string name="mini_player_retry_action">重試播放</string>
+</resources>

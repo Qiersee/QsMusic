@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="eq_band_hz">%1$s Гц</string>
+    <string name="eq_band_khz">%1$s кГц</string>
+    <string name="eq_gain_db">Усиление %1$s дБ</string>
+    <string name="eq_reset_band">Сбросить эту полосу к 0 дБ</string>
+    <string name="eq_disabled_hint">Эквалайзер выключен</string>
+</resources>

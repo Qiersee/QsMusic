@@ -1352,48 +1352,40 @@ fun GlasmioMenuItem(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val columns = LocalMenuItemColumns.current
-        if (columns?.sharedSlot == true) {
+        if (columns?.icons != false && (columns?.icons == true || icon != null || systemName != null)) {
             Box(Modifier.width(20.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-                when {
-                    checked == true -> SfIcon("checkmark", null, size = 15.dp, tint = LocalGlassColors.current.content)
-                    icon != null -> icon()
-                    systemName != null -> SfIcon(systemName, null, size = 20.dp, tint = iconTint ?: if (destructive) LocalGlassColors.current.destructive else LocalGlassColors.current.content)
+                if (icon != null) {
+                    icon()
+                } else if (systemName != null) {
+                    SfIcon(systemName, null, size = 20.dp, tint = iconTint ?: if (destructive) LocalGlassColors.current.destructive else LocalGlassColors.current.content)
                 }
             }
-            Spacer(Modifier.width(10.dp))
-        } else {
-            if (checked != null || columns?.checks == true) {
-                Box(Modifier.width(18.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-                    if (checked == true) SfIcon("checkmark", null, size = 15.dp, tint = LocalGlassColors.current.content)
-                }
-                Spacer(Modifier.width(8.dp))
-            }
-            if (columns?.icons != false) {
-                Box(Modifier.width(20.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-                    if (icon != null) {
-                        icon()
-                    } else if (systemName != null) {
-                        SfIcon(systemName, null, size = 20.dp, tint = iconTint ?: if (destructive) LocalGlassColors.current.destructive else LocalGlassColors.current.content)
-                    }
-                }
-                Spacer(Modifier.width(12.dp))
-            }
+            Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(
                 title, style = IosTypography.body.copy(fontSize = 15.sp),
-                fontWeight = fontWeight, maxLines = if ('\n' in title) 2 else 1, overflow = TextOverflow.Ellipsis,
+                fontWeight = fontWeight, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 color = if (destructive) LocalGlassColors.current.destructive else LocalGlassColors.current.content,
             )
             subtitle?.let {
                 Text(
                     it, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
                     color = LocalGlassColors.current.secondaryContent,
                 )
             }
         }
-        trailing?.invoke()
+        if (columns?.checks == true || checked != null) {
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.width(18.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+                if (checked == true) SfIcon("checkmark", null, size = 15.dp, tint = LocalGlassColors.current.accent)
+            }
+        }
+        if (trailing != null) {
+            Spacer(Modifier.width(8.dp))
+            trailing.invoke()
+        }
     }
 }
 

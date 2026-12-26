@@ -185,7 +185,6 @@ private class VocalPainter(
             LyricAlignment.End -> AndroidLayout.Alignment.ALIGN_OPPOSITE
             LyricAlignment.Center -> AndroidLayout.Alignment.ALIGN_CENTER
         }
-        // 语义断行——优先识别长歌词中的空格与标点，结合词典/逐词边界避免把词拆成两行，同时保持美观均衡。
         val broken = if (bidi) null else LyricLineBreaker.layout(
             text = origText,
             maxWidth = width.coerceAtLeast(1).toFloat(),
@@ -421,35 +420,17 @@ private class VocalPainter(
                 if (hold > .001f) {
                     val weight = hold * (if (r.range.last) 1f else .88f)
                     val shift = if (powerSaving) 0f else em * holdDrift(age) * weight
-                    val scale = 1f + weight * (.087f / (r.width / em).coerceAtLeast(1f))
-                    val cx = (r.left + r.right) * .5f
-                    val cy = baseline - em * .37f
                     val surface = canvas.save()
-                    canvas.translate(shift * .48f, shift - em * .046f * weight)
-                    canvas.scale(scale, scale, cx, cy)
+                    canvas.translate(0f, shift - em * .046f * weight)
                     if (!powerSaving) glow(canvas, r, baseline, weight)
                     drawRun(canvas, r, r.until, baseline)
                     canvas.restoreToCount(surface)
                     i++
                 } else {
-                    // Coalesce stationary runs on either side of the moving edge.
-                    var last = i
-                    if (motion && paint.shader == null && (rise == 0f || rise == 1f) && (lit == 0f || lit == 1f)) {
-                        while (last + 1 < runs.size) {
-                            val next = runs[last + 1]
-                            if (next.row != r.row || next.face != r.face || next.from != runs[last].until) break
-                            val w = next.range.word
-                            if (lit == 0f && rise == 0f) {
-                                if (w.startMs <= time || sweep && head > next.sweepAxis - feather * .5f) break
-                            } else if (lit == 1f && rise == 1f) {
-                                if (time - w.startMs < w.durationMs.coerceAtLeast(100) + 360 ||
-                                    sweep && head < next.sweepAxis + next.width + feather * .5f) break
-                            } else break
-                            last++
-                        }
-                    }
-                    drawRun(canvas, r, runs[last].until, baseline)
-                    i = last + 1
+                    // Keep shaping boundaries and each run’s measured x identical on every frame.
+                    // Merging a changing prefix alters subpixel advances and kerning at the sweep edge.
+                    drawRun(canvas, r, r.until, baseline)
+                    i++
                 }
                 paint.shader = null
             }

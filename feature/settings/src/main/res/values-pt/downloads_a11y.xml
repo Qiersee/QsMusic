@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="download_cancel_for">Cancelar download “%1$s”</string>
+    <string name="download_state_waiting">Aguardando</string>
+    <string name="download_state_progress">%1$d%%</string>
+    <string name="download_state_indeterminate">Em andamento</string>
+    <string name="download_cancel_done">Download “%1$s” cancelado</string>
+    <string name="download_cancel_already_done">“%1$s” já foi concluído; arquivo mantido</string>
+    <string name="download_cancel_failed">Não foi possível cancelar “%1$s”</string>
+    <string name="download_retry_for">Tentar novamente o download “%1$s”</string>
+</resources>

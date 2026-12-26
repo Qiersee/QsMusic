@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="queue_clear_others">
+        <item quantity="one">Retirer %d autre titre</item>
+        <item quantity="other">Retirer %d autres titres</item>
+    </plurals>
+    <string name="queue_clear_others_short">Retirer les autres</string>
+    <plurals name="queue_clear_confirm_title">
+        <item quantity="one">Retirer %d autre titre ?</item>
+        <item quantity="other">Retirer %d autres titres ?</item>
+    </plurals>
+    <string name="queue_clear_keep_playing_named">Le titre actuel « %1$s » et sa progression restent inchangés.</string>
+    <string name="queue_clear_keep_playing_unnamed">Le titre actuel et sa progression restent inchangés.</string>
+    <string name="queue_clear_keep_paused_named">Le titre actuel « %1$s » reste en pause à sa position actuelle.</string>
+    <string name="queue_clear_keep_paused_unnamed">Le titre actuel reste en pause à sa position actuelle.</string>
+    <plurals name="queue_clear_confirm_button">
+        <item quantity="one">Retirer %d</item>
+        <item quantity="other">Retirer %d</item>
+    </plurals>
+    <string name="queue_clear_changed">La file d’attente a changé. Veuillez confirmer à nouveau.</string>
+    <string name="queue_clear_unavailable">Impossible de modifier la file d’attente pour le moment.</string>
+    <string name="queue_clear_failed">Suppression incomplète. La file d’attente a été actualisée.</string>
+    <plurals name="queue_clear_done">
+        <item quantity="one">%d autre titre retiré</item>
+        <item quantity="other">%d autres titres retirés</item>
+    </plurals>
+</resources>

@@ -25,6 +25,7 @@ import androidx.activity.result.contract.ActivityResultContract
 class QqLoginActivity : ComponentActivity() {
     private var web: WebView? = null
     private var done = false
+    private var rejected = emptySet<String>()
     private val handler = Handler(Looper.getMainLooper())
     private val cookiePoller = object : Runnable {
         override fun run() {
@@ -48,6 +49,9 @@ class QqLoginActivity : ComponentActivity() {
         }
         val cm = CookieManager.getInstance()
         cm.setAcceptCookie(true)
+        if (intent.getBooleanExtra(EXTRA_EXPIRED, false)) {
+            rejected = app.qsmusic.core.data.qq.QqSession.musicKeys(headers(cm))
+        }
 
         val view = WebView(this).apply {
             settings.javaScriptEnabled = true
@@ -69,7 +73,6 @@ class QqLoginActivity : ComponentActivity() {
                     isUserGesture: Boolean,
                     resultMsg: Message?,
                 ): Boolean {
-
                     val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
                     val temp = WebView(this@QqLoginActivity).apply {
                         webViewClient = object : WebViewClient() {
@@ -134,33 +137,15 @@ class QqLoginActivity : ComponentActivity() {
         return true
     }
 
+    private fun headers(cm: CookieManager) =
+        listOf("https://u.y.qq.com", "https://y.qq.com").map { cm.getCookie(it).orEmpty() }
+
     private fun checkCookies() {
+        if (done) return
         val cm = CookieManager.getInstance()
-        val sources = listOf("https://y.qq.com", "https://u.y.qq.com", "https://qq.com")
-        val merged = linkedMapOf<String, String>()
-        for (domain in sources) {
-            val raw = cm.getCookie(domain).orEmpty()
-            if (raw.isBlank()) continue
-            raw.split(";").forEach { part ->
-                val idx = part.indexOf('=')
-                if (idx > 0) {
-                    val k = part.substring(0, idx).trim()
-                    val v = part.substring(idx + 1).trim()
-                    if (v.isNotBlank()) merged[k] = v
-                }
-            }
-        }
-        val uin = merged["uin"]?.takeIf { it.isNotBlank() && it != "0" }
-            ?: merged["wxuin"]?.takeIf { it.isNotBlank() && it != "0" }
-            ?: merged["p_uin"]?.takeIf { it.isNotBlank() && it != "0" }
-            ?: return
-        val key = merged["qqmusic_key"]?.takeIf { it.isNotBlank() }
-            ?: merged["qm_keyst"]?.takeIf { it.isNotBlank() }
-            ?: return
-        if (key.length < 10) return
+        val (cookie, uin) = app.qsmusic.core.data.qq.QqSession.read(headers(cm), rejected) ?: return
         cm.flush()
-        val cookieString = merged.entries.joinToString("; ") { "${it.key}=${it.value}" }
-        deliver(cookieString, uin)
+        deliver(cookie, uin)
     }
 
     private fun deliver(cookie: String, uin: String) {
@@ -185,9 +170,9 @@ class QqLoginActivity : ComponentActivity() {
 
     data class Result(val cookie: String, val uin: String, val rendererGone: Boolean = false)
 
-    class Contract : ActivityResultContract<Unit, Result?>() {
-        override fun createIntent(context: Context, input: Unit): Intent =
-            Intent(context, QqLoginActivity::class.java)
+    class Contract : ActivityResultContract<Boolean, Result?>() {
+        override fun createIntent(context: Context, input: Boolean): Intent =
+            Intent(context, QqLoginActivity::class.java).putExtra(EXTRA_EXPIRED, input)
 
         override fun parseResult(resultCode: Int, intent: Intent?): Result? = when (resultCode) {
             Activity.RESULT_OK -> {
@@ -205,6 +190,7 @@ class QqLoginActivity : ComponentActivity() {
         private const val LOGIN_URL = "https://y.qq.com/"
         private const val DESKTOP_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        private const val EXTRA_EXPIRED = "expired"
         private const val EXTRA_COOKIE = "cookie"
         private const val EXTRA_UIN = "uin"
         private const val RESULT_RENDERER_GONE = Activity.RESULT_FIRST_USER + 1

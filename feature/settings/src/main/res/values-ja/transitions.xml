@@ -1,0 +1,4 @@
+<resources>
+    <string name="playlist_appearance">プレイリストの外観</string>
+    <string name="track_blur">曲の切り替え時にぼかす</string>
+</resources>

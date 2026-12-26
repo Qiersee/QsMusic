@@ -1,5 +1,6 @@
 package app.qsmusic.core.designsystem.component
 
+import app.qsmusic.core.designsystem.component.qsTap
 import app.qsmusic.core.designsystem.theme.QsText as Text
 import app.qsmusic.core.model.UiText
 
@@ -10,6 +11,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -31,6 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -60,11 +63,18 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -146,12 +156,13 @@ private fun GlassSurface(
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
     enabled: Boolean = true,
+    disabledReason: String? = null,
     @Suppress("UNUSED_PARAMETER") swell: Float = 0.08f,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val glasmio = glasmioBackdropOf(backdrop)
     if (glasmio != null) {
-        GlasmioGlassSurface(glasmio, onTap, modifier, contentDescription, enabled, content = content)
+        GlasmioGlassSurface(glasmio, onTap, modifier, contentDescription, enabled, disabledReason = disabledReason, content = content)
         return
     }
     val colors = Qs.colors
@@ -159,11 +170,12 @@ private fun GlassSurface(
     val highlight = remember(scope) { InteractiveHighlight(scope) }
     val haptic = LocalHapticFeedback.current
     val latestTap by rememberUpdatedState(onTap)
+    val latestEnabled by rememberUpdatedState(enabled)
     val rimAlpha = if (colors.isDark) 0.14f else 0.45f
     val tint = (if (android.os.Build.VERSION.SDK_INT < 31) colors.background.copy(alpha = 0.90f) else colors.glassTint).glassTone(LocalGlassLevel.current)
     Box(
         modifier
-            .heightIn(min = 44.dp)
+            .heightIn(min = 48.dp)
             .drawBackdrop(
                 backdrop = backdrop,
                 shape = { Capsule() },
@@ -202,20 +214,48 @@ private fun GlassSurface(
                 shadow = { Shadow(alpha = 0.35f) },
                 onDrawSurface = { drawRect(tint) },
             )
+            .qsFocusRing(Capsule())
+            .onKeyEvent { ev ->
+                if (!latestEnabled || ev.type != KeyEventType.KeyUp) return@onKeyEvent false
+                if (ev.key == Key.Enter || ev.key == Key.NumPadEnter || ev.key == Key.Spacebar || ev.key == Key.DirectionCenter) {
+                    dispatchControlActivation(
+                        enabled = latestEnabled,
+                        fromTouch = false,
+                        onActivate = { latestTap(Offset.Zero, IntSize.Zero) },
+                    ).executed
+                } else false
+            }
+            .focusable(enabled = enabled)
             .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
+                if (!enabled) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false).consume()
+                    }
+                    return@pointerInput
+                }
                 detectTapGestures(
                     onTap = { offset ->
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        latestTap(offset, size)
+                        dispatchControlActivation(
+                            enabled = latestEnabled,
+                            fromTouch = true,
+                            onActivate = { latestTap(offset, size) },
+                            onHaptic = { haptic.qsTap() },
+                        )
                     },
                 )
             }
             .then(if (enabled) highlight.modifier.then(highlight.gestureModifier) else Modifier)
-            .semantics {
+            .semantics(mergeDescendants = true) {
                 role = Role.Button
                 contentDescription?.let { this.contentDescription = it }
-                onClick { latestTap(Offset.Zero, IntSize.Zero); true }
+                if (!enabled) {
+                    disabled()
+                    disabledReason?.let { stateDescription = it }
+                } else {
+                    onClick {
+                        dispatchIfEnabled(latestEnabled) { latestTap(Offset.Zero, IntSize.Zero) }
+                    }
+                }
             }
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f },
         contentAlignment = Alignment.Center,
@@ -235,6 +275,7 @@ fun ExpandableGlassSearch(
     placeholder: String = UiText.Search(),
     tint: Color = Qs.colors.label,
     onSearch: () -> Unit = {},
+    refocusAfterClear: Boolean = true,
 ) {
     val width by animateDpAsState(
         targetValue = if (expanded) maxWidth else 44.dp,
@@ -246,21 +287,32 @@ fun ExpandableGlassSearch(
         if (expanded) runCatching { focusRequester.requestFocus() }
     }
     val colors = Qs.colors
+    val darkTint = app.qsmusic.core.designsystem.theme.QsColorContrast.relativeLuminance(tint) > 0.45
+    // A floating button has a bounded screen behind it. Never let the icon fill that height.
+    val capsule = Modifier.width(width.coerceIn(44.dp, maxWidth.coerceAtLeast(44.dp)))
+        .then(if (expanded) Modifier.heightIn(min = 44.dp) else Modifier.height(44.dp))
     val body: @Composable BoxScope.() -> Unit = {
-        ExpandableGlassSearchBody(expanded, query, onQueryChange, onExpandedChange, placeholder, tint, onSearch, focusRequester)
+        ExpandableGlassSearchBody(expanded, query, onQueryChange, onExpandedChange, placeholder, tint, darkTint, onSearch, focusRequester, refocusAfterClear)
     }
     val glasmio = glasmioBackdropOf(backdrop)
     if (glasmio != null) {
-        GlasmioGlassSurface(
-            glasmio,
-            onTap = { _, _ -> if (!expanded) onExpandedChange(true) },
-            modifier = modifier.width(width).height(44.dp),
-            contentDescription = if (expanded) null else UiText.Search(),
-            enabled = true,
-            clickable = !expanded,
-            contentAlignment = Alignment.CenterStart,
-            content = body,
-        )
+        Box(
+            modifier = modifier
+                .heightIn(min = 48.dp)
+                .then(if (!expanded) Modifier.widthIn(min = 48.dp) else Modifier),
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            GlasmioGlassSurface(
+                glasmio,
+                onTap = { _, _ -> if (!expanded) onExpandedChange(true) },
+                modifier = capsule,
+                contentDescription = if (expanded) null else UiText.Search(),
+                enabled = true,
+                clickable = !expanded,
+                contentAlignment = Alignment.CenterStart,
+                content = body,
+            )
+        }
         return
     }
     val scope = rememberCoroutineScope()
@@ -268,50 +320,56 @@ fun ExpandableGlassSearch(
     val rimAlpha = if (colors.isDark) 0.14f else 0.45f
     val surfaceTint = (if (android.os.Build.VERSION.SDK_INT < 31) colors.background.copy(alpha = 0.90f) else colors.glassTint).glassTone(LocalGlassLevel.current)
     Box(
-        modifier
-            .width(width)
-            .height(44.dp)
-            .drawBackdrop(
-                backdrop = backdrop,
-                shape = { Capsule() },
-                effects = {
-                    vibrancy()
-                    blur(2f.dp.toPx())
-                    lens(12f.dp.toPx(), 24f.dp.toPx())
-                },
-                layerBlock = if (!expanded) {
-                    {
-                        val w = size.width
-                        val h = size.height
-                        val progress = highlight.pressProgress
-                        val scale = lerp(1f, 1f + 4f.dp.toPx() / h, progress)
-                        val maxOffset = size.minDimension
-                        val initialDerivative = 0.05f
-                        val offset = highlight.offset
-                        translationX = maxOffset * tanh(initialDerivative * offset.x / maxOffset)
-                        translationY = maxOffset * tanh(initialDerivative * offset.y / maxOffset)
-                        val maxDragScale = 4f.dp.toPx() / h
-                        val offsetAngle = atan2(offset.y, offset.x)
-                        scaleX = scale + maxDragScale * abs(cos(offsetAngle) * offset.x / size.maxDimension) * (w / h).fastCoerceAtMost(1f)
-                        scaleY = scale + maxDragScale * abs(sin(offsetAngle) * offset.y / size.maxDimension) * (h / w).fastCoerceAtMost(1f)
-                    }
-                } else null,
-                highlight = { Highlight.Default.copy(alpha = rimAlpha) },
-                shadow = { Shadow(alpha = 0.35f) },
-                onDrawSurface = { drawRect(surfaceTint) },
-            )
-            .clip(CircleShape)
-            .then(
-                if (!expanded) {
-                    Modifier
-                        .clickable(interactionSource = null, indication = null) { onExpandedChange(true) }
-                        .then(highlight.modifier)
-                        .then(highlight.gestureModifier)
-                } else Modifier,
-            ),
-        contentAlignment = Alignment.CenterStart,
-        content = body,
-    )
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .then(if (!expanded) Modifier.widthIn(min = 48.dp) else Modifier),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        Box(
+            capsule
+                .drawBackdrop(
+                    backdrop = backdrop,
+                    shape = { Capsule() },
+                    effects = {
+                        vibrancy()
+                        blur(2f.dp.toPx())
+                        lens(12f.dp.toPx(), 24f.dp.toPx())
+                    },
+                    layerBlock = if (!expanded) {
+                        {
+                            val w = size.width
+                            val h = size.height
+                            val progress = highlight.pressProgress
+                            val scale = lerp(1f, 1f + 4f.dp.toPx() / h, progress)
+                            val maxOffset = size.minDimension
+                            val initialDerivative = 0.05f
+                            val offset = highlight.offset
+                            translationX = maxOffset * tanh(initialDerivative * offset.x / maxOffset)
+                            translationY = maxOffset * tanh(initialDerivative * offset.y / maxOffset)
+                            val maxDragScale = 4f.dp.toPx() / h
+                            val offsetAngle = atan2(offset.y, offset.x)
+                            scaleX = scale + maxDragScale * abs(cos(offsetAngle) * offset.x / size.maxDimension) * (w / h).fastCoerceAtMost(1f)
+                            scaleY = scale + maxDragScale * abs(sin(offsetAngle) * offset.y / size.maxDimension) * (h / w).fastCoerceAtMost(1f)
+                        }
+                    } else null,
+                    highlight = { Highlight.Default.copy(alpha = rimAlpha) },
+                    shadow = { Shadow(alpha = 0.35f) },
+                    onDrawSurface = { drawRect(surfaceTint) },
+                )
+                .clip(CircleShape)
+                .then(
+                    if (!expanded) {
+                        Modifier
+                            .qsFocusRing(CircleShape, onDark = darkTint)
+                            .clickable(interactionSource = null, indication = null, role = Role.Button) { onExpandedChange(true) }
+                            .then(highlight.modifier)
+                            .then(highlight.gestureModifier)
+                    } else Modifier,
+                ),
+            contentAlignment = Alignment.CenterStart,
+            content = body,
+        )
+    }
 }
 
 @Composable
@@ -322,24 +380,46 @@ private fun BoxScope.ExpandableGlassSearchBody(
     onExpandedChange: (Boolean) -> Unit,
     placeholder: String,
     tint: Color,
+    darkSurface: Boolean,
     onSearch: () -> Unit,
     focusRequester: FocusRequester,
+    refocusAfterClear: Boolean,
 ) {
+    val trailingAction = resolveExpandableSearchTrailingAction(query)
+    val trailingLabel = when (trailingAction) {
+        ExpandableSearchTrailingAction.Clear -> UiText.Clear()
+        ExpandableSearchTrailingAction.Collapse -> androidx.compose.ui.res.stringResource(R.string.search_collapse)
+    }
+    val palette = app.qsmusic.core.designsystem.theme.qsColorsForSurface(isDark = darkSurface)
     run {
         if (!expanded) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(44.dp), contentAlignment = Alignment.Center) {
                 Icon(painterResource(R.drawable.ic_search), UiText.Search(), tint = tint, modifier = Modifier.size(21.dp))
             }
         } else {
             Row(
-                Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .padding(start = 12.dp, end = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(painterResource(R.drawable.ic_search), null, tint = tint.copy(alpha = 0.72f), modifier = Modifier.size(18.dp))
+                Icon(painterResource(R.drawable.ic_search), null, tint = tint.copy(alpha = 0.78f), modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Box(Modifier.weight(1f)) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
                     if (query.isEmpty()) {
-                        Text(placeholder, color = tint.copy(alpha = 0.5f), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                        Text(
+                            placeholder,
+                            color = tint.copy(alpha = 0.72f),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
                     }
                     BasicTextField(
                         value = query,
@@ -347,24 +427,36 @@ private fun BoxScope.ExpandableGlassSearchBody(
                         singleLine = true,
                         visualTransformation = app.qsmusic.core.designsystem.theme.inputFonts(),
                         textStyle = MaterialTheme.typography.bodyMedium.copy(color = tint),
-                        cursorBrush = SolidColor(Qs.colors.accent),
+                        cursorBrush = SolidColor(palette.action),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { onSearch() }),
                         modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
                     )
                 }
-                Icon(
-                    painterResource(R.drawable.ic_close),
-                    contentDescription = UiText.CloseSearch(),
-                    tint = tint.copy(alpha = 0.72f),
+                Box(
                     modifier = Modifier
+                        .size(44.dp)
                         .clip(CircleShape)
-                        .clickable {
-                            if (query.isNotEmpty()) onQueryChange("") else onExpandedChange(false)
+                        .qsFocusRing(CircleShape, onDark = darkSurface)
+                        .clickable(role = Role.Button) {
+                            when (trailingAction) {
+                                ExpandableSearchTrailingAction.Clear -> {
+                                    onQueryChange("")
+                                    if (refocusAfterClear) runCatching { focusRequester.requestFocus() }
+                                }
+                                ExpandableSearchTrailingAction.Collapse -> onExpandedChange(false)
+                            }
                         }
-                        .padding(4.dp)
-                        .size(16.dp),
-                )
+                        .semantics { contentDescription = trailingLabel },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_close),
+                        contentDescription = null,
+                        tint = tint.copy(alpha = 0.78f),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
             }
         }
     }
@@ -392,7 +484,7 @@ fun GlassTextButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    color: Color = Qs.colors.accent,
+    color: Color = Qs.colors.action,
     icon: Int? = null,
 ) {
     GlassButton(backdrop, onClick, modifier, contentDescription = text) {
@@ -476,7 +568,11 @@ fun GlassPage(
     val chrome by animateFloatAsState(if (titleVisible) 1f else 0f, tween(220), label = "glassPageChrome")
     val tinted = background != Qs.colors.background && background.luminance() < 0.35f
     if (tinted) PageTint.Register(background)
-    val barColors = if (tinted) DarkQsColors.copy(glassTint = background.copy(alpha = 0.16f)) else Qs.colors
+    val barColors = if (tinted) {
+        app.qsmusic.core.designsystem.theme.qsColorsForSurface(isDark = true).copy(glassTint = background.copy(alpha = 0.16f))
+    } else {
+        Qs.colors
+    }
     val inner = PaddingValues(
         top = if (fullBleed) 0.dp else statusTop + GlassPageBarHeight,
         bottom = contentPadding.calculateBottomPadding(),

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="slider_playback_progress">재생 위치</string>
+    <string name="slider_playback_state">%2$s 중 %1$s</string>
+    <string name="slider_seek_unavailable">탐색할 수 없음</string>
+    <string name="slider_time_sec">%1$d초</string>
+    <string name="slider_time_min_sec">%1$d분 %2$d초</string>
+    <string name="slider_time_hour_min_sec">%1$d시간 %2$d분 %3$d초</string>
+    <string name="slider_media_volume">미디어 음량</string>
+    <string name="slider_volume_step">%2$d단계 중 %1$d단계</string>
+    <string name="slider_volume_fixed">고정 음량 기기</string>
+    <string name="slider_vocals_label">보컬 음량</string>
+    <string name="slider_accompaniment_label">반주 음량</string>
+    <string name="slider_vocal_disabled">보컬 분리가 꺼져 있음</string>
+</resources>

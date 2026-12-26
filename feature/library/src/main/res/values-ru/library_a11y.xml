@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_more_actions">Другие действия</string>
+    <string name="library_more_actions_for">Другие действия для «%1$s»</string>
+    <string name="library_edit">Изменить</string>
+    <string name="library_move_earlier">Переместить раньше</string>
+    <string name="library_move_later">Переместить позже</string>
+    <string name="library_move_up">Переместить вверх</string>
+    <string name="library_move_down">Переместить вниз</string>
+    <string name="library_position_of">Позиция %1$d из %2$d</string>
+    <string name="library_moved_to">Перемещено на позицию %1$d из %2$d</string>
+</resources>

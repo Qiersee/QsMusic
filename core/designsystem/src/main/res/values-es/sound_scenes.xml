@@ -1,0 +1,19 @@
+<resources>
+    <string name="scene_title">Efectos de sonido</string>
+    <string name="scene_mix">Mezcla</string>
+    <string name="scene_vocal">Voz</string>
+    <string name="scene_backing">Fondo</string>
+    <string name="scene_room">Sala</string>
+    <string name="scene_hall">Auditorio</string>
+    <string name="scene_air">Etéreo</string>
+    <string name="scene_echo">Eco</string>
+    <string name="scene_warm">Cálido</string>
+    <string name="scene_clear">Nítido</string>
+    <string name="scene_intensity">Intensidad</string>
+    <string name="scene_master">Todos los efectos</string>
+    <string name="scene_scope">Aplicar a</string>
+    <string name="scene_global">Todas</string>
+    <string name="scene_track">Esta canción</string>
+    <string name="scene_remember">Recordar los ajustes de esta canción y mantener los efectos activos</string>
+    <string name="scene_preset">Ajuste</string>
+</resources>

@@ -1,0 +1,17 @@
+<resources>
+    <string name="confirm_queue_clear">确认清除</string>
+    <string name="release_published">新版本已发布 · %1$s</string>
+    <string name="recovery_title_missing">未找到这首歌</string>
+    <string name="release_empty">没有提供更新说明</string>
+    <string name="help_network">检查网络连接，切换 Wi-Fi 或移动数据后重试。</string>
+    <string name="help_timeout">平台响应超时。稍后重新加载，或切换音源继续播放。</string>
+    <string name="help_auth">在设置中登录对应音乐平台，再返回播放。</string>
+    <string name="help_expired">登录状态已失效。请在账号设置中重新登录。</string>
+    <string name="help_permission">在系统设置中允许读取音频，或重新选择本地文件。</string>
+    <string name="help_limit">请求次数过多。请稍等一会再试，避免连续点击。</string>
+    <string name="help_server">平台服务暂时不可用。可先切换音源，稍后再试。</string>
+    <string name="help_missing">歌曲可能已下架或移动。重新搜索歌曲，或检查本地文件位置。</string>
+    <string name="help_unsupported">当前音源或格式无法播放。请更换音源或降低音质。</string>
+    <string name="help_parse">无法解析音频。重新加载歌曲，或改用其他音质。</string>
+    <string name="help_unknown">重新加载歌曲。若仍然失败，请查看日志并在反馈中说明操作步骤。</string>
+</resources>

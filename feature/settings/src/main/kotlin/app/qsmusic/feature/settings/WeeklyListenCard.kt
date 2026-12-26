@@ -1,5 +1,11 @@
 package app.qsmusic.feature.settings
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
+import app.qsmusic.core.designsystem.component.qsTick
 import app.qsmusic.core.designsystem.theme.QsText as Text
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
@@ -81,7 +87,7 @@ internal fun WeeklyListenCard(
 ) {
     val isDark = Qs.colors.isDark
     val cardBg = if (isDark) Qs.colors.secondaryBackground else Qs.colors.background
-    val accent = Qs.colors.accent
+    val accent = Qs.colors.controlTint
     val haptic = LocalHapticFeedback.current
 
     val days = remember(summary.days) {
@@ -104,19 +110,19 @@ internal fun WeeklyListenCard(
 
     val activeDay = days.getOrElse(selectedIndex) { days.first() }
     val chartMaxMs = remember(days) { computeNiceScaleMaxMs(days.maxOfOrNull { it.listenMs } ?: 0L) }
-    val scaleLabel = remember(chartMaxMs) { formatScaleLabel(chartMaxMs) }
-    val locale = remember { Locale.getDefault() }
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val scaleLabel = remember(chartMaxMs, locale) { formatScaleLabel(chartMaxMs, locale) }
+    val dateFormat = remember(locale) {
+        DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.FULL).withLocale(locale)
+    }
 
-    val flowTransition = rememberInfiniteTransition(label = "weeklyTopGlow")
-    val flowPhase by flowTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 14_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "weeklyTopGlowPhase",
-    )
+    val glow = if (app.qsmusic.core.designsystem.component.rememberReducedMotion()) null else {
+        rememberInfiniteTransition(label = "weeklyTopGlow").animateFloat(
+            initialValue = 0f, targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(tween(14_000, easing = LinearEasing), RepeatMode.Restart),
+            label = "weeklyTopGlowPhase",
+        )
+    }
 
     Column(
         modifier = modifier
@@ -124,6 +130,7 @@ internal fun WeeklyListenCard(
             .clip(RoundedCornerShape(22.dp))
             .background(cardBg)
             .drawBehind {
+                val flowPhase = glow?.value ?: 0f
                 val w = size.width
                 val h = size.height
                 val primaryAlpha = if (isDark) 0.14f else 0.085f
@@ -214,7 +221,7 @@ internal fun WeeklyListenCard(
                     UiText.Today()
                 } else {
                     val weekday = activeDay.date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
-                    val md = activeDay.date.format(DateTimeFormatter.ofPattern("M/d", locale))
+                    val md = activeDay.date.format(DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(locale, "Md"), locale))
                     "$weekday · $md"
                 }
                 Box(
@@ -317,15 +324,26 @@ internal fun WeeklyListenCard(
                         day.date.dayOfWeek.getDisplayName(TextStyle.NARROW, locale)
                     }
 
+                    val dayLabel = day.date.format(dateFormat)
+                    val duration = when {
+                        day.isFuture -> UiText.FutureDay()
+                        day.listenMs in 1..59999 -> UiText.Seconds((day.listenMs / 1000L).coerceAtLeast(1L))
+                        else -> UiText.Minutes(day.listenMs / 60000L)
+                    }
                     Column(
                         modifier = Modifier
                             .weight(1f)
+                            .semantics {
+                                contentDescription = "$dayLabel · $duration"
+                                selected = isSelected
+                            }
                             .clickable(
+                                role = Role.Button,
                                 enabled = !day.isFuture,
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                             ) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (!isSelected) haptic.qsTick()
                                 selectedIndex = index
                             },
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -375,6 +393,7 @@ internal fun WeeklyListenCard(
 
                         Text(
                             text = weekdayShort,
+                            modifier = Modifier.clearAndSetSemantics { },
                             fontSize = 12.sp,
                             fontWeight = if (day.isToday || isSelected) FontWeight.SemiBold else FontWeight.Normal,
                             color = labelColor,
@@ -523,13 +542,8 @@ private fun computeNiceScaleMaxMs(maxMs: Long): Long {
     return niceMins * 60_000L
 }
 
-private fun formatScaleLabel(ms: Long): String {
+private fun formatScaleLabel(ms: Long, locale: Locale): String {
     val mins = ms / 60_000L
-    return if (mins >= 60L && mins % 60L == 0L) {
-        "${mins / 60L}h"
-    } else if (mins >= 60L) {
-        String.format(Locale.US, "%.1fh", mins / 60f)
-    } else {
-        "${mins}m"
-    }
+    val number = java.text.NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 1 }
+    return if (mins < 60) UiText.Minutes(number.format(mins)) else UiText.Hours(number.format(mins / 60.0))
 }

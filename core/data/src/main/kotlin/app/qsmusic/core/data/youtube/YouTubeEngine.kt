@@ -1,6 +1,7 @@
 package app.qsmusic.core.data.youtube
 
-import app.qsmusic.core.model.UiText
+import app.qsmusic.core.model.DiagnosticDetail
+import app.qsmusic.core.model.FailureKind
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -32,8 +33,8 @@ class YouTubeEngine @Inject constructor(
     private val _playback = MutableStateFlow(SpotifyPlayback())
     val playback: StateFlow<SpotifyPlayback> = _playback
 
-    private val _error = MutableStateFlow<String?>(null)
-    val error: StateFlow<String?> = _error
+    private val _error = MutableStateFlow<DiagnosticDetail?>(null)
+    val error: StateFlow<DiagnosticDetail?> = _error
 
     fun clearError() { _error.value = null }
 
@@ -58,7 +59,7 @@ class YouTubeEngine @Inject constructor(
     fun stalled() {
         wantsSound = false
         startedTrackId = null
-        _error.value = "YouTube Music: " + UiText.PlaybackInterruptedCheckYourConnectionAndRetry()
+        _error.value = DiagnosticDetail(kind = FailureKind.Timeout)
     }
 
     fun play(trackId: String, positionMs: Long) {
@@ -119,6 +120,11 @@ class YouTubeEngine @Inject constructor(
             userAgentString = UA
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
+        if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            androidx.webkit.WebViewCompat.addDocumentStartJavaScript(
+                view, EARLY_AUDIO, setOf("https://music.youtube.com")
+            )
+        }
         view.webViewClient = object : WebViewClient() {
             private fun install(view: WebView, url: String) {
                 if (web !== view || !url.startsWith("https://music.youtube.com/") ||
@@ -132,7 +138,7 @@ class YouTubeEngine @Inject constructor(
             override fun onPageFinished(view: WebView, url: String) = install(view, url)
 
             override fun onReceivedError(view: WebView, request: android.webkit.WebResourceRequest, error: android.webkit.WebResourceError) {
-                if (request.isForMainFrame) _error.value = "YouTube Music: " + UiText.ConnectionFailed()
+                if (request.isForMainFrame) _error.value = DiagnosticDetail(kind = FailureKind.Network)
             }
 
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
@@ -177,7 +183,11 @@ class YouTubeEngine @Inject constructor(
         fun onError(message: String) {
             if (web !== owner || wantedTrackId == null) return
             Log.w(TAG, "error: $message")
-            _error.value = "YouTube Music: " + UiText.PlaybackFailed() + " (" + message + ")"
+            _error.value = DiagnosticDetail(kind = when (message.trim()) {
+                "100" -> FailureKind.NotFound
+                "5", "101", "150" -> FailureKind.Unsupported
+                else -> FailureKind.Unknown
+            })
         }
     }
 
@@ -185,11 +195,23 @@ class YouTubeEngine @Inject constructor(
         private const val TAG = "YouTubeEngine"
         const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
+        val EARLY_AUDIO = """
+            (function () {
+              if (window !== window.top) return;
+              function guard(e) {
+                if (e.target && e.target.tagName === 'VIDEO' && !window.qsytInstalled) e.target.muted = true;
+              }
+              ['loadstart','loadedmetadata','play','playing'].forEach(function (name) {
+                document.addEventListener(name, guard, true);
+              });
+            })();
+        """.trimIndent()
+
         val CONTROL = """
             (function () {
               if (window.qsytInstalled) return;
               window.qsytInstalled = true;
-              function vid() { return document.querySelector('video'); }
+              function vid() { return document.querySelector('#movie_player video.html5-main-video') || document.querySelector('video'); }
               function mp() { var p = document.getElementById('movie_player'); return (p && p.seekTo && p.playVideo) ? p : null; }
               function seekTo(ms) { var p = mp(); if (p) p.seekTo(ms / 1000, true); else { var v = vid(); if (v) v.currentTime = ms / 1000; } }
               function applyGain(v) {
@@ -201,24 +223,51 @@ class YouTubeEngine @Inject constructor(
               function dead() { var v = vid(); return !v || (!v.src && v.readyState === 0); }
               function reopen() { var w = window.qsytWant; var id = (w && w.id) || curId(); if (id) location.href = 'https://music.youtube.com/watch?v=' + id; }
               function curId() { try { return new URLSearchParams(location.search).get('v') || ''; } catch (e) { return ''; } }
-              function ad() { return !!document.querySelector('.ad-showing, .ad-interrupting'); }
-              var applied = null;
+              var applied = null, observed = null, retry = 0, wasAd = false, lastSkip = -Infinity;
+              var watch = new MutationObserver(function () { tick(); });
               function tick() {
                 var v = vid();
-                applyGain(v);
                 if (!v) return;
-                if (ad()) {
-                  v.muted = true;
-                  try { if (isFinite(v.duration) && v.duration > 0) v.currentTime = v.duration; } catch (e) {}
-                  var skip = document.querySelector('.ytp-ad-skip-button, .ytp-skip-ad-button, .ytp-ad-skip-button-modern');
-                  if (skip) skip.click();
+                var player = document.getElementById('movie_player');
+                if (player !== observed) {
+                  watch.disconnect();
+                  observed = player;
+                  if (player) watch.observe(player, { attributes: true, attributeFilter: ['class'] });
+                }
+                var w = window.qsytWant, id = curId();
+                var marker = document.querySelector('.ytp-ad-player-overlay-instream-info');
+                var ad = !!document.querySelector('.ad-showing, .ad-interrupting') ||
+                  !!(marker && marker.getClientRects().length && getComputedStyle(marker).visibility === 'visible');
+                var mediaId = '';
+                try { mediaId = player && player.getVideoData && player.getVideoData().video_id || ''; } catch (_) {}
+                if (ad) {
+                  wasAd = true;
+                  if (!v.muted) v.muted = true;
+                  if (performance.now() - lastSkip > 500) {
+                    lastSkip = performance.now();
+                    try { if (isFinite(v.duration) && v.duration > 0) v.currentTime = v.duration; } catch (_) {}
+                    var skip = document.querySelector('.ytp-ad-skip-button, .ytp-skip-ad-button, .ytp-ad-skip-button-modern');
+                    if (skip && !skip.disabled) skip.click();
+                  }
                   return;
                 }
-                v.muted = false;
-                var w = window.qsytWant;
-                var id = curId();
-                if (w && w.id && id && id !== w.id) { if (!v.paused) pauseIt(); return; }
-                if (w && applied !== w && v.readyState >= 1) {
+                if (!w || !w.id || id !== w.id || (mediaId && mediaId !== w.id) || v.readyState < 1) {
+                  if (!v.muted) v.muted = true;
+                  if (w && id && id !== w.id && !v.paused) pauseIt();
+                  return;
+                }
+                // The ad class can disappear before the video element switches sources.
+                if (wasAd) {
+                  if (retry) clearTimeout(retry);
+                  wasAd = false;
+                  retry = setTimeout(function () { retry = 0; tick(); }, 180);
+                  return;
+                }
+                if (retry) return;
+                applyGain(v);
+                if (!w.play && !v.paused) pauseIt();
+                if (v.muted && w.play) v.muted = false;
+                if (applied !== w) {
                   applied = w;
                   if (w.ms > 1500) seekTo(w.ms);
                   if (w.play) playIt(); else pauseIt();
@@ -226,7 +275,9 @@ class YouTubeEngine @Inject constructor(
                 QsYouTube.onState(v.paused, (v.currentTime || 0) * 1000, (isFinite(v.duration) ? v.duration : 0) * 1000, id);
               }
               window.qsytRefresh = tick;
-              document.addEventListener('loadedmetadata', tick, true);
+              ['loadedmetadata', 'play', 'playing', 'volumechange', 'canplay'].forEach(function (name) {
+                document.addEventListener(name, function (e) { if (e.target === vid()) tick(); }, true);
+              });
               setInterval(tick, 750);
               tick();
               window.qsyt = {

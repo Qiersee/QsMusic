@@ -1,15 +1,37 @@
 <resources>
     <string-array name="release_highlights">
-        <item>主な更新内容</item>
-        <item>Spotify Soloist</item>
-        <item>WebView を使わない新しい Spotify 再生方式で、体験を全面刷新。</item>
-        <item>ホーム画面がライトモードに対応</item>
-        <item>ラウドネス均一化の改善</item>
-        <item>以前オンにして気づいた違和感を、ようやく修正しました。</item>
-        <item>歌詞の自動改行を最適化</item>
-        <item>単語の途中で不自然に改行されなくなりました。</item>
-        <item>各所の UI をブラッシュアップ</item>
-        <item>細かな不具合を修正</item>
+        <item>主なアップデート</item>
+        <item>ボーカル分離モデル</item>
+        <item>端末の性能に合わせて2種類のコミュニティ製モデルを用意。歌声と伴奏の音量を別々に調整できます。</item>
+        <item>音響効果</item>
+        <item>強さを調整できる6種類の効果。歌声と伴奏に別々に適用し、曲ごとに保存できます。今後も追加予定です。</item>
+        <item>端末内モデルの更新</item>
+        <item>新エンジンと対応モデルを導入後、旧版を削除して容量を確保できます。</item>
+        <item>より快適なプレーヤー</item>
+        <item>曲の切り替えが自然に。前奏、後奏、長い間奏では歌詞の余白がなくなります。</item>
+        <item>ポップアップを刷新</item>
+        <item>見やすく、操作も素早く。</item>
+        <item>検索がより速く</item>
+        <item>遅いサービスを待たず、届いた結果から表示します。</item>
+        <item>使いやすいライブラリ</item>
+        <item>閲覧も編集もより簡単に。</item>
+        <item>音量の均一化を改善</item>
+        <item>また一歩進化しました。</item>
+        <item>自動音質</item>
+        <item>通信速度に合わせて滑らかに再生できる最高の音質を選びます。</item>
+        <item>より手軽な操作</item>
+        <item>よく使うボタンがすぐ目に入ります。</item>
+        <item>全体のデザインを改善</item>
+        <item>より統一感のある美しい画面に。</item>
+        <item>各サービスでの再生を改善</item>
+        <item>複数の音楽サービスで再生の問題を修正しました。</item>
+        <item>失敗時の復帰を改善</item>
+        <item>結果を残して、その場で再試行できます。</item>
+        <item>その他の改善と修正</item>
+        <item>タップして更新履歴を表示</item>
         <item>閉じる</item>
     </string-array>
+    <string name="dim_single_track">キューが1曲のとき前後の曲への移動を無効化</string>
+    <string name="full_changelog">更新履歴</string>
+    <string name="about_changelog">更新履歴</string>
 </resources>

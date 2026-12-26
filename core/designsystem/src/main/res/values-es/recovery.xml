@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_title_network">No se pudo conectar a las plataformas</string>
+    <string name="recovery_title_timeout">Tiempo de conexión agotado</string>
+    <string name="recovery_title_auth_required">Inicio de sesión requerido</string>
+    <string name="recovery_title_auth_expired">Sesión caducada</string>
+    <string name="recovery_title_permission">Se necesita permiso de audio</string>
+    <string name="recovery_title_rate_limited">Demasiadas solicitudes ahora mismo</string>
+    <string name="recovery_title_server">Servicio no disponible temporalmente</string>
+    <string name="recovery_title_unsupported">No disponible en esta fuente</string>
+    <string name="recovery_title_parse">No se pudo leer el contenido</string>
+    <string name="recovery_title_unknown">No se pudo cargar en este momento</string>
+
+    <string name="recovery_cat_network">Red</string>
+    <string name="recovery_cat_timeout">Tiempo agotado</string>
+    <string name="recovery_cat_auth_required">Inicio de sesión</string>
+    <string name="recovery_cat_auth_expired">Sesión caducada</string>
+    <string name="recovery_cat_permission">Permiso necesario</string>
+    <string name="recovery_cat_rate_limited">Límite alcanzado</string>
+    <string name="recovery_cat_server">No disponible</string>
+    <string name="recovery_cat_not_found">No encontrado</string>
+    <string name="recovery_cat_unsupported">No compatible</string>
+    <string name="recovery_cat_parse">Error de formato</string>
+    <string name="recovery_cat_unknown">No disponible</string>
+
+    <string name="recovery_retry">Reintentar</string>
+    <string name="recovery_retrying">Reintentando…</string>
+    <string name="recovery_cancel">Cancelar</string>
+    <string name="recovery_dismiss">Cerrar</string>
+    <string name="recovery_show_details">Detalles</string>
+    <string name="recovery_hide_details">Ocultar detalles</string>
+    <string name="recovery_showing_saved">Mostrando contenido guardado</string>
+    <string name="recovery_sign_in">Iniciar sesión</string>
+    <string name="recovery_open_settings">Abrir ajustes</string>
+    <string name="recovery_clear_filter">Quitar filtro</string>
+    <string name="recovery_load_more_failed">No se pudieron cargar más elementos</string>
+</resources>

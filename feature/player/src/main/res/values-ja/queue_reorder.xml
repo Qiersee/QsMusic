@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="queue_move_up">上に移動</string>
+    <string name="queue_move_down">下に移動</string>
+    <string name="queue_position_of">%2$d 曲中 %1$d 番目</string>
+    <string name="queue_moved_to">%2$d 曲中 %1$d 番目に移動しました</string>
+    <string name="queue_current_playing">再生中</string>
+    <string name="queue_current_paused">現在の曲、一時停止中</string>
+    <string name="queue_reorder_for">%1$s の順番を変更</string>
+</resources>

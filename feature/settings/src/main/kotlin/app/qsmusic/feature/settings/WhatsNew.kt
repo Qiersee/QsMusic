@@ -10,9 +10,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
-import kotlinx.coroutines.launch
+import app.qsmusic.core.designsystem.component.QsGlasmioSheet
+import app.qsmusic.core.designsystem.component.LocalSheetClose
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -32,7 +32,24 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-enum class HighlightTarget { Preference, Spotify, HomeSettings, Playback }
+enum class HighlightTarget { Models, Playback, Library, Accounts, Changelog }
+
+private val highlights = listOf(
+    Sketch.Voice to HighlightTarget.Models,
+    Sketch.Effects to null,
+    Sketch.Model to HighlightTarget.Models,
+    Sketch.Lyrics to null,
+    Sketch.Notice to null,
+    Sketch.Search to null,
+    Sketch.Library to HighlightTarget.Library,
+    Sketch.Loudness to HighlightTarget.Playback,
+    Sketch.Network to null,
+    Sketch.Touch to null,
+    Sketch.UiPolish to null,
+    Sketch.Radio to HighlightTarget.Accounts,
+    Sketch.Retry to null,
+    Sketch.Notes to HighlightTarget.Changelog,
+)
 
 @Composable
 internal fun HighlightPreference(focus: Boolean) {
@@ -57,7 +74,7 @@ internal fun HighlightPreference(focus: Boolean) {
 }
 
 @Composable
-fun WhatsNewHost(ready: Boolean, onOpenHighlight: (HighlightTarget) -> Unit) {
+fun rememberPendingHighlights(ready: Boolean): (() -> Unit)? {
     val context = LocalContext.current.applicationContext
     var checked by rememberSaveable { mutableStateOf(false) }
     var pending by rememberSaveable { mutableLongStateOf(0L) }
@@ -76,104 +93,40 @@ fun WhatsNewHost(ready: Boolean, onOpenHighlight: (HighlightTarget) -> Unit) {
         pending = version
         checked = true
     }
-    if (pending != 0L && ready) WhatsNewDialog { tab ->
+    if (pending == 0L) return null
+    return {
         context.getSharedPreferences("release_highlights", Context.MODE_PRIVATE).edit()
             .putLong("seen", pending).apply()
         pending = 0
-        if (tab != null) onOpenHighlight(tab)
     }
 }
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-internal fun WhatsNewDialog(onClose: (HighlightTarget?) -> Unit) {
-    val context = LocalContext.current
-    val version = remember(context) {
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
-    }
+fun WhatsNewDialog(onClose: (HighlightTarget?) -> Unit) {
     val copy = stringArrayResource(R.array.release_highlights)
-    val ink = Qs.colors.label
-    val paper = if (Qs.colors.isDark) Color(0xFF1C1C1E) else Color(0xFFFCFBF8)
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
-    var closing by remember { mutableStateOf(false) }
-    fun close(tab: HighlightTarget? = null) {
-        if (closing) return
-        closing = true
-        scope.launch {
-            try {
-                sheet.hide()
-                onClose(tab)
-            } finally {
-                closing = false
+    var destination by remember { mutableStateOf<HighlightTarget?>(null) }
+    QsGlasmioSheet(title = copy.first(), expandable = true, onDismissRequest = { onClose(destination) }) {
+        val dismiss = LocalSheetClose.current
+        val pencil = rememberPencilFrame()
+        Column(Modifier.fillMaxSize().padding(start = 22.dp, end = 22.dp, bottom = 16.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                items(highlights.size) { index ->
+                    val (sketch, target) = highlights[index]
+                    HighlightRow(sketch, pencil, copy[1 + index * 2], copy[2 + index * 2],
+                        target?.let { page -> {
+                            if (destination == null) {
+                                destination = page
+                                dismiss()
+                            }
+                        } })
+                }
             }
-        }
-    }
-    val host = LocalView.current.rootView
-    val activity = androidx.activity.compose.LocalActivity.current
-    DisposableEffect(host, activity) {
-        var active = true
-        var overlay: android.graphics.drawable.BitmapDrawable? = null
-        if (android.os.Build.VERSION.SDK_INT >= 31) {
-            val radius = 6f * host.resources.displayMetrics.density
-            host.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(
-                radius, radius, android.graphics.Shader.TileMode.CLAMP))
-        } else if (activity != null && host.width > 0 && host.height > 0) {
-            // Android 10 and 11 use one downsampled frame from this activity's window.
-            val step = 6f * host.resources.displayMetrics.density
-            val frame = android.graphics.Bitmap.createBitmap((host.width / step).toInt().coerceAtLeast(1),
-                (host.height / step).toInt().coerceAtLeast(1), android.graphics.Bitmap.Config.ARGB_8888)
-            try {
-                android.view.PixelCopy.request(activity.window, frame, { result ->
-                    if (active && result == android.view.PixelCopy.SUCCESS) {
-                        val drawable = android.graphics.drawable.BitmapDrawable(host.resources, frame)
-                        drawable.setBounds(0, 0, host.width, host.height)
-                        drawable.setFilterBitmap(true)
-                        overlay = drawable
-                        host.overlay.add(drawable)
-                    }
-                }, host.handler)
-            } catch (_: IllegalArgumentException) {
-                // The window may not have produced its first frame yet.
+            Spacer(Modifier.height(12.dp))
+            Box(Modifier.fillMaxWidth().clip(CircleShape).background(Qs.colors.action)
+                .clickable(role = Role.Button) { dismiss() }.heightIn(min = 48.dp).padding(10.dp),
+                contentAlignment = Alignment.Center) {
+                Text(copy.last(), color = Qs.colors.onAction, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
-        }
-        onDispose {
-            active = false
-            overlay?.let { host.overlay.remove(it) }
-            if (android.os.Build.VERSION.SDK_INT >= 31) host.setRenderEffect(null)
-        }
-    }
-    ModalBottomSheet(
-        sheetState = sheet,
-        onDismissRequest = { if (!closing) onClose(null) },
-        containerColor = paper,
-        contentColor = ink,
-        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
-        dragHandle = {
-            Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(36.dp, 4.dp)
-                .background(ink.copy(alpha = .19f), CircleShape))
-        },
-    ) {
-        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp)) {
-            val pencil = rememberPencilFrame()
-            ListeningSketch(Modifier.size(84.dp).offset(x = (-6).dp), pencil, Sketch.Rocket)
-            Text(copy[0], Modifier.padding(top = 4.dp), color = ink, fontSize = 25.sp,
-                lineHeight = 30.sp, fontWeight = FontWeight.Bold)
-            Text(version, Modifier.padding(top = 2.dp, bottom = 10.dp), color = ink.copy(alpha = .58f),
-                fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium)
-            HighlightRow(Sketch.Soloist, pencil, copy[1], copy[2]) { close(HighlightTarget.Spotify) }
-            HighlightRow(Sketch.LightHome, pencil, copy[3]) { close(HighlightTarget.HomeSettings) }
-            HighlightRow(Sketch.Loudness, pencil, copy[4], copy[5]) { close(HighlightTarget.Playback) }
-            HighlightRow(Sketch.LyricWrap, pencil, copy[6], copy[7])
-            HighlightRow(Sketch.UiPolish, pencil, copy[8])
-            HighlightRow(Sketch.Repairs, pencil, copy[9])
-        }
-        Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 8.dp, bottom = 14.dp)
-            .clip(CircleShape).background(ink)
-            .clickable(role = Role.Button) { close() }.heightIn(min = 48.dp).padding(10.dp),
-            contentAlignment = Alignment.Center) {
-            Text(copy[10], color = paper, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }

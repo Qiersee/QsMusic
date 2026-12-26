@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="queue_clear_others">
+        <item quantity="other">나머지 %d곡 지우기</item>
+    </plurals>
+    <string name="queue_clear_others_short">나머지 지우기</string>
+    <plurals name="queue_clear_confirm_title">
+        <item quantity="other">나머지 %d곡을 지울까요?</item>
+    </plurals>
+    <string name="queue_clear_keep_playing_named">현재 곡 “%1$s”과 재생 위치는 유지됩니다.</string>
+    <string name="queue_clear_keep_playing_unnamed">현재 곡과 재생 위치는 유지됩니다.</string>
+    <string name="queue_clear_keep_paused_named">현재 곡 “%1$s”과 일시정지 위치는 유지됩니다.</string>
+    <string name="queue_clear_keep_paused_unnamed">현재 곡과 일시정지 위치는 유지됩니다.</string>
+    <plurals name="queue_clear_confirm_button">
+        <item quantity="other">%d곡 지우기</item>
+    </plurals>
+    <string name="queue_clear_changed">대기열이 변경되었습니다. 다시 확인해 주세요.</string>
+    <string name="queue_clear_unavailable">지금은 대기열을 편집할 수 없습니다.</string>
+    <string name="queue_clear_failed">일부 곡을 지우지 못해 대기열을 새로고침했습니다.</string>
+    <plurals name="queue_clear_done">
+        <item quantity="other">나머지 %d곡을 지웠습니다</item>
+    </plurals>
+</resources>

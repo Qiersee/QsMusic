@@ -18,7 +18,7 @@ internal object Install {
 
     fun installed(target: File): SoloistBuild? {
         if (!target.isFile || java.nio.file.Files.isSymbolicLink(target.toPath())) return null
-        val matches = (cached(target) + SoloistBuild.bundled + SoloistBuild.previous + SoloistBuild.prior + SoloistBuild.legacy)
+        val matches = (cached(target) + SoloistBuild.knownBuilds)
             .filter { it.executableSize == target.length() }
         if (matches.isEmpty()) return null
         val digest = hash(target)

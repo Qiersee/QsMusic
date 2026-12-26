@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_title_network">Impossible de se connecter aux plateformes</string>
+    <string name="recovery_title_timeout">Délai de connexion dépassé</string>
+    <string name="recovery_title_auth_required">Connexion requise</string>
+    <string name="recovery_title_auth_expired">Session expirée</string>
+    <string name="recovery_title_permission">Autorisation d\'accès audio requise</string>
+    <string name="recovery_title_rate_limited">Trop de requêtes pour le moment</string>
+    <string name="recovery_title_server">Service temporairement indisponible</string>
+    <string name="recovery_title_unsupported">Indisponible sur cette source</string>
+    <string name="recovery_title_parse">Impossible de lire le contenu</string>
+    <string name="recovery_title_unknown">Impossible de charger pour le moment</string>
+
+    <string name="recovery_cat_network">Réseau</string>
+    <string name="recovery_cat_timeout">Délai dépassé</string>
+    <string name="recovery_cat_auth_required">Connexion requise</string>
+    <string name="recovery_cat_auth_expired">Session expirée</string>
+    <string name="recovery_cat_permission">Autorisation requise</string>
+    <string name="recovery_cat_rate_limited">Limite atteinte</string>
+    <string name="recovery_cat_server">Service indisponible</string>
+    <string name="recovery_cat_not_found">Introuvable</string>
+    <string name="recovery_cat_unsupported">Non pris en charge</string>
+    <string name="recovery_cat_parse">Erreur de format</string>
+    <string name="recovery_cat_unknown">Indisponible</string>
+
+    <string name="recovery_retry">Réessayer</string>
+    <string name="recovery_retrying">Nouvelle tentative…</string>
+    <string name="recovery_cancel">Annuler</string>
+    <string name="recovery_dismiss">Fermer</string>
+    <string name="recovery_show_details">Détails</string>
+    <string name="recovery_hide_details">Masquer les détails</string>
+    <string name="recovery_showing_saved">Contenu chargé précédemment affiché</string>
+    <string name="recovery_sign_in">Se connecter</string>
+    <string name="recovery_open_settings">Ouvrir les paramètres</string>
+    <string name="recovery_clear_filter">Effacer le filtre</string>
+    <string name="recovery_load_more_failed">Impossible de charger davantage</string>
+</resources>

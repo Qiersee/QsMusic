@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_menu_collapsed">Свёрнуто, можно развернуть</string>
+    <string name="nav_menu_expanded">Меню навигации развёрнуто</string>
+    <string name="mini_player_open">Открыть плеер</string>
+    <string name="mini_player_playing">Воспроизводится</string>
+    <string name="mini_player_paused">На паузе</string>
+    <string name="mini_player_no_previous">Нет предыдущего трека</string>
+    <string name="mini_player_no_next">Нет следующего трека</string>
+</resources>

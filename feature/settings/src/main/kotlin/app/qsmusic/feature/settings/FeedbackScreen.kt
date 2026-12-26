@@ -184,8 +184,8 @@ fun FeedbackScreen(contentPadding: PaddingValues, onBack: () -> Unit) {
         }) {
             Column(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 640.dp).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Qs.colors.accent)
-                if (vm.error != 0 && vm.page != Page.DETAIL) Text(stringResource(vm.error), color = Qs.colors.accent)
+                if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Qs.colors.action)
+                if (vm.error != 0 && vm.page != Page.DETAIL) Text(stringResource(vm.error), color = Qs.colors.danger)
                 when (vm.page) {
                     Page.NEW -> {
                         SettingsGroup {
@@ -234,10 +234,10 @@ fun FeedbackScreen(contentPadding: PaddingValues, onBack: () -> Unit) {
                                 vm.error = 0
                             }.padding(horizontal = 18.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(40.dp).background(Qs.colors.accent, RoundedCornerShape(50)),
+                                Box(Modifier.size(40.dp).background(Qs.colors.action, RoundedCornerShape(50)),
                                     contentAlignment = Alignment.Center) {
                                     Icon(painterResource(Icons.drawable.ic_plus), null, Modifier.size(21.dp),
-                                        tint = androidx.compose.ui.graphics.Color.White)
+                                        tint = Qs.colors.onAction)
                                 }
                                 Text(stringResource(R.string.feedback_new), Modifier.weight(1f).padding(horizontal = 12.dp),
                                     color = Qs.colors.label, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
@@ -276,7 +276,7 @@ fun FeedbackScreen(contentPadding: PaddingValues, onBack: () -> Unit) {
                         repeat(messages.length()) { Bubble(messages.getJSONObject(it)) }
                         SettingsGroup {
                             Editor(vm.reply, R.string.feedback_reply, !vm.busy) { vm.reply = it }
-                            if (vm.error != 0) Text(stringResource(vm.error), Modifier.padding(horizontal = 16.dp), color = Qs.colors.accent)
+                            if (vm.error != 0) Text(stringResource(vm.error), Modifier.padding(horizontal = 16.dp), color = Qs.colors.danger)
                             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, bottom = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Counter(vm.reply)
@@ -328,7 +328,7 @@ private fun ColumnScope.DeleteAction(label: String, enabled: Boolean, onClick: (
 @Composable
 private fun Submit(enabled: Boolean, send: () -> Unit, modifier: Modifier = Modifier.fillMaxWidth()) {
     Button(onClick = send, enabled = enabled, modifier = modifier.heightIn(min = 48.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Qs.colors.accent, contentColor = androidx.compose.ui.graphics.Color.White)) {
+        colors = ButtonDefaults.buttonColors(containerColor = Qs.colors.action, contentColor = Qs.colors.onAction)) {
         Icon(painterResource(Icons.drawable.ic_arrow_up), null, Modifier.size(17.dp))
         Spacer(Modifier.width(7.dp))
         Text(stringResource(R.string.feedback_send), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
@@ -349,7 +349,7 @@ private fun Editor(text: String, hint: Int, enabled: Boolean, change: (String) -
         minLines = if (creating) 5 else 2, maxLines = 9,
         placeholder = { Text(stringResource(hint), color = Qs.colors.label.copy(alpha = .65f)) },
         colors = TextFieldDefaults.colors(focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-            unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent, cursorColor = Qs.colors.accent,
+            unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent, cursorColor = Qs.colors.action,
             focusedTextColor = Qs.colors.label, unfocusedTextColor = Qs.colors.label, focusedContainerColor = groupCardColor, unfocusedContainerColor = groupCardColor))
     if (creating) Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
         verticalAlignment = Alignment.Bottom) {
@@ -362,7 +362,7 @@ private fun Editor(text: String, hint: Int, enabled: Boolean, change: (String) -
 @Composable
 private fun Counter(text: String) {
     Text("${text.length} / 3000", style = MaterialTheme.typography.bodySmall,
-        color = if (text.length >= 2900) Qs.colors.accent else Qs.colors.label.copy(alpha = .65f))
+        color = if (text.length >= 2900) Qs.colors.danger else Qs.colors.label.copy(alpha = .65f))
 }
 
 @Composable
@@ -373,7 +373,7 @@ private fun Bubble(data: JSONObject) {
         Text(author + " · " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(data.getLong("created"))),
             style = MaterialTheme.typography.bodySmall, color = Qs.colors.label.copy(alpha = .65f))
         Text(data.getString("body"), Modifier.padding(start = if (admin) 0.dp else 32.dp, end = if (admin) 32.dp else 0.dp, top = 5.dp).widthIn(max = 460.dp)
-            .background(if (admin) groupCardColor else Qs.colors.accent.copy(alpha = .12f), RoundedCornerShape(
+            .background(if (admin) groupCardColor else Qs.colors.selectedSurface, RoundedCornerShape(
                 topStart = if (admin) 5.dp else 19.dp, topEnd = if (admin) 19.dp else 5.dp,
                 bottomStart = 19.dp, bottomEnd = 19.dp))
             .padding(horizontal = 16.dp, vertical = 12.dp), color = Qs.colors.label,
@@ -387,18 +387,22 @@ private fun CategorySelector(labels: List<String>, selected: Int, enabled: Boole
     val focus = LocalFocusManager.current
     val label = labels[selected]
     val chip: @Composable () -> Unit = {
-        Row(Modifier.background(Qs.colors.accent.copy(alpha = .10f), RoundedCornerShape(24.dp))
+        Row(Modifier.background(Qs.colors.selectedSurface, RoundedCornerShape(24.dp))
             .padding(horizontal = 13.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, Modifier.weight(1f, fill = false), color = Qs.colors.accent,
+            Text(label, Modifier.weight(1f, fill = false), color = Qs.colors.onSelected,
                 fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
             Spacer(Modifier.width(6.dp))
-            Icon(painterResource(Icons.drawable.ic_chevron_down), null, Modifier.size(14.dp), tint = Qs.colors.accent)
+            Icon(painterResource(Icons.drawable.ic_chevron_down), null, Modifier.size(14.dp), tint = Qs.colors.onSelected)
         }
     }
     Row(Modifier.fillMaxWidth().clickable(enabled = enabled) {
         focus.clearFocus()
         anchor.open(labels.mapIndexed { i, text ->
-            MorphMenuItem(text, checked = i == selected) { select(i) }
+            MorphMenuItem(
+                label = text,
+                checked = i == selected,
+                role = app.qsmusic.core.designsystem.component.MenuItemRole.Radio,
+            ) { select(i) }
         }, width = 242.dp, keyContent = chip)
     }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.feedback_type), Modifier.weight(1f), fontSize = 15.sp, color = Qs.colors.label)
@@ -419,7 +423,7 @@ private fun TicketRow(ticket: JSONObject, category: String, status: String, open
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(date, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Qs.colors.label.copy(alpha = .65f))
             if (unread) Text("●  " + stringResource(R.string.feedback_unread),
-                color = Qs.colors.accent, style = MaterialTheme.typography.labelMedium)
+                color = Qs.colors.action, style = MaterialTheme.typography.labelMedium)
             Icon(painterResource(Icons.drawable.ic_chevron_right), null,
                 Modifier.padding(start = 8.dp).size(13.dp), tint = Qs.colors.label.copy(alpha = .65f))
         }
@@ -436,14 +440,14 @@ private fun TicketHeading(ticket: JSONObject, category: String, status: String) 
             if (state == 4) Icon(painterResource(Icons.drawable.ic_check), null,
                 Modifier.padding(end = 4.dp).size(14.dp), tint = Qs.colors.label.copy(alpha = .65f))
             Text(status, style = MaterialTheme.typography.labelMedium,
-                color = if (state == 2) Qs.colors.accent else Qs.colors.label.copy(alpha = .65f))
+                color = if (state == 2) Qs.colors.action else Qs.colors.label.copy(alpha = .65f))
         }
     }
 }
 
 @Composable
 private fun Flight(modifier: Modifier) {
-    val accent = Qs.colors.accent
+    val accent = Qs.colors.action
     val muted = Qs.colors.label.copy(alpha = .32f)
     Canvas(modifier) {
         scale(size.width / 112f, pivot = androidx.compose.ui.geometry.Offset.Zero) {

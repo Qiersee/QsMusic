@@ -22,7 +22,12 @@ internal class SoloistBuild private constructor(
         val legacy by lazy { verify("soloist-arm64-v1|20261222002805|2.1.1|13757802|591c51578f627b689d16f4f7b6b8558e157ec97db971518b08da78a0db27319b|33802480|58628d78819aaf9e77052d308819026eb654d1178239fe091b955e1636d3f141|MEYCIQCKH6FZc6YX6/+YZuwndfmE2LQG1kHsrrWZ66iAWBzxagIhAML9Ta0FtyuZ/JcNA77IzFMbqqa143uESKibUJgR9FlA") }
         val prior by lazy { verify("soloist-arm64-v1|20261223002327|2.1.1|13754524|af8f2662a121397b2a0b84e20eb89a5552305be2fc0882cb301676904bfb2c4b|33806336|b024c21fa8bbaea43d491eca8cd4607126376a0e726574f7ebc241bde678ba33|MEUCIQD7I5twMZBqcxUqZFmFp5MXrsFGpeos0frJIrG5PWsEWAIgciA7TsRM4W0PBHO/ngpWWlKnaXQGwNc2ZBzdb/28IPY=") }
         val previous by lazy { verify("soloist-arm64-v1|20261223062856|2.1.1|13763023|8d042dfd39c73afe8866f3349b66ce15ef6893efa3f49cd3fe52c0964bcf14a3|33826880|c51eb0202f359d46c92d517a0329e3d490e5361cd90ec90b0a88f031f5d93c7f|MEQCID1Za3xWlNCd7TKj41/85c04qWhxbWeMXJbhlSfUWdqTAiBI0ZrQXzRib6K6pLI90BJfbC8Rw3fPiQj+ZaOIa+qsZA==") }
-        val bundled by lazy { verify("soloist-arm64-v1|20261223123435|2.1.1|13894474|63691b5cc186ccb3b092851d24cc2d89b74a17d86d0a0b231354b54ca43f0168|34105232|a678a36471012f6f6d4e94325cc5a2eec0e69c473a0d86ac55d9d171eed45d8c|MEUCIQD5Vp0zEdn4Rhb1FlSz7j2na599u2DXdyTb5v2NIg2+JAIgccH0pa6lbT56fWeeIBguC5cozsDwd0jaqC40CWk4Ou8=") }
+        val b18 by lazy { verify("soloist-arm64-v1|20261223123435|2.1.1|13894474|63691b5cc186ccb3b092851d24cc2d89b74a17d86d0a0b231354b54ca43f0168|34105232|a678a36471012f6f6d4e94325cc5a2eec0e69c473a0d86ac55d9d171eed45d8c|MEUCIQD5Vp0zEdn4Rhb1FlSz7j2na599u2DXdyTb5v2NIg2+JAIgccH0pa6lbT56fWeeIBguC5cozsDwd0jaqC40CWk4Ou8=") }
+
+        val bundled by lazy { verify("soloist-arm64-v1|20261225182459|2.1.1|13783293|9370d9c48e5b02da17103068b6951e99a08de07bacf37242b9b9005b0c514a04|33859248|34f78d88adfa052e97498474aea0eb29632a1281854726851d784173f2d06ca3|MEQCIEIbWn9XGeR2HFk0Ex5qqzq14JubpZQ7UdgWivdopv0uAiAUB5XSSxA4ctxNyRB9h+1x1oeN+AqZQz5bdAYf6lkXWQ==") }
+
+        // Older installations may predate the local signed build cache.
+        val knownBuilds by lazy { listOf(bundled, b18, previous, prior, legacy) }
 
         fun verify(text: String): SoloistBuild {
             require(text.length in 1..LIMIT && text.all { it.code in 33..126 })

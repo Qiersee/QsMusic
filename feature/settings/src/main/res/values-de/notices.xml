@@ -1,0 +1,11 @@
+<resources>
+    <string name="soften_dark_accent">Designfarbe im Dunkelmodus abschwächen</string>
+    <string name="notice_update">Zum Aktualisieren tippen</string>
+    <string name="notice_reply">Zum Lesen tippen</string>
+    <string name="notice_actions">Für weitere Optionen tippen</string>
+    <string name="notice_problem">Wiedergabefehler</string>
+    <string name="notice_logs">Protokolle ansehen</string>
+    <string name="notice_feedback">Feedback senden</string>
+    <string name="notice_help">Fehlerbehebung</string>
+    <string name="notice_advice">Prüfe die Verbindung und versuche es erneut. Prüfe bei Bedarf deine Anmeldung oder wähle eine andere Quelle.</string>
+</resources>

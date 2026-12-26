@@ -1,0 +1,4 @@
+<resources>
+    <string name="playlist_appearance">Aparência da playlist</string>
+    <string name="track_blur">Desfoque ao mudar de faixa</string>
+</resources>

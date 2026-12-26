@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="playback_switch_source">音源を切り替え</string>
+    <string name="playback_selection_failed">「%s」を再生できません</string>
+    <string name="playback_selection_sign_in">「%2$s」を再生するには %1$s にサインインしてください</string>
+    <string name="playback_notice_skipped_segment">非音楽区間をスキップしました</string>
+</resources>

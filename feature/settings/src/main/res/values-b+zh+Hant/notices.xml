@@ -1,0 +1,11 @@
+<resources>
+    <string name="soften_dark_accent">深色模式下降低主題色飽和度</string>
+    <string name="notice_update">點按更新</string>
+    <string name="notice_reply">點按查看回覆</string>
+    <string name="notice_actions">點按查看更多操作</string>
+    <string name="notice_problem">播放異常</string>
+    <string name="notice_logs">檢視日誌</string>
+    <string name="notice_feedback">前往意見回饋</string>
+    <string name="notice_help">瞭解解決方法</string>
+    <string name="notice_advice">請檢查網路連線並重試。如果仍然無法播放，請確認帳號登入狀態，或嘗試其他音源。</string>
+</resources>

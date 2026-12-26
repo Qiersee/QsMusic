@@ -23,6 +23,7 @@ android {
 }
 
 dependencies {
+    testImplementation(libs.junit)
     implementation(project(":core:designsystem"))
     implementation(project(":core:data"))
     implementation(libs.androidx.core.ktx)

@@ -36,7 +36,7 @@ fun TrackActions.downloadPickerAction() = PickerAction(
 )
 
 fun TrackActions.likePickerAction() = PickerAction(
-    label = UiText.SaveFavoriteTo(),
+    label = UiText.AddToFavorites(),
     icon = R.drawable.ic_star_outline,
     primary = true,
     children = likeTargets().map { source ->

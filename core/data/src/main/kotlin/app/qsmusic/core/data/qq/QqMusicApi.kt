@@ -285,10 +285,12 @@ class QqMusicApi @Inject constructor(@ApplicationContext context: Context) {
 
     suspend fun refreshProfile() = withContext(Dispatchers.IO) {
         val user = profile.value ?: return@withContext
-        val vip = runCatching {
+        val identity = runCatching {
             call("VipLogin.VipLoginInter", "vip_login_base", buildJsonObject {}, user.uin)
-                .obj("identity")?.num("vip")?.toIntOrNull()
+                .obj("identity")
         }.getOrNull()
+        val vip = identity?.num("vip")?.toIntOrNull()
+        val confirmed = identity?.field("uin", "musicid") == user.uin
         currentCoroutineContext().ensureActive()
         val result = runCatching {
             getJson("https://c.y.qq.com/rsc/fcgi-bin/fcg_get_profile_homepage.fcg?cid=205360838&userid=" +
@@ -298,11 +300,7 @@ class QqMusicApi @Inject constructor(@ApplicationContext context: Context) {
         val name = result?.obj("data")?.obj("creator")?.field("nick", "nickname")
         _profile.value = user.copy(nickname = name ?: user.nickname,
             vip = vip?.let { it > 0 } ?: user.vip,
-            expired = when (result?.num("code")) {
-                "-100", "1000" -> true
-                "0" -> false
-                else -> user.expired
-            })
+            expired = QqSession.expired(user.expired, result?.num("code"), verifiedIdentity = confirmed))
     }
 
     private suspend fun createdRows(uin: String): List<JsonObject> {

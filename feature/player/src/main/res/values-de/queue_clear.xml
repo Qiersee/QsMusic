@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="queue_clear_others">
+        <item quantity="one">%d anderen Titel entfernen</item>
+        <item quantity="other">%d andere Titel entfernen</item>
+    </plurals>
+    <string name="queue_clear_others_short">Andere entfernen</string>
+    <plurals name="queue_clear_confirm_title">
+        <item quantity="one">%d anderen Titel entfernen?</item>
+        <item quantity="other">%d andere Titel entfernen?</item>
+    </plurals>
+    <string name="queue_clear_keep_playing_named">Aktueller Titel „%1$s“ und Wiedergabeposition bleiben erhalten.</string>
+    <string name="queue_clear_keep_playing_unnamed">Aktueller Titel und Wiedergabeposition bleiben erhalten.</string>
+    <string name="queue_clear_keep_paused_named">Aktueller Titel „%1$s“ und pausierte Position bleiben erhalten.</string>
+    <string name="queue_clear_keep_paused_unnamed">Aktueller Titel und pausierte Position bleiben erhalten.</string>
+    <plurals name="queue_clear_confirm_button">
+        <item quantity="one">%d entfernen</item>
+        <item quantity="other">%d entfernen</item>
+    </plurals>
+    <string name="queue_clear_changed">Warteschlange wurde geändert. Bitte erneut bestätigen.</string>
+    <string name="queue_clear_unavailable">Warteschlange kann derzeit nicht bearbeitet werden.</string>
+    <string name="queue_clear_failed">Entfernen unvollständig. Warteschlange wurde aktualisiert.</string>
+    <plurals name="queue_clear_done">
+        <item quantity="one">%d anderen Titel entfernt</item>
+        <item quantity="other">%d andere Titel entfernt</item>
+    </plurals>
+</resources>

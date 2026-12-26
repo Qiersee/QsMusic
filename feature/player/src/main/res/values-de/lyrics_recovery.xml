@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lyrics_instrumental_title">Instrumentalstück</string>
+    <string name="lyrics_disabled_title">Songtexte für diese Plattform deaktiviert</string>
+    <string name="lyrics_match_manually">Manuell suchen</string>
+    <string name="lyrics_refresh_failed">Songtext konnte nicht aktualisiert werden</string>
+    <string name="lyrics_search_failed">Songtexte können derzeit nicht gesucht werden</string>
+    <string name="lyrics_apply_empty">Für diesen Treffer sind keine Songtexte verfügbar</string>
+    <string name="lyrics_apply_failed">Songtext konnte nicht angewendet werden</string>
+    <string name="lyrics_import_unreadable">Die ausgewählte Datei konnte nicht gelesen werden</string>
+    <string name="lyrics_import_choose_another">Andere Datei wählen</string>
+    <string name="lyrics_import_invalid_format">Keine gültigen Zeitmarken gefunden. Unterstützt LRC, erweitertes LRC, YRC oder TTML.</string>
+    <string name="lyrics_import_save_failed">Songtext konnte nicht gespeichert werden. Vorheriger Text wurde behalten.</string>
+    <string name="lyrics_custom_saved">Eigener Songtext gespeichert</string>
+    <string name="lyrics_candidate_applied">Songtext angewendet</string>
+    <string name="lyrics_restored_auto">Automatische Songtexte wiederhergestellt</string>
+</resources>

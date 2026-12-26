@@ -1,5 +1,6 @@
 package app.qsmusic.core.data.player
 
+import android.app.AppOpsManager
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -29,6 +30,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
@@ -172,13 +175,14 @@ class DesktopLyricsOverlay @Inject constructor(
                         player.state,
                         lyricsRepo.offsets,
                         AudioOutputTiming.current,
-                    ) { style, state, offsets, device ->
+                        overlayPermission(),
+                    ) { style, state, offsets, device, grant ->
+                        if (!(grant ?: hasOverlayPermission())) return@combine null
                         OverlayTick(style, state.track, state.positionMs, state.isPlaying, (offsets[state.track?.key] ?: 0L) + (device?.offsetMs ?: 0L))
                     }
                 }
             }.collect { tick ->
-                val canDraw = tick.style.enabled && hasOverlayPermission() && tick.track != null
-                if (!canDraw) {
+                if (tick == null || !tick.style.enabled || tick.track == null) {
                     detach()
                     return@collect
                 }
@@ -195,6 +199,28 @@ class DesktopLyricsOverlay @Inject constructor(
         lyricsJob?.cancel(); lyricsJob = null
         scope.launch(Dispatchers.Main.immediate) { detach() }
     }
+
+    // A paused track may never emit a new tick after the user changes the system grant.
+    // Watch only while opted in. On restricted ROMs keep the previous per-tick check.
+    private fun overlayPermission() = callbackFlow<Boolean?> {
+        val ops = context.getSystemService(AppOpsManager::class.java)
+        val listener = AppOpsManager.OnOpChangedListener { _, pkg ->
+            if (pkg == null || pkg == context.packageName) trySend(hasOverlayPermission())
+        }
+        val watching = ops != null && runCatching {
+            ops.startWatchingMode(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, context.packageName, listener)
+        }.isSuccess
+        trySend(if (watching) hasOverlayPermission() else null)
+        awaitClose {
+            if (watching) {
+                try {
+                    ops.stopWatchingMode(listener)
+                } catch (e: SecurityException) {
+                    AppLogger.w("DesktopLyrics", "Cannot remove overlay listener: ${e.message}")
+                }
+            }
+        }
+    }.distinctUntilChanged()
 
     private fun hasOverlayPermission(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
@@ -386,6 +412,27 @@ class DesktopLyricsOverlay @Inject constructor(
             p.width = nextW
             p.x = p.x.coerceIn(0, (screenW - nextW).coerceAtLeast(0))
             p.flags = buildFlags(style.locked)
+            runCatching { wm?.updateViewLayout(container, p) }
+        }
+    }
+
+    /** Shared with the overlay drag bounds. This never changes the touch-through flag or styling. */
+    fun movePosition(dx: Int, dy: Int, widthFraction: Float) {
+        val metrics = context.resources.displayMetrics
+        val p = layoutParams
+        val width = p?.width ?: (metrics.widthPixels * widthFraction.coerceIn(.45f, .98f)).roundToInt()
+        val maxX = (metrics.widthPixels - width).coerceAtLeast(0)
+        val x = p?.x ?: prefs.getInt("x_offset", maxX / 2)
+        val y = p?.y ?: prefs.getInt("y_offset", (86 * metrics.density).toInt())
+        val nextX = (x + (dx * metrics.density).roundToInt()).coerceIn(0, maxX)
+        val nextY = (y + (dy * metrics.density).roundToInt()).coerceIn(
+            -(36 * metrics.density).toInt(), (metrics.heightPixels - 48 * metrics.density).toInt().coerceAtLeast(0),
+        )
+        prefs.edit().putInt("x_offset", nextX).putInt("y_offset", nextY).apply()
+        val container = rootView ?: return
+        if (p != null) {
+            p.x = nextX
+            p.y = nextY
             runCatching { wm?.updateViewLayout(container, p) }
         }
     }

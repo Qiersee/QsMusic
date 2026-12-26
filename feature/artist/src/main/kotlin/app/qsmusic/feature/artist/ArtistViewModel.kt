@@ -38,6 +38,7 @@ data class ArtistUiState(
     val hasMore: Boolean = false,
     val loadingMore: Boolean = false,
     val error: String? = null,
+    val errorDetail: app.qsmusic.core.model.DiagnosticDetail? = null,
     val currentKey: String? = null,
 )
 
@@ -68,13 +69,13 @@ class ArtistViewModel @Inject constructor(
 
     fun setOrder(order: ArtistSongOrder) {
         if (order == content.value.order) return
-        content.update { it.copy(order = order, tracks = null, total = 0, hasMore = false, error = null) }
+        content.update { it.copy(order = order, tracks = null, total = 0, hasMore = false, error = null, errorDetail = null) }
         loadPage(reset = true)
     }
 
     fun loadMore() {
         val s = content.value
-        if (!s.hasMore || s.loadingMore || s.tracks == null) return
+        if (!s.hasMore || s.loadingMore || s.tracks == null || s.errorDetail != null) return
         loadPage(reset = false)
     }
 
@@ -84,7 +85,7 @@ class ArtistViewModel @Inject constructor(
         if (reset) pageJob?.cancel()
         val order = content.value.order
         val offset = if (reset) 0 else content.value.tracks?.size ?: 0
-        content.update { it.copy(loadingMore = true, error = null) }
+        content.update { it.copy(loadingMore = true, error = null, errorDetail = null) }
         pageJob = viewModelScope.launch {
             runCatching { artists.songs(artistId, order, offset) }
                 .onSuccess { page ->
@@ -95,7 +96,10 @@ class ArtistViewModel @Inject constructor(
                         s.copy(tracks = merged.distinctBy { it.key }, total = page.total, hasMore = page.hasMore, loadingMore = false)
                     }
                 }
-                .onFailure { e -> content.update { it.copy(loadingMore = false, error = e.message ?: UiText.CouldnTLoad()) } }
+                .onFailure { e ->
+                    val detail = app.qsmusic.core.data.classifyDataError(e, artists.source(artistId))
+                    content.update { it.copy(loadingMore = false, error = UiText.CouldnTLoad(), errorDetail = detail) }
+                }
         }
     }
 
@@ -114,33 +118,26 @@ class ArtistViewModel @Inject constructor(
 
 data class ArtistOverviewState(
     val profile: ArtistProfile? = null,
-    /** 歌曲排行（第一页的前 20 首）；null 表示还在加载。 */
     val topSongs: List<Track>? = null,
     val albums: List<Album>? = null,
     val error: String? = null,
+    val errorDetail: app.qsmusic.core.model.DiagnosticDetail? = null,
     val currentKey: String? = null,
-    /** 是否已收藏这位艺人；null 表示还不知道（未登录或没查到）。 */
     val followed: Boolean? = null,
     val message: String? = null,
     val artistArt: MotionArtworkRepository.ArtistArt? = null,
     val animatedArtwork: Boolean = true,
 ) {
-    /** 最新发行：所有专辑和单曲里发行日期最近的一张。 */
     val latest: Album? get() = albums?.maxByOrNull { it.publishTime }?.takeIf { it.publishTime > 0 }
     val fullAlbums: List<Album> get() = albums.orEmpty().filterNot { it.isSingleOrEp }.sortedByDescending { it.publishTime }
     val singles: List<Album> get() = albums.orEmpty().filter { it.isSingleOrEp }.sortedByDescending { it.publishTime }
 
-    /** 歌曲排行每行的小字「专辑 · 年份」：年份从艺人的专辑列表里按专辑 id 查。 */
     fun caption(track: Track): String {
         val year = albums?.firstOrNull { it.id == track.albumId }?.publishTime?.takeIf { it > 0 }?.let { UiText.Year(releaseYearOf(it)) }
         return listOfNotNull(track.album.takeIf { it.isNotBlank() }, year).joinToString(" · ")
     }
 }
 
-/**
- * 艺人页：通栏头图 → 名字 → 关于 · 播放 · 收藏 →
- * 歌曲排行 → 最新发行 → 专辑 → 单曲和 EP → 关于。
- */
 @HiltViewModel
 class ArtistOverviewViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
@@ -175,12 +172,21 @@ class ArtistOverviewViewModel @Inject constructor(
         }
         viewModelScope.launch {
             runCatching { artists.songs(artistId, ArtistSongOrder.Hot, 0) }
-                .onSuccess { page -> content.update { it.copy(topSongs = page.tracks.take(20)) } }
-                .onFailure { e -> content.update { it.copy(topSongs = emptyList(), error = e.message ?: UiText.CouldnTLoad()) } }
+                .onSuccess { page -> content.update { it.copy(topSongs = page.tracks.distinctBy { song -> song.key }.take(20), error = null, errorDetail = null) } }
+                .onFailure { e ->
+                    val detail = app.qsmusic.core.data.classifyDataError(e, artists.source(artistId))
+                    content.update { cur ->
+                        cur.copy(
+                            topSongs = cur.topSongs ?: emptyList(),
+                            error = UiText.CouldnTLoad(),
+                            errorDetail = detail,
+                        )
+                    }
+                }
         }
         viewModelScope.launch {
             runCatching { artists.albums(artistId) }
-                .onSuccess { list -> content.update { it.copy(albums = list) } }
+                .onSuccess { list -> content.update { it.copy(albums = list.distinctBy { album -> album.id }) } }
                 .onFailure { content.update { it.copy(albums = emptyList()) } }
         }
         viewModelScope.launch {
@@ -200,7 +206,7 @@ class ArtistOverviewViewModel @Inject constructor(
     }
 
     fun retry() {
-        content.update { it.copy(error = null, topSongs = null) }
+        content.update { it.copy(error = null, errorDetail = null, topSongs = null) }
         load()
     }
 
@@ -218,13 +224,11 @@ class ArtistOverviewViewModel @Inject constructor(
 
     fun enqueue(track: Track) { player.enqueue(listOf(track).withLx(lxId)); content.update { it.copy(message = UiText.AddedToQueue()) } }
 
-    /** 「切换源」能去的其它平台。 */
     fun switchTargets(): List<app.qsmusic.core.model.Source> {
         val here = artists.source(artistId)
         return artists.infoSources() - here
     }
 
-    /** 在 [target] 上找同名艺人，找到就交给 [open]。 */
     fun switchSource(target: app.qsmusic.core.model.Source, open: (String) -> Unit) {
         val name = content.value.profile?.name ?: return
         viewModelScope.launch {
@@ -234,7 +238,6 @@ class ArtistOverviewViewModel @Inject constructor(
         }
     }
 
-    /** 星标：收藏 / 取消收藏艺人（先改界面，失败再改回来）。 */
     fun toggleFollow() {
         val now = content.value.followed ?: false
         content.update { it.copy(followed = !now) }
@@ -252,14 +255,13 @@ data class AlbumUiState(
     val album: Album? = null,
     val tracks: List<Track>? = null,
     val error: String? = null,
+    val errorDetail: app.qsmusic.core.model.DiagnosticDetail? = null,
     val currentKey: String? = null,
-    /** 同一位艺人的其它专辑（「更多 xx 的作品」）。 */
     val more: List<Album> = emptyList(),
     val subscribed: Boolean? = null,
     val message: String? = null,
 )
 
-/** 专辑页。 */
 @HiltViewModel
 class AlbumViewModel @Inject constructor(
     private val saver: app.qsmusic.core.data.artwork.CoverSaver,
@@ -285,16 +287,19 @@ class AlbumViewModel @Inject constructor(
     private fun load() = viewModelScope.launch {
         runCatching { artists.album(albumId) }
             .onSuccess { (album, tracks) ->
-                content.update { it.copy(album = album, tracks = tracks, error = null) }
+                content.update { it.copy(album = album, tracks = tracks, error = null, errorDetail = null) }
                 val artistId = album.artists.firstOrNull { it.id.isNotBlank() }?.id ?: return@onSuccess
                 runCatching { artists.albums(artistId) }
-                    .onSuccess { list -> content.update { it.copy(more = list.filter { a -> a.id != albumId }) } }
+                    .onSuccess { list -> content.update { it.copy(more = list.filter { a -> a.id != albumId }.distinctBy { a -> a.id }) } }
             }
-            .onFailure { e -> content.update { it.copy(error = e.message ?: UiText.CouldnTLoad()) } }
+            .onFailure { e ->
+                val detail = app.qsmusic.core.data.classifyDataError(e, artists.source(albumId))
+                content.update { it.copy(error = UiText.CouldnTLoad(), errorDetail = detail) }
+            }
     }
 
     fun retry() {
-        content.update { it.copy(error = null) }
+        content.update { it.copy(error = null, errorDetail = null) }
         load()
     }
 
@@ -321,13 +326,11 @@ class AlbumViewModel @Inject constructor(
 
     fun enqueue(track: Track) { player.enqueue(listOf(track).withLx(lxId)); content.update { it.copy(message = UiText.AddedToQueue()) } }
 
-    /** 「切换源」能去的其它平台。 */
     fun switchTargets(): List<app.qsmusic.core.model.Source> {
         val here = artists.source(albumId)
         return artists.infoSources() - here
     }
 
-    /** 在 [target] 上找同一张专辑，找到就交给 [open]。 */
     fun switchSource(target: app.qsmusic.core.model.Source, open: (String) -> Unit) {
         val album = content.value.album ?: return
         viewModelScope.launch {
@@ -337,7 +340,6 @@ class AlbumViewModel @Inject constructor(
         }
     }
 
-    /** 「+」：把专辑加入（或移出）资料库。 */
     fun toggleSubscribe() {
         val now = content.value.subscribed ?: false
         val album = content.value.album

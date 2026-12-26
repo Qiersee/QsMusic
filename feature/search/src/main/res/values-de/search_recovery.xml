@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_no_enabled_sources">Keine durchsuchbaren Plattformen aktiviert</string>
+    <string name="search_choose_platforms">Plattformen wählen</string>
+    <string name="search_partial_empty_title">Keine Treffer auf geprüften Plattformen</string>
+    <string name="search_partial_empty_subtitle">Einige Plattformen haben nicht geantwortet.</string>
+    <string name="search_filtered_empty_title">Keine Treffer mit aktuellem Filter</string>
+    <string name="search_filtered_incomplete_note">Einige Plattformen haben nicht geantwortet.</string>
+    <string name="search_true_empty_all">Keine passenden Ergebnisse</string>
+    <string name="search_true_empty_songs">Keine passenden Titel</string>
+    <string name="search_true_empty_albums">Keine passenden Alben</string>
+    <string name="search_true_empty_artists">Keine passenden Interpreten</string>
+    <string name="search_unknown_outcome">Suchergebnisse konnten nicht vollständig geprüft werden</string>
+    <string name="search_slow_hint">Suche dauert länger als üblich…</string>
+    <string name="search_retry_unfinished">Ausstehende erneut versuchen</string>
+    <plurals name="search_platforms_unresponsive">
+        <item quantity="one">%d Plattform hat nicht geantwortet</item>
+        <item quantity="other">%d Plattformen haben nicht geantwortet</item>
+    </plurals>
+    <plurals name="search_retry_failed_platforms">
+        <item quantity="one">Plattform erneut versuchen</item>
+        <item quantity="other">%d Plattformen erneut versuchen</item>
+    </plurals>
+    <string name="search_stopped_with_results">Suche gestoppt. Ergebnisse eventuell unvollständig.</string>
+</resources>

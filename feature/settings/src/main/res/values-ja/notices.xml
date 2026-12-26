@@ -1,0 +1,11 @@
+<resources>
+    <string name="soften_dark_accent">ダークモードでテーマ色の彩度を下げる</string>
+    <string name="notice_update">タップして更新</string>
+    <string name="notice_reply">タップして返信を確認</string>
+    <string name="notice_actions">タップして操作を表示</string>
+    <string name="notice_problem">再生エラー</string>
+    <string name="notice_logs">ログを表示</string>
+    <string name="notice_feedback">フィードバックを送信</string>
+    <string name="notice_help">解決方法</string>
+    <string name="notice_advice">ネットワーク接続を確認してから再試行してください。改善しない場合はログイン状態を確認するか、別の配信元をお試しください。</string>
+</resources>

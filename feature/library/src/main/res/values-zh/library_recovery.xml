@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_scan_local">扫描本地音乐</string>
+    <string name="library_action_edit">编辑</string>
+    <string name="library_action_remove">移除</string>
+    <string name="library_playlist_empty_title">歌单里还没有歌曲</string>
+    <string name="library_playlist_filter_empty_title">歌单里没有匹配的歌曲</string>
+    <plurals name="library_playlist_filter_empty_count">
+        <item quantity="other">共 %d 首，当前无匹配</item>
+    </plurals>
+    <string name="library_local_perm_title">需要音频读取权限</string>
+    <string name="library_local_perm_subtitle">授权后即可扫描设备上的本地音乐。</string>
+    <string name="library_local_perm_settings_subtitle">请在系统设置中允许访问音频文件，以扫描本地音乐。</string>
+    <string name="library_local_grant_access">去授权</string>
+    <string name="library_local_empty">未找到本地音乐</string>
+    <plurals name="library_local_found">
+        <item quantity="other">已扫描 %d 首本地音乐</item>
+    </plurals>
+    <string name="library_local_scan_failed">无法扫描本地音乐</string>
+    <string name="library_local_scan_failed_cached">已保留上次扫描到的本地音乐</string>
+    <string name="library_local_retry_scan">重新扫描</string>
+    <string name="library_refresh_failed_cached">已显示上次加载的歌单</string>
+    <string name="library_playlist_refresh_failed">已显示上次加载的歌曲</string>
+</resources>

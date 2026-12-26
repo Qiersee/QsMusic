@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="playback_switch_source">切换音源</string>
+    <string name="playback_selection_failed">无法播放《%s》</string>
+    <string name="playback_selection_sign_in">请先登录 %1$s 以播放《%2$s》</string>
+    <string name="playback_notice_skipped_segment">已跳过非音乐片段</string>
+</resources>

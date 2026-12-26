@@ -4,6 +4,14 @@ import org.junit.Test
 import org.junit.Assert.*
 
 class QueueBridgeTest {
+    @Test fun onlyExplicitHandoffCanAdmitTheNextTrack() {
+        assertTrue(acceptsPlaybackUri("spotify:track:A", "A", null))
+        assertFalse(acceptsPlaybackUri("spotify:track:B", "A", null))
+        assertTrue(acceptsPlaybackUri("spotify:track:B", "A", "B"))
+        assertFalse(acceptsPlaybackUri("spotify:track:C", "A", "B"))
+        assertFalse(acceptsPlaybackUri(null, "A", null))
+    }
+
     @Test fun stagesOneTrackNearEnd() {
         val q = QueueBridge()
         assertFalse(q.inspect("b", 12000, true))

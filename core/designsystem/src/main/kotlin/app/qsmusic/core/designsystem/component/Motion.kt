@@ -10,21 +10,30 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 
 @Composable
@@ -36,18 +45,45 @@ fun MotionIconButton(
     modifier: Modifier = Modifier,
     iconSize: Dp,
     enabled: Boolean = true,
+    disabledReason: String? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val latestEnabled by rememberUpdatedState(enabled)
+    val latestClick by rememberUpdatedState(onClick)
     val press by animateFloatAsState(
-        if (pressed) 0.84f else 1f,
-        if (pressed) tween(90) else spring(dampingRatio = 0.5f, stiffness = 520f),
+        if (pressed && enabled) 0.84f else 1f,
+        if (pressed && enabled) tween(90) else spring(dampingRatio = 0.5f, stiffness = 520f),
         label = "iconPress",
     )
     Box(
         modifier
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
-            .semantics { contentDescription?.let { this.contentDescription = it } },
+            .qsFocusRing(CircleShape)
+            .then(
+                if (enabled) {
+                    Modifier.clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        enabled = true,
+                        role = Role.Button,
+                        onClick = { dispatchIfEnabled(latestEnabled, latestClick) },
+                    )
+                } else {
+                    Modifier.pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false).consume()
+                        }
+                    }
+                },
+            )
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                contentDescription?.let { this.contentDescription = it }
+                if (!enabled) {
+                    disabled()
+                    disabledReason?.let { stateDescription = it }
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         AnimatedContent(

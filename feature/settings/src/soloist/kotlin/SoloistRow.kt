@@ -1,5 +1,10 @@
 package app.qsmusic.feature.settings
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import app.qsmusic.core.model.UiText
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -43,8 +48,6 @@ internal fun SoloistRow(account: String?) {
     if ("arm64-v8a" !in Build.SUPPORTED_64_BIT_ABIS) return
     val context = LocalContext.current
     val links = LocalUriHandler.current
-    val zh = context.resources.configuration.locales[0].language == "zh"
-    fun tr(cn: String, en: String) = if (zh) cn else en
     var open by remember { mutableStateOf(false) }
     var installed by remember { mutableStateOf(SoloistManager.installed(context)) }
     var enabled by remember(account) {
@@ -54,7 +57,7 @@ internal fun SoloistRow(account: String?) {
                 SoloistManager.configured(context, account),
         )
     }
-    val label = tr("播放方式", "Playback method")
+    val label = UiText.SoloPlaybackMethod()
     SettingsGroup {
         SettingsRow(
             title = label,
@@ -63,13 +66,14 @@ internal fun SoloistRow(account: String?) {
             onClick = { open = true },
         )
     }
+    // Keep an interrupted draft in this screen only. Never write it to saved instance state.
+    var key by remember(account) { mutableStateOf("") }
     if (!open) return
 
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var messageIsError by remember { mutableStateOf(false) }
-    var key by remember(account) { mutableStateOf("") }
     var showKey by remember { mutableStateOf(false) }
     var saved by remember(account, installed) { mutableStateOf(SoloistManager.configured(context, account)) }
     var update by remember { mutableStateOf<SoloistManager.Update?>(null) }
@@ -92,7 +96,7 @@ internal fun SoloistRow(account: String?) {
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            setStatus(tr("暂时无法检查更新", "Cannot check for updates"), error = true)
+            setStatus(UiText.UpdateCheckFailed(), error = true)
         } finally {
             checking = false
         }
@@ -105,7 +109,7 @@ internal fun SoloistRow(account: String?) {
 
     fun visit(url: String) {
         runCatching { links.openUri(url) }.onFailure {
-            setStatus(tr("无法打开浏览器", "Browser unavailable"), error = true)
+            setStatus(UiText.SoloNoBrowser(), error = true)
         }
     }
 
@@ -123,7 +127,7 @@ internal fun SoloistRow(account: String?) {
     fun runAction(block: suspend () -> Unit) {
         if (busy || checking) return
         if (SoloistManager.running()) {
-            setStatus(tr("请先切换到其他音源再操作", "Switch away from Soloist first."), error = true)
+            setStatus(UiText.SoloSwitchFirst(), error = true)
             return
         }
         busy = true
@@ -132,32 +136,32 @@ internal fun SoloistRow(account: String?) {
             try {
                 block()
             } catch (_: TimeoutCancellationException) {
-                setStatus(tr("配对超时，请确认设备处于同一 Wi-Fi", "Pairing timed out. Check Wi-Fi."), error = true)
+                setStatus(UiText.SoloPairTimeout(), error = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SoloistManager.PairError) {
                 setStatus(
                     when (e.reason) {
-                        SoloistManager.Failure.DISCOVERY -> tr("设备注册失败，请检查 Wi-Fi 和本地网络权限", "Check Wi-Fi and local network access.")
-                        SoloistManager.Failure.START -> tr("Soloist 启动超时，请检查组件更新", "Soloist startup timed out. Check for updates.")
-                        SoloistManager.Failure.DNS -> tr("无法解析 Spotify 地址，请检查 DNS", "Cannot resolve Spotify. Check DNS.")
-                        SoloistManager.Failure.NETWORK -> tr("无法连接 Spotify，请检查网络", "Cannot connect to Spotify. Check your network.")
-                        SoloistManager.Failure.LOST -> tr("Soloist 连接中断，请检查密钥和组件版本", "Soloist disconnected. Check the key and version.")
+                        SoloistManager.Failure.DISCOVERY -> UiText.SoloDiscovery()
+                        SoloistManager.Failure.START -> UiText.SoloStartTimeout()
+                        SoloistManager.Failure.DNS -> UiText.SoloDns()
+                        SoloistManager.Failure.NETWORK -> UiText.SoloNetwork()
+                        SoloistManager.Failure.LOST -> UiText.SoloLost()
                     },
                     error = true,
                 )
             } catch (_: SoloistManager.Expired) {
-                setStatus(tr("组件已过期，请检查组件更新", "Soloist expired. Check for an update."), error = true)
+                setStatus(UiText.SoloExpired(), error = true)
             } catch (_: SoloistManager.Corrupt) {
-                setStatus(tr("组件校验失败，请修复", "Verification failed. Repair Soloist."), error = true)
+                setStatus(UiText.SoloVerify(), error = true)
             } catch (_: IllegalArgumentException) {
                 setStatus(
-                    if (progress >= 0) tr("下载包与签名清单不符，请检查组件更新", "Build mismatch. Check for a component update.")
-                    else tr("请检查 Soloist API Key", "Check your Soloist API key."),
+                    if (progress >= 0) UiText.SoloMismatch()
+                    else UiText.SoloCheckKey(),
                     error = true,
                 )
             } catch (_: Exception) {
-                setStatus(tr("操作未完成，请检查网络与配置", "Check your connection and configuration."), error = true)
+                setStatus(UiText.SoloCheckConfig(), error = true)
             } finally {
                 pairing = null
                 deadline = 0L
@@ -178,11 +182,11 @@ internal fun SoloistRow(account: String?) {
                 try {
                     val verified = SoloistManager.inspect(context, uri = uri)
                     update = verified
-                    setStatus(tr("签名清单已验证", "Signed list verified") + " · " + verified.label)
+                    setStatus(UiText.SoloListVerified() + " · " + verified.label)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    setStatus(tr("清单无效或已过期", "Invalid or outdated build list"), error = true)
+                    setStatus(UiText.SoloInvalidList(), error = true)
                 } finally {
                     checking = false
                 }
@@ -198,15 +202,15 @@ internal fun SoloistRow(account: String?) {
                 val result = SoloistManager.inspect(context)
                 if (result.online || update == null) update = result
                 when {
-                    !result.online -> setStatus(tr("在线清单暂不可用，保留本地校验", "Offline · local verification retained"))
-                    result.newer -> setStatus(tr("发现新版本", "Update available") + " · " + result.label)
-                    result.damaged -> setStatus(tr("组件文件损坏，请修复", "Component damaged · repair required"), error = true)
-                    else -> setStatus(tr("已是最新审核版本", "Up to date"))
+                    !result.online -> setStatus(UiText.SoloOffline())
+                    result.newer -> setStatus(UiText.SoloAvailable() + " · " + result.label)
+                    result.damaged -> setStatus(UiText.SoloDamaged(), error = true)
+                    else -> setStatus(UiText.UpToDate())
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                setStatus(tr("清单校验失败", "Build list verification failed"), error = true)
+                setStatus(UiText.SoloInvalidSignature(), error = true)
             } finally {
                 checking = false
             }
@@ -219,21 +223,21 @@ internal fun SoloistRow(account: String?) {
         val build = if (selected?.online == true) selected else SoloistManager.inspect(context)
         SoloistManager.install(context, build) { progress = it }
         update = SoloistManager.inspect(context, online = false)
-        setStatus(tr("安装完成", "Installed") + " · " + build.label)
+        setStatus(UiText.SoloInstalled() + " · " + build.label)
     }
 
     fun pair() = runAction {
         pairing = currentCoroutineContext().job
-        setStatus(tr("正在启动 Soloist 本地设备…", "Starting Soloist local device…"))
+        setStatus(UiText.SoloStarting())
         SoloistManager.pair(context, account.orEmpty(), key) { device ->
             pairingDevice = device.ifBlank { "QsMusic Soloist" }
             if (deadline == 0L) deadline = android.os.SystemClock.elapsedRealtime() + 90_000
-            setStatus(tr("设备「$pairingDevice」已就绪，请按下方步骤在 Spotify 中完成连接", "Device \"$pairingDevice\" is ready. Follow the steps below in Spotify."))
+            setStatus(UiText.SoloReady(pairingDevice))
         }
         key = ""
         prefer(true)
         showSetup = false
-        setStatus(tr("配对成功，将在下首歌生效", "Paired · active on next track"))
+        setStatus(UiText.SoloPaired())
     }
 
     val localNetwork = "android.permission.ACCESS_LOCAL_NETWORK"
@@ -243,11 +247,11 @@ internal fun SoloistRow(account: String?) {
         if (granted) pair()
         else {
             prefer(false)
-            setStatus(tr("配对需要本地网络权限，已保持 WebView", "Local network permission required. Kept WebView."), error = true)
+            setStatus(UiText.SoloPermission(), error = true)
         }
     }
 
-    QsGlasmioSheet(title = label, onDismissRequest = { open = false }) {
+    QsGlasmioSheet(title = label, onDismissRequest = { pairing?.cancel(); open = false }) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -270,10 +274,10 @@ internal fun SoloistRow(account: String?) {
                 },
                 soloistOption = {
                     val sub = when {
-                        info?.damaged == true -> tr("组件校验失败 · 需修复", "Integrity check failed · repair needed")
-                        !installed -> listOfNotNull(tr("原生音频流 · 需按需安装", "Native PCM · install on demand"), info?.sizeMb).joinToString(" · ")
-                        !saved -> tr("已安装 · 待填写 API Key 并配对", "Installed · pair with API key to enable")
-                        else -> listOfNotNull(tr("原生音频流 · 支持均衡器与律动", "Native PCM · EQ & reactive support"), info?.installedLabel).joinToString(" · ")
+                        info?.damaged == true -> UiText.SoloVerify()
+                        !installed -> listOfNotNull(UiText.SoloInstallHint(), info?.sizeMb).joinToString(" · ")
+                        !saved -> UiText.SoloPairHint()
+                        else -> listOfNotNull(UiText.SoloNativeAudio(), info?.installedLabel).joinToString(" · ")
                     }
                     SettingsRow(
                         title = "Spotify Soloist",
@@ -298,15 +302,15 @@ internal fun SoloistRow(account: String?) {
                                 enabled -> Text(
                                     "✓",
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = Qs.colors.accent,
+                                    color = Qs.colors.action,
                                 )
                                 !soloistReady -> Text(
-                                    if (!installed) tr("去安装", "Install") else tr("去配置", "Setup"),
+                                    if (!installed) UiText.SoloInstall() else UiText.SoloSetup(),
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                                    color = Qs.colors.accent,
+                                    color = Qs.colors.onSelected,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(Qs.colors.accent.copy(alpha = 0.12f))
+                                        .background(Qs.colors.selectedSurface)
                                         .padding(horizontal = 8.dp, vertical = 4.dp),
                                 )
                             }
@@ -320,7 +324,7 @@ internal fun SoloistRow(account: String?) {
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically(),
             ) {
-                val tint = if (messageIsError) Color(0xFFFF3B30) else Qs.colors.accent
+                val tint = if (messageIsError) Qs.colors.danger else Qs.colors.action
                 Text(
                     message,
                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
@@ -328,6 +332,7 @@ internal fun SoloistRow(account: String?) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
+                        .semantics { liveRegion = LiveRegionMode.Polite }
                         .background(tint.copy(alpha = if (messageIsError) 0.10f else 0.08f))
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                 )
@@ -340,7 +345,7 @@ internal fun SoloistRow(account: String?) {
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        if (!installed) tr("安装 SOLOIST 组件", "INSTALL SOLOIST") else tr("SOLOIST 配对配置", "SOLOIST SETUP"),
+                        if (!installed) UiText.SoloInstallTitle() else UiText.SoloPairTitle(),
                         style = MaterialTheme.typography.labelMedium,
                         color = Qs.colors.secondaryLabel,
                         modifier = Modifier.padding(start = 12.dp),
@@ -355,10 +360,7 @@ internal fun SoloistRow(account: String?) {
                     ) {
                         if (!installed) {
                             Text(
-                                tr(
-                                    "组件将直接从 Spotify 官方下载并校验签名，官方版本有效期为发布后 90 天。",
-                                    "Downloaded directly from Spotify with signature verification. Official builds remain valid for 90 days.",
-                                ),
+                                UiText.SoloDownloadInfo(),
                                 style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                                 color = Qs.colors.secondaryLabel,
                             )
@@ -369,7 +371,7 @@ internal fun SoloistRow(account: String?) {
                                         .fillMaxWidth()
                                         .height(6.dp)
                                         .clip(RoundedCornerShape(3.dp)),
-                                    color = Qs.colors.accent,
+                                    color = Qs.colors.action,
                                     trackColor = Qs.colors.fill,
                                 )
                             }
@@ -379,19 +381,19 @@ internal fun SoloistRow(account: String?) {
                                     .fillMaxWidth()
                                     .height(48.dp)
                                     .clip(RoundedCornerShape(50))
-                                    .background(Qs.colors.accent)
+                                    .background(Qs.colors.action)
                                     .alpha(if (canInstall) 1f else 0.45f)
                                     .clickable(enabled = canInstall) { install() },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     when {
-                                        progress >= 0 -> tr("正在下载", "Downloading") + " $progress%"
-                                        busy -> tr("正在安装…", "Installing…")
-                                        else -> tr("下载并安装", "Download and install") + (info?.sizeMb?.let { " ($it)" } ?: "")
+                                        progress >= 0 -> UiText.DownloadingPercent(progress)
+                                        busy -> UiText.SoloInstalling()
+                                        else -> UiText.SoloDownloadInstall() + (info?.sizeMb?.let { " ($it)" } ?: "")
                                     },
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = Color.White,
+                                    color = Qs.colors.onAction,
                                 )
                             }
                         } else {
@@ -405,20 +407,20 @@ internal fun SoloistRow(account: String?) {
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    tr("获取个人 API Key", "Get personal API key"),
+                                    UiText.SoloGetKey(),
                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                     color = Qs.colors.label,
                                 )
                                 Text(
                                     "Premium ↗",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Qs.colors.accent,
+                                    color = Qs.colors.action,
                                 )
                             }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(46.dp)
+                                    .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(50))
                                     .background(Qs.colors.fill)
                                     .padding(horizontal = 18.dp),
@@ -427,8 +429,8 @@ internal fun SoloistRow(account: String?) {
                                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                                     if (key.isEmpty()) {
                                         Text(
-                                            if (saved) tr("已加密保存 · 留空复用现有密钥", "Saved · leave blank to reuse")
-                                            else tr("粘贴 Soloist API Key", "Paste Soloist API Key"),
+                                            if (saved) UiText.SoloSavedKey()
+                                            else UiText.SoloPasteKey(),
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = Qs.colors.tertiaryLabel,
                                         )
@@ -439,15 +441,17 @@ internal fun SoloistRow(account: String?) {
                                         enabled = !busy,
                                         singleLine = true,
                                         textStyle = MaterialTheme.typography.bodyMedium.copy(color = Qs.colors.label),
-                                        cursorBrush = SolidColor(Qs.colors.accent),
+                                        cursorBrush = SolidColor(Qs.colors.action),
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                                         visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier.fillMaxWidth().semantics {
+                                            contentDescription = if (saved) UiText.SoloSavedKey() else UiText.SoloPasteKey()
+                                        },
                                     )
                                 }
                                 if (key.isNotEmpty()) {
                                     Text(
-                                        if (showKey) tr("隐藏", "Hide") else tr("显示", "Show"),
+                                        if (showKey) UiText.Hide() else UiText.Show(),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = Qs.colors.secondaryLabel,
                                         modifier = Modifier
@@ -466,15 +470,12 @@ internal fun SoloistRow(account: String?) {
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Text(
-                                    tr("配对步骤（需连接 Wi-Fi）", "How to pair (Wi-Fi required)"),
+                                    UiText.SoloPairHelp(),
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = Qs.colors.label,
                                 )
                                 Text(
-                                    tr(
-                                        "1. 点上方「获取个人 API Key」生成密钥并粘贴到输入框（已加密保存于本机）。\n2. 点击下方「配对并启用」，等待本地设备「$pairingDevice」启动。\n3. 打开 Spotify 客户端播放任意一首歌，点播放页左下角「连接设备」图标，在设备列表中选择「$pairingDevice」即可自动完成配对。",
-                                        "1. Tap \"Get personal API key\" above, generate a key, and paste it here (encrypted locally).\n2. Tap \"Pair and enable\" to start \"$pairingDevice\" on your Wi-Fi.\n3. Open Spotify, play any track, tap the Connect icon at the bottom-left, and choose \"$pairingDevice\" to finish pairing.",
-                                    ),
+                                    UiText.SoloSteps(pairingDevice),
                                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
                                     color = Qs.colors.secondaryLabel,
                                 )
@@ -486,7 +487,7 @@ internal fun SoloistRow(account: String?) {
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .height(46.dp)
+                                            .heightIn(min = 48.dp)
                                             .clip(RoundedCornerShape(50))
                                             .background(Qs.colors.fill)
                                             .clickable {
@@ -497,7 +498,7 @@ internal fun SoloistRow(account: String?) {
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Text(
-                                            tr("取消", "Cancel"),
+                                            UiText.Cancel(),
                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
                                             color = Qs.colors.label,
                                         )
@@ -505,9 +506,9 @@ internal fun SoloistRow(account: String?) {
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(46.dp)
+                                            .heightIn(min = 48.dp)
                                             .clip(RoundedCornerShape(50))
-                                            .background(Qs.colors.accent)
+                                            .background(Qs.colors.action)
                                             .clickable {
                                                 runCatching {
                                                     context.startActivity(
@@ -518,7 +519,7 @@ internal fun SoloistRow(account: String?) {
                                                     )
                                                 }.onFailure {
                                                     setStatus(
-                                                        tr("请手动打开 Spotify，播放任意歌曲后在「连接设备」中选择「$pairingDevice」", "Open Spotify manually, play any song, and select \"$pairingDevice\" in Connect."),
+                                                        UiText.SoloManual(pairingDevice),
                                                         error = true,
                                                     )
                                                 }
@@ -526,10 +527,10 @@ internal fun SoloistRow(account: String?) {
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Text(
-                                            if (deadline != 0L) tr("打开 Spotify", "Open Spotify") + " · ${seconds}s"
-                                            else tr("正在等待设备就绪…", "Preparing…"),
+                                            if (deadline != 0L) UiText.SoloOpen() + " · " + UiText.SecondsShort(seconds)
+                                            else UiText.SoloWaiting(),
                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = Color.White,
+                                            color = Qs.colors.onAction,
                                         )
                                     }
                                 }
@@ -540,7 +541,7 @@ internal fun SoloistRow(account: String?) {
                                         .fillMaxWidth()
                                         .height(48.dp)
                                         .clip(RoundedCornerShape(50))
-                                        .background(Qs.colors.accent)
+                                        .background(Qs.colors.action)
                                         .alpha(if (canPair) 1f else 0.45f)
                                         .clickable(enabled = canPair) {
                                             if (Build.VERSION.SDK_INT >= 37 &&
@@ -555,13 +556,13 @@ internal fun SoloistRow(account: String?) {
                                 ) {
                                     Text(
                                         when {
-                                            busy -> tr("正在配对…", "Pairing…")
-                                            account.isNullOrEmpty() -> tr("等待 Spotify 账号信息", "Waiting for Spotify profile")
-                                            saved -> tr("重新配对并启用", "Re-pair and enable")
-                                            else -> tr("配对并启用", "Pair and enable")
+                                            busy -> UiText.SoloPairing()
+                                            account.isNullOrEmpty() -> UiText.SoloWaitAccount()
+                                            saved -> UiText.SoloPairAgain()
+                                            else -> UiText.SoloPairEnable()
                                         },
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = Color.White,
+                                        color = Qs.colors.onAction,
                                     )
                                 }
                             }
@@ -572,7 +573,7 @@ internal fun SoloistRow(account: String?) {
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    tr("组件管理", "COMPONENT"),
+                    UiText.SoloComponent(),
                     style = MaterialTheme.typography.labelMedium,
                     color = Qs.colors.secondaryLabel,
                     modifier = Modifier.padding(start = 12.dp),
@@ -580,7 +581,7 @@ internal fun SoloistRow(account: String?) {
                 SettingsGroup {
                     if (installed) {
                         SettingsRow(
-                            title = tr("检查组件更新", "Check for updates"),
+                            title = UiText.UpdateCheck(),
                             showChevron = false,
                             onClick = if (locked) null else ({ checkUpdate() }),
                             trailing = {
@@ -605,8 +606,8 @@ internal fun SoloistRow(account: String?) {
                     }
                     if (installed && info != null && (info.newer || info.damaged)) {
                         SettingsRow(
-                            title = if (info.damaged) tr("修复组件", "Repair component") else tr("更新组件", "Update component"),
-                            value = if (progress >= 0) "$progress%" else info.label,
+                            title = if (info.damaged) UiText.SoloRepair() else UiText.SoloUpdate(),
+                            value = if (progress >= 0) java.text.NumberFormat.getPercentInstance(context.resources.configuration.locales[0]).format(progress / 100.0) else info.label,
                             showChevron = false,
                             onClick = if (locked) null else ({ install() }),
                         )
@@ -614,21 +615,21 @@ internal fun SoloistRow(account: String?) {
                     }
                     if (installed && saved && !showSetup && pairing == null) {
                         SettingsRow(
-                            title = tr("重新配对或更换密钥", "Re-pair or change API key"),
+                            title = UiText.SoloChangeKey(),
                             showChevron = true,
                             onClick = if (locked) null else ({ showSetup = true }),
                         )
                         SettingsDivider(withIcon = false)
                     }
                     SettingsRow(
-                        title = tr("导入签名清单", "Import signed build list"),
+                        title = UiText.SoloImportList(),
                         showChevron = false,
                         onClick = if (locked) null else ({ importSpec.launch(arrayOf("*/*")) }),
                     )
                     if (installed) {
                         SettingsDivider(withIcon = false)
                         SettingsRow(
-                            title = tr("移除 Soloist", "Remove Soloist"),
+                            title = UiText.SoloRemove(),
                             destructive = true,
                             showChevron = false,
                             onClick = if (locked) null else ({ deleting = true }),
@@ -645,7 +646,7 @@ internal fun SoloistRow(account: String?) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    tr("官方下载说明 ↗", "Official downloads ↗"),
+                    UiText.SoloOfficial(),
                     style = MaterialTheme.typography.labelMedium,
                     color = Qs.colors.secondaryLabel,
                     modifier = Modifier
@@ -669,10 +670,10 @@ internal fun SoloistRow(account: String?) {
 
     if (deleting) {
         QsConfirmSheet(
-            title = tr("移除 Soloist？", "Remove Soloist?"),
-            message = tr("将删除本地组件、已保存密钥和配对记录，并切回 WebView 播放。", "Deletes the local component, saved key, and pairing record, and switches back to WebView."),
-            confirmLabel = tr("移除", "Remove"),
-            cancelLabel = tr("取消", "Cancel"),
+            title = UiText.SoloRemoveTitle(),
+            message = UiText.SoloRemoveBody(),
+            confirmLabel = UiText.Remove(),
+            cancelLabel = UiText.Cancel(),
             destructive = true,
             onConfirm = {
                 deleting = false

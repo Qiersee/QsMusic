@@ -5,18 +5,30 @@ import app.qsmusic.core.model.UiText
 import app.qsmusic.core.data.netease.NeteaseApi
 import app.qsmusic.core.data.spotify.SpotifyApi
 import app.qsmusic.core.data.spotify.SpotifyAuth
+import app.qsmusic.core.data.classifyDataError
 import app.qsmusic.core.model.Album
 import app.qsmusic.core.model.ArtistProfile
 import app.qsmusic.core.model.ArtistSongOrder
+import app.qsmusic.core.model.DiagnosticDetail
 import app.qsmusic.core.model.Track
 import app.qsmusic.core.model.TrackPage
 import app.qsmusic.core.model.Source
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import app.qsmusic.core.data.MemoryLru
 import javax.inject.Inject
 import javax.inject.Singleton
 
+data class CatalogSearchOutcome(
+    val artists: List<ArtistProfile>,
+    val albums: List<Album>,
+    val attemptedSources: List<Source>,
+    val succeededSources: Set<Source>,
+    val failedSources: Map<Source, DiagnosticDetail>,
+)
+
+/** Artist pages: header info plus the complete song list (both NetEase and Spotify). */
 @Singleton
 class ArtistRepository @Inject constructor(
     private val netease: NeteaseApi,
@@ -64,37 +76,69 @@ class ArtistRepository @Inject constructor(
         return tracks.filter { t -> if (album) t.albumId == id else t.artists.any { it.id == id } }.distinctBy { it.id }
     }
 
-    suspend fun catalog(query: String, sources: List<Source>): Pair<List<ArtistProfile>, List<Album>> = coroutineScope {
-        val results = sources.map { src -> async {
-            when (src) {
-                Source.Netease -> {
-                    val a = async { runCatching { netease.searchArtists(query) }.getOrDefault(emptyList()) }
-                    val b = runCatching { netease.searchAlbums(query) }.getOrDefault(emptyList())
-                    a.await() to b
-                }
-                Source.Spotify -> if (spotifyAuth.loggedIn.value) {
-                    val a = async { runCatching { spotify.searchArtists(query) }.getOrDefault(emptyList()) }
-                    val b = runCatching { spotify.searchAlbums(query) }.getOrDefault(emptyList())
-                    a.await() to b
-                } else emptyList<ArtistProfile>() to emptyList()
-                Source.AppleMusic -> runCatching { apple.searchCatalog(query) }.getOrDefault(emptyList<ArtistProfile>() to emptyList())
-                else -> {
-                    val direct = runCatching {
-                        when (src) {
-                            Source.QQ -> qq.searchAlbums(query)
-                            Source.YouTube -> youtube.searchAlbums(query)
-                            else -> emptyList()
+    suspend fun catalog(query: String, sources: List<Source>): Pair<List<ArtistProfile>, List<Album>> {
+        val out = catalogWithStatus(query, sources)
+        return out.artists to out.albums
+    }
+
+    suspend fun catalogWithStatus(query: String, sources: List<Source>): CatalogSearchOutcome = coroutineScope {
+        val catalogCapable = sources.filter {
+            it in setOf(Source.Netease, Source.Spotify, Source.AppleMusic, Source.QQ, Source.YouTube) &&
+                (it != Source.Spotify || spotifyAuth.loggedIn.value)
+        }.distinct()
+        data class PerSource(
+            val source: Source,
+            val artists: List<ArtistProfile> = emptyList(),
+            val albums: List<Album> = emptyList(),
+            val failure: DiagnosticDetail? = null,
+        )
+        val perSource = catalogCapable.map { src ->
+            async {
+                try {
+                    when (src) {
+                        Source.Netease -> {
+                            val a = async { netease.searchArtists(query) }
+                            val b = async { netease.searchAlbums(query) }
+                            PerSource(src, a.await(), b.await())
                         }
-                    }.getOrDefault(emptyList())
-                    val people = if (src == Source.QQ) runCatching { qq.searchArtists(query) }.getOrDefault(emptyList())
-                        else emptyList()
-                    people to direct
+                        Source.Spotify -> {
+                            val a = async { spotify.searchArtists(query) }
+                            val b = async { spotify.searchAlbums(query) }
+                            PerSource(src, a.await(), b.await())
+                        }
+                        Source.AppleMusic -> {
+                            val (people, discs) = apple.searchCatalog(query)
+                            PerSource(src, people, discs)
+                        }
+                        Source.QQ -> {
+                            val a = async { qq.searchArtists(query) }
+                            val b = async { qq.searchAlbums(query) }
+                            PerSource(src, a.await(), b.await())
+                        }
+                        Source.YouTube -> {
+                            val discs = youtube.searchAlbums(query)
+                            PerSource(src, emptyList(), discs)
+                        }
+                        else -> PerSource(src)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    PerSource(src, failure = classifyDataError(e, src))
                 }
             }
-        } }.map { it.await() }
-        val people = results.flatMap { it.first }.distinctBy { it.id }.onEach(::remember)
-        val discs = results.flatMap { it.second }.distinctBy { it.id }.onEach { records[it.id] = it }
-        people to discs
+        }.map { it.await() }
+        val people = perSource.flatMap { it.artists }.distinctBy { it.id }.onEach(::remember)
+        val discs = perSource.flatMap { it.albums }.distinctBy { it.id }.onEach { records[it.id] = it }
+        val succeeded = perSource.filter { it.failure == null }.map { it.source }.toSet()
+        val failed = perSource.mapNotNull { r -> r.failure?.let { r.source to it } }.toMap()
+        CatalogSearchOutcome(
+            artists = people,
+            albums = discs,
+            attemptedSources = catalogCapable,
+            succeededSources = succeeded,
+            failedSources = failed,
+        )
     }
 
     fun relatedResults(songs: List<Track>): Pair<List<ArtistProfile>, List<Album>> {

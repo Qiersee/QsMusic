@@ -20,7 +20,6 @@ android {
 }
 
 dependencies {
-    implementation(libs.jump3r)
     api(project(":core:model"))
     api(project(":core:recommend"))
     implementation(libs.androidx.core.ktx)
@@ -35,7 +34,13 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.guava)
     api(libs.media3.exoplayer)
+    implementation(libs.media3.exoplayer.dash)
+    implementation(libs.media3.exoplayer.hls)
     api(libs.media3.session)
     implementation(libs.media3.datasource.okhttp)
+    implementation(libs.jump3r)
+    implementation(libs.onnxruntime.android)
+    implementation(libs.executorch.android)
+    implementation(libs.soloader.nativeloader)
     testImplementation(libs.junit)
 }

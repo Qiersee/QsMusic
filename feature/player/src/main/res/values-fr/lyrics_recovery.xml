@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lyrics_instrumental_title">Morceau instrumental</string>
+    <string name="lyrics_disabled_title">Paroles désactivées pour cette plateforme</string>
+    <string name="lyrics_match_manually">Associer manuellement</string>
+    <string name="lyrics_refresh_failed">Impossible d\'actualiser les paroles</string>
+    <string name="lyrics_search_failed">Impossible de rechercher les paroles pour le moment</string>
+    <string name="lyrics_apply_empty">Aucune parole disponible pour ce résultat</string>
+    <string name="lyrics_apply_failed">Impossible d\'appliquer ces paroles</string>
+    <string name="lyrics_import_unreadable">Impossible de lire le fichier sélectionné</string>
+    <string name="lyrics_import_choose_another">Choisir un autre fichier</string>
+    <string name="lyrics_import_invalid_format">Aucun horodatage valide trouvé. Prend en charge LRC, LRC étendu, YRC ou TTML.</string>
+    <string name="lyrics_import_save_failed">Impossible d\'enregistrer les paroles. Les paroles précédentes ont été conservées.</string>
+    <string name="lyrics_custom_saved">Paroles personnalisées enregistrées</string>
+    <string name="lyrics_candidate_applied">Paroles appliquées</string>
+    <string name="lyrics_restored_auto">Retour aux paroles automatiques</string>
+</resources>

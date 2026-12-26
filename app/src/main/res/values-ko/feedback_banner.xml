@@ -1,3 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="feedback_reply_banner">피드백에 새 답변이 있어요 →</string>
+    <string name="feedback_reply_banner">피드백에 새 답장이 도착했습니다 →</string>
+    <string name="update_available_banner">새 버전이 있습니다 →</string>
+    <string name="banner_dismiss">닫기</string>
 </resources>

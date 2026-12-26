@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -31,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -124,7 +126,7 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier, action: String? =
             Text(
                 action,
                 style = MaterialTheme.typography.bodyLarge,
-                color = Qs.colors.accent,
+                color = Qs.colors.action,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onAction).padding(horizontal = 8.dp, vertical = 4.dp),
             )
         }
@@ -137,8 +139,8 @@ fun BackBar(label: String, onBack: () -> Unit, modifier: Modifier = Modifier) {
         modifier.fillMaxWidth().clickable(onClick = onBack).padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(painterResource(R.drawable.ic_back), UiText.Back(), tint = Qs.colors.accent)
-        Text(label, color = Qs.colors.accent, style = MaterialTheme.typography.bodyLarge)
+        Icon(painterResource(R.drawable.ic_back), UiText.Back(), tint = Qs.colors.action)
+        Text(label, color = Qs.colors.action, style = MaterialTheme.typography.bodyLarge)
     }
 }
 
@@ -152,15 +154,21 @@ fun TrackRow(
     onDark: Boolean = false,
     menu: (() -> List<MorphMenuItem>)? = null,
 ) {
+    val palette = if (onDark) app.qsmusic.core.designsystem.theme.qsColorsForSurface(isDark = true) else Qs.colors
     val shadow = if (onDark) Shadow(Color.Black.copy(alpha = 0.35f), Offset(0f, 1.5f), 4f) else null
+    val rowBg = if (onDark) Color.White.copy(alpha = 0.10f) else palette.selectedSurface
     val titleColor = when {
-        isCurrent -> Qs.colors.accent
-        onDark -> Color.White
-        else -> Qs.colors.label
+        !isCurrent -> palette.label
+        LocalHighlightTrackRow.current -> palette.onSelected
+        else -> palette.action
     }
-    val subColor = if (onDark) Color.White.copy(alpha = 0.72f) else Qs.colors.secondaryLabel
-    val divColor = if (onDark) Color.White.copy(alpha = 0.14f) else Qs.colors.separator.copy(alpha = 0.4f)
-    Column(modifier.clickable(onClick = onClick)) {
+    val subColor = if (onDark) Color.White.copy(alpha = 0.78f) else palette.secondaryLabel
+    val divColor = if (onDark) Color.White.copy(alpha = 0.14f) else palette.separator
+    Column(
+        modifier
+            .currentTrack(isCurrent, rowBg)
+            .clickable(onClick = onClick),
+    ) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -170,13 +178,19 @@ fun TrackRow(
             Artwork(track.coverUrl, 48.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    track.title,
-                    style = MaterialTheme.typography.bodyLarge.copy(shadow = shadow),
-                    color = titleColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        track.title,
+                        style = MaterialTheme.typography.bodyLarge.copy(shadow = shadow),
+                        color = titleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     sources.forEach { PlatformLogo(it, size = 13.dp, color = subColor) }
                     Text(
@@ -218,21 +232,27 @@ fun EmptyState(title: String, message: String, modifier: Modifier = Modifier, ac
 
 @Composable
 fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        color = Qs.colors.accent,
-        style = MaterialTheme.typography.titleMedium,
+    Box(
         modifier = modifier
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(50))
-            .background(Qs.colors.fill)
+            .background(Qs.colors.surfaceAlt)
+            .qsFocusRing(RoundedCornerShape(50))
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-    )
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            color = Qs.colors.action,
+            style = MaterialTheme.typography.titleMedium,
+        )
+    }
 }
 
 @Composable
 fun Loading(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-        androidx.compose.material3.CircularProgressIndicator(color = Qs.colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+        androidx.compose.material3.CircularProgressIndicator(color = Qs.colors.action, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
     }
 }

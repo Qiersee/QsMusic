@@ -1,5 +1,8 @@
 package app.qsmusic.feature.settings
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.imePadding
 import app.qsmusic.core.designsystem.theme.QsText as Text
 import app.qsmusic.core.model.UiText
 
@@ -65,7 +68,7 @@ class SpotifyLoginViewModel @Inject constructor(
                 auth.finishLogin(url)
                 runCatching { api.me() }.getOrNull()?.let(auth::saveProfile)
             }.onSuccess { _state.value = SpotifyLoginState(done = true) }
-                .onFailure { _state.value = SpotifyLoginState(error = it.message ?: UiText.SignInFailed()) }
+                .onFailure { _state.value = SpotifyLoginState(error = UiText.SignInFailed()) }
         }
     }
 }
@@ -83,13 +86,26 @@ fun SpotifyLoginScreen(
     val launcher = rememberLauncherForActivityResult(SpotifyLoginActivity.Contract()) { result ->
         when (result) {
             null -> { viewModel.cancelLogin(); onBack() }
+            SpotifyLoginActivity.CONFIGURATION -> {
+                viewModel.cancelLogin()
+                viewModel.fail(UiText.SpotifySetup() + "\n" + SpotifyAuth.REDIRECT_URI)
+            }
             SpotifyLoginActivity.RENDERER_GONE -> { viewModel.cancelLogin(); viewModel.fail("Spotify: " + UiText.SignInPageClosedUnexpectedlyTryAgain()) }
             else -> viewModel.finish(result)
         }
     }
+    fun authorize() {
+        if (state.working || state.done) return
+        launched = true
+        viewModel.clearError()
+        runCatching { launcher.launch(viewModel.newAuthorizeUrl()) }.onFailure {
+            viewModel.cancelLogin()
+            viewModel.fail(UiText.SignInFailed())
+        }
+    }
     LaunchedEffect(Unit) {
         if (!viewModel.configured) viewModel.fail(UiText.Disabled())
-        else if (!launched) { launched = true; launcher.launch(viewModel.newAuthorizeUrl()) }
+        else if (!launched) authorize()
     }
     LaunchedEffect(state.done) { if (state.done) onLoggedIn() }
 
@@ -99,7 +115,7 @@ fun SpotifyLoginScreen(
         actions = { backdrop -> GlassPillButton(backdrop, UiText.EnabledFeatures(), onOpenFeatures) },
     ) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).padding(32.dp),
+            Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
@@ -107,9 +123,10 @@ fun SpotifyLoginScreen(
             if (error != null) {
                 Text(error, style = MaterialTheme.typography.bodyLarge, color = Qs.colors.secondaryLabel, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(20.dp))
-                if (viewModel.configured) PillButton(UiText.Retry(), onClick = { viewModel.clearError(); launcher.launch(viewModel.newAuthorizeUrl()) })
+                if (viewModel.configured) PillButton(UiText.Retry(), onClick = { authorize() })
+                PillButton(UiText.EnabledFeatures(), onClick = onOpenFeatures)
             } else {
-                CircularProgressIndicator(color = Qs.colors.accent)
+                CircularProgressIndicator(color = Qs.colors.action)
             }
         }
     }

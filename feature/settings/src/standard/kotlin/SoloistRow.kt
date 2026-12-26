@@ -1,5 +1,6 @@
 package app.qsmusic.feature.settings
 
+import app.qsmusic.core.model.UiText
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -14,9 +15,8 @@ import app.qsmusic.core.designsystem.component.*
 @Composable
 internal fun SoloistRow(account: String?) {
     val context = LocalContext.current
-    val zh = context.resources.configuration.locales[0].language == "zh"
     var open by remember { mutableStateOf(false) }
-    val label = if (zh) "播放方式" else "Playback method"
+    val label = UiText.SoloPlaybackMethod()
     SettingsGroup {
         SettingsRow(
             title = label,

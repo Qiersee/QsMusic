@@ -1,0 +1,17 @@
+<resources>
+    <string name="confirm_queue_clear">비우기 확인</string>
+    <string name="release_published">새 버전 출시 · %1$s</string>
+    <string name="recovery_title_missing">곡을 찾을 수 없음</string>
+    <string name="release_empty">업데이트 내역이 없습니다</string>
+    <string name="help_network">연결을 확인하거나 네트워크를 바꾸세요.</string>
+    <string name="help_timeout">응답이 늦습니다. 나중에 재시도하거나 소스를 바꾸세요.</string>
+    <string name="help_auth">설정에서 음악 서비스에 로그인하세요.</string>
+    <string name="help_expired">세션이 만료되었습니다. 다시 로그인하세요.</string>
+    <string name="help_permission">오디오 접근을 허용하거나 파일을 다시 선택하세요.</string>
+    <string name="help_limit">잠시 기다린 후 다시 시도하세요.</string>
+    <string name="help_server">서비스가 중단되었습니다. 소스를 바꾸거나 나중에 시도하세요.</string>
+    <string name="help_missing">곡을 다시 검색하거나 파일 경로를 확인하세요.</string>
+    <string name="help_unsupported">소스를 바꾸거나 음질을 낮추세요.</string>
+    <string name="help_parse">곡을 다시 불러오거나 음질을 변경하세요.</string>
+    <string name="help_unknown">다시 불러오세요. 계속 실패하면 로그를 확인하고 의견을 보내세요.</string>
+</resources>

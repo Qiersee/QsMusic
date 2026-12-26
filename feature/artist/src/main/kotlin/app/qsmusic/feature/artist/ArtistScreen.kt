@@ -1,11 +1,11 @@
 package app.qsmusic.feature.artist
 
+import app.qsmusic.core.designsystem.component.currentTrack
 import app.qsmusic.core.designsystem.theme.QsText as Text
 import app.qsmusic.core.model.UiText
 
 import android.content.Context
 import android.content.Intent
-import android.widget.Toast
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -92,7 +92,6 @@ import app.qsmusic.core.designsystem.component.GlassAction
 import app.qsmusic.core.designsystem.component.GlassActionCapsule
 import app.qsmusic.core.designsystem.component.GlassPage
 import app.qsmusic.core.designsystem.component.LargeTitle
-import app.qsmusic.core.designsystem.component.LightStatusBarIcons
 import app.qsmusic.core.designsystem.component.Loading
 import app.qsmusic.core.designsystem.component.OnScrollToTop
 import app.qsmusic.core.designsystem.component.MenuAction
@@ -146,7 +145,7 @@ internal fun trackMenu(
 private fun ShowMessage(message: String?, onShown: () -> Unit) {
     val context = LocalContext.current
     LaunchedEffect(message) {
-        message?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show(); onShown() }
+        message?.let { app.qsmusic.core.model.PhoneNotices.show(it, app.qsmusic.core.model.PhoneNotices.Kind.Music); onShown() }
     }
 }
 
@@ -169,7 +168,6 @@ fun ArtistScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var moreBounds by remember { mutableStateOf(Rect.Zero) }
-    LightStatusBarIcons()
     ShowMessage(state.message, viewModel::messageShown)
     val trackActions = LocalTrackActions.current
     val sheet = LocalSheet.current
@@ -224,12 +222,18 @@ fun ArtistScreen(
             val top = state.topSongs
             when {
                 top == null -> item(key = "topLoading") { TintedTrackSkeleton(palette, 4) }
-                top.isEmpty() && state.error != null -> item(key = "topError") {
-                    Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(UiText.CouldnTLoad() + ": " + state.error, color = palette.secondary, textAlign = TextAlign.Center)
-                        Spacer(Modifier.height(10.dp))
-                        PillButton(UiText.Retry(), viewModel::retry)
-                    }
+                top.isEmpty() && (state.errorDetail != null || state.error != null) -> item(key = "topError") {
+                    val detail = state.errorDetail
+                    app.qsmusic.core.designsystem.component.RecoveryInlineBanner(
+                        title = detail?.let { app.qsmusic.core.designsystem.component.localizedFailureTitle(it.kind) } ?: UiText.CouldnTLoad(),
+                        action = app.qsmusic.core.designsystem.component.RecoveryActionSpec(
+                            label = androidx.compose.ui.res.stringResource(R.string.recovery_retry),
+                            onClick = viewModel::retry,
+                        ),
+                        diagnostics = listOfNotNull(detail),
+                        onDark = true,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                    )
                 }
                 top.isEmpty() -> item(key = "topEmpty") { Text(UiText.NoSongs(), color = palette.secondary, modifier = Modifier.padding(20.dp)) }
                 else -> item(key = "top") {
@@ -431,10 +435,12 @@ private fun TopSongs(
     onPlay: (Int) -> Unit,
     menu: (Track) -> List<MorphMenuItem>,
 ) {
-    val pageWidth = (LocalConfiguration.current.screenWidthDp * 0.88f).dp
+    val window = LocalConfiguration.current
+    val pageWidth = (window.screenWidthDp - 40).coerceIn(200, 420).dp
+    val rows = app.qsmusic.core.designsystem.component.PhoneContentLayout.shelfRows(window.screenHeightDp)
     LazyHorizontalGrid(
-        rows = GridCells.Fixed(4),
-        modifier = Modifier.fillMaxWidth().height(64.dp * 4),
+        rows = GridCells.Fixed(rows),
+        modifier = Modifier.fillMaxWidth().height(64.dp * rows),
         contentPadding = PaddingValues(horizontal = 4.dp),
     ) {
         gridItemsIndexed(tracks, key = { _, t -> t.key }) { index, track ->
@@ -443,6 +449,7 @@ private fun TopSongs(
                 Modifier
                     .width(pageWidth)
                     .fillMaxHeight()
+                    .currentTrack(track.key == currentKey, palette.rowHighlight)
                     .clickable { onPlay(index) }
                     .padding(start = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -553,7 +560,19 @@ fun ArtistSongsScreen(
             }
             val tracks = state.tracks
             when {
-                tracks == null && state.error != null -> item { EmptyState(UiText.CouldnTLoad(), state.error.orEmpty()) { PillButton(UiText.Retry(), viewModel::retry) } }
+                tracks == null && (state.errorDetail != null || state.error != null) -> item {
+                    val detail = state.errorDetail
+                    app.qsmusic.core.designsystem.component.RecoveryFullState(
+                        title = detail?.let { app.qsmusic.core.designsystem.component.localizedFailureTitle(it.kind) } ?: UiText.CouldnTLoad(),
+                        showBrokenWave = true,
+                        primaryAction = app.qsmusic.core.designsystem.component.RecoveryActionSpec(
+                            label = androidx.compose.ui.res.stringResource(R.string.recovery_retry),
+                            onClick = viewModel::retry,
+                            primary = true,
+                        ),
+                        diagnostics = listOfNotNull(detail),
+                    )
+                }
                 tracks == null -> item { Loading() }
                 tracks.isEmpty() -> item { EmptyState(UiText.NoSongs(), "") }
                 else -> {
@@ -562,8 +581,14 @@ fun ArtistSongsScreen(
                     }
                     if (state.hasMore) {
                         item(key = "more-${tracks.size}") {
-                            if (state.error != null) {
-                                EmptyState(UiText.CouldnTLoad(), state.error.orEmpty()) { PillButton(UiText.Retry(), viewModel::retry) }
+                            if (state.errorDetail != null || state.error != null) {
+                                app.qsmusic.core.designsystem.component.RecoveryFooter(
+                                    message = androidx.compose.ui.res.stringResource(R.string.recovery_load_more_failed),
+                                    retryLabel = androidx.compose.ui.res.stringResource(R.string.recovery_retry),
+                                    onRetry = viewModel::retry,
+                                    busy = state.loadingMore,
+                                    diagnostics = listOfNotNull(state.errorDetail),
+                                )
                             } else {
                                 // Reaching the end of the list asks for the next page.
                                 LaunchedEffect(tracks.size) { viewModel.loadMore() }
@@ -621,7 +646,6 @@ fun AlbumScreen(
     val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 700 } }
     val context = LocalContext.current
     var moreBounds by remember { mutableStateOf(Rect.Zero) }
-    LightStatusBarIcons()
     ShowMessage(state.message, viewModel::messageShown)
     val trackActions = LocalTrackActions.current
     val sheet = LocalSheet.current
@@ -696,16 +720,23 @@ fun AlbumScreen(
             }
             val tracks = state.tracks
             when {
-                state.error != null && tracks == null -> item(key = "error") {
-                    Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(UiText.CouldnTLoad() + ": " + state.error, color = palette.secondary, textAlign = TextAlign.Center)
-                        Spacer(Modifier.height(10.dp))
-                        PillButton(UiText.Retry(), viewModel::retry)
-                    }
+                (state.errorDetail != null || state.error != null) && tracks == null -> item(key = "error") {
+                    val detail = state.errorDetail
+                    app.qsmusic.core.designsystem.component.RecoveryFullState(
+                        title = detail?.let { app.qsmusic.core.designsystem.component.localizedFailureTitle(it.kind) } ?: UiText.CouldnTLoad(),
+                        showBrokenWave = true,
+                        primaryAction = app.qsmusic.core.designsystem.component.RecoveryActionSpec(
+                            label = androidx.compose.ui.res.stringResource(R.string.recovery_retry),
+                            onClick = viewModel::retry,
+                            primary = true,
+                        ),
+                        diagnostics = listOfNotNull(detail),
+                        onDark = true,
+                    )
                 }
                 tracks == null -> item(key = "skeleton") { TintedTrackSkeleton(palette) }
                 else -> {
-                    itemsIndexed(tracks, key = { _, t -> t.key }) { index, track ->
+                    itemsIndexed(tracks, key = { index, t -> "$index:${t.key}" }) { index, track ->
                         TintedTrackRow(
                             palette = palette,
                             number = index + 1,

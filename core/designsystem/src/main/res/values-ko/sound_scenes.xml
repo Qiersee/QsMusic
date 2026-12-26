@@ -1,0 +1,19 @@
+<resources>
+    <string name="scene_title">음향 효과</string>
+    <string name="scene_mix">전체</string>
+    <string name="scene_vocal">보컬</string>
+    <string name="scene_backing">반주</string>
+    <string name="scene_room">룸</string>
+    <string name="scene_hall">콘서트홀</string>
+    <string name="scene_air">몽환</string>
+    <string name="scene_echo">에코</string>
+    <string name="scene_warm">따뜻함</string>
+    <string name="scene_clear">선명함</string>
+    <string name="scene_intensity">강도</string>
+    <string name="scene_master">전체 음향 효과</string>
+    <string name="scene_scope">적용 범위</string>
+    <string name="scene_global">모든 곡</string>
+    <string name="scene_track">이 곡</string>
+    <string name="scene_remember">이 곡의 설정을 기억하고 효과를 항상 켜기</string>
+    <string name="scene_preset">프리셋</string>
+</resources>

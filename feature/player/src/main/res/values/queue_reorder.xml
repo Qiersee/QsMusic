@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="queue_move_up">Move up</string>
+    <string name="queue_move_down">Move down</string>
+    <string name="queue_position_of">Track %1$d of %2$d</string>
+    <string name="queue_moved_to">Moved to position %1$d of %2$d</string>
+    <string name="queue_current_playing">Currently playing</string>
+    <string name="queue_current_paused">Current song, paused</string>
+    <string name="queue_reorder_for">Reorder %1$s</string>
+</resources>

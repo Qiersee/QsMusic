@@ -1,0 +1,17 @@
+<resources>
+    <string name="confirm_queue_clear">Leeren bestätigen</string>
+    <string name="release_published">Neue Version · %1$s</string>
+    <string name="recovery_title_missing">Titel nicht gefunden</string>
+    <string name="release_empty">Keine Versionshinweise</string>
+    <string name="help_network">Netzwerk prüfen oder zwischen WLAN und Mobilfunk wechseln.</string>
+    <string name="help_timeout">Zeitüberschreitung. Später erneut versuchen oder Quelle wechseln.</string>
+    <string name="help_auth">In den Einstellungen beim Musikdienst anmelden.</string>
+    <string name="help_expired">Sitzung abgelaufen. Im Konto erneut anmelden.</string>
+    <string name="help_permission">Audiozugriff erlauben oder Datei neu auswählen.</string>
+    <string name="help_limit">Vor weiteren Anfragen etwas warten.</string>
+    <string name="help_server">Dienst nicht verfügbar. Quelle wechseln oder später versuchen.</string>
+    <string name="help_missing">Titel erneut suchen oder Dateipfad prüfen.</string>
+    <string name="help_unsupported">Quelle wechseln oder Qualität reduzieren.</string>
+    <string name="help_parse">Titel neu laden oder andere Qualität wählen.</string>
+    <string name="help_unknown">Erneut laden. Bei weiteren Fehlern Protokoll prüfen und Schritte melden.</string>
+</resources>

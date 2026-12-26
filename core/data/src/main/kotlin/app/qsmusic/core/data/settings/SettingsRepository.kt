@@ -1,9 +1,18 @@
 package app.qsmusic.core.data.settings
 
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import app.qsmusic.core.model.SoundScenes
 import app.qsmusic.core.model.Personalization
 import app.qsmusic.core.model.DisplayOptions
 import kotlinx.serialization.json.Json
 import android.content.Context
+import androidx.datastore.core.DataMigration
+import androidx.datastore.preferences.core.Preferences
+import app.qsmusic.core.model.NavBarMaterial
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -32,7 +41,32 @@ import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.dataStore by preferencesDataStore(name = "settings")
+private val miniKey = stringPreferencesKey("mini_material")
+private val navBarMaterialKey = stringPreferencesKey("nav_bar_material")
+
+internal class InitialMaterials(private val freshInstall: () -> Boolean) : DataMigration<Preferences> {
+    override suspend fun shouldMigrate(currentData: Preferences) =
+        currentData.asMap().isEmpty() && freshInstall()
+
+    override suspend fun migrate(currentData: Preferences): Preferences = currentData.toMutablePreferences().apply {
+        this[miniKey] = NavBarMaterial.Liquid.name
+        this[navBarMaterialKey] = NavBarMaterial.Liquid.name
+    }
+
+    override suspend fun cleanUp() = Unit
+}
+
+private val Context.dataStore by preferencesDataStore(
+    name = "settings",
+    produceMigrations = { context ->
+        listOf(InitialMaterials {
+            runCatching {
+                val info = context.packageManager.getPackageInfo(context.packageName, 0)
+                info.firstInstallTime == info.lastUpdateTime
+            }.getOrDefault(false)
+        })
+    },
+)
 
 @Singleton
 class SettingsRepository @Inject constructor(
@@ -51,6 +85,9 @@ class SettingsRepository @Inject constructor(
     private val miniControlsKey = stringPreferencesKey("mini_controls")
     private val startKey = stringPreferencesKey("startup_tab")
     private val homeLayoutKey = stringPreferencesKey("home_sections")
+    private val softenDarkAccentKey = booleanPreferencesKey("soften_dark_accent")
+    private val highlightTrackRowKey = booleanPreferencesKey("highlight_track_row")
+    private val playlistThemeKey = stringPreferencesKey("playlist_theme")
     private val homeThemeKey = stringPreferencesKey("home_theme")
     private val themeKey = stringPreferencesKey("theme_mode")
     private val lyricsKey = booleanPreferencesKey("show_lyrics_by_default")
@@ -58,15 +95,14 @@ class SettingsRepository @Inject constructor(
     private val libraryLayoutKey = stringPreferencesKey("library_layout")
     private val tabReselectKey = stringPreferencesKey("tab_reselect")
     private val navStyleKey = stringPreferencesKey("nav_style")
-    private val miniKey = stringPreferencesKey("mini_material")
     private val letterKey = booleanPreferencesKey("letter_lyrics")
     private val lyricEffectsKey = booleanPreferencesKey("lyric_effects")
     private val lyricSweepKey = booleanPreferencesKey("lyric_sweep")
     private val lyricReboundKey = booleanPreferencesKey("lyric_rebound")
-    private val navBarMaterialKey = stringPreferencesKey("nav_bar_material")
     private val lyricAlignmentKey = stringPreferencesKey("lyric_alignment")
     private val inlineLyricKey = booleanPreferencesKey("inline_lyric")
     private val animatedArtworkKey = booleanPreferencesKey("animated_artwork")
+    private val dimSingleKey = booleanPreferencesKey("dim_single_track")
     private val wifiQualityKey = stringPreferencesKey("wifi_quality")
     private val cellularQualityKey = stringPreferencesKey("cellular_quality")
     private val searchPriorityKey = stringPreferencesKey("search_priority")
@@ -95,6 +131,33 @@ class SettingsRepository @Inject constructor(
     private val splitKey = booleanPreferencesKey("split_player")
     private val crossfadeKey = intPreferencesKey("crossfade_sec")
     private val fadeDurationSecKey = intPreferencesKey("fade_duration_sec")
+    private val visit = MutableStateFlow(SceneVisit())
+    private val sceneWrites = Mutex()
+    internal val scenePreview = MutableStateFlow<SoundScenes?>(null)
+
+    internal fun enterTrack(key: String?) {
+        if (visit.value.key == key) return
+        visit.update { it.enter(key) }
+        scenePreview.value = null
+    }
+
+    fun previewScenes(value: SoundScenes?) {
+        if (value == null || value.trackKey == visit.value.key) scenePreview.value = value
+    }
+
+    suspend fun setScenes(value: SoundScenes) = sceneWrites.withLock {
+        val active = visit.value
+        if (active.key != value.trackKey) return@withLock
+        var updated = active
+        context.dataStore.edit { prefs ->
+            if (visit.value !== active) return@edit
+            updated = active.save(prefs, value)
+        }
+        visit.update { if (it === active) updated else it }
+        scenePreview.compareAndSet(value, null)
+        Unit
+    }
+
     private val eqEnabledKey = booleanPreferencesKey("eq_enabled")
     private val eqPresetKey = stringPreferencesKey("eq_preset")
     private val eqBandsKey = stringPreferencesKey("eq_bands")
@@ -128,15 +191,27 @@ class SettingsRepository @Inject constructor(
     private fun platformKey(source: Source) = stringPreferencesKey("platform_features_${source.name}")
     private fun seenKey(source: Source) = stringPreferencesKey("platform_features_seen_${source.name}")
 
-    /** 播放页手动切换的临时音质覆盖；null 时按当前网络类型取默认音质。 */
     private val previewGain = MutableStateFlow<Int?>(null)
     internal val volumePreview = previewGain.asStateFlow()
     fun previewAppVolume(value: Int?) { previewGain.value = value?.coerceIn(0, 100) }
 
-    private val _sessionQuality = MutableStateFlow<AudioQuality?>(null)
-    val sessionQuality: StateFlow<AudioQuality?> = _sessionQuality.asStateFlow()
+    private val adaptive = AdaptiveQuality()
+    @Volatile private var manualChoice: Pair<Boolean, AudioQuality>? = null
+    val wifiNetwork = kotlinx.coroutines.flow.callbackFlow {
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: android.net.Network, caps: NetworkCapabilities) {
+                trySend(caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+            }
+            override fun onLost(network: android.net.Network) { trySend(false) }
+        }
+        val registered = runCatching { cm?.registerDefaultNetworkCallback(callback) }.isSuccess
+        trySend(isWifi())
+        awaitClose { if (registered) runCatching { cm?.unregisterNetworkCallback(callback) } }
+    }.distinctUntilChanged()
 
-    val settings: Flow<AppSettings> = combine(context.dataStore.data, spotify.client) { prefs, client ->
+    val settings: Flow<AppSettings> = combine(context.dataStore.data, spotify.client, visit) { prefs, client, currentVisit ->
         val spotifyEnabled = client.isNotBlank()
         val features = Source.entries.associateWith { source ->
             if (source == Source.Spotify && !spotifyEnabled) return@associateWith emptySet()
@@ -145,7 +220,6 @@ class SettingsRepository @Inject constructor(
                 raw == null -> source.supportedFeatures().toSet()
                 raw == "NONE" || raw.isBlank() -> emptySet()
                 else -> {
-                    // 存设置之后才新支持的功能默认打开（例如 QQ / Apple / YouTube 的「歌单与收藏」）。
                     val seen = prefs[seenKey(source)]?.split(",")?.mapNotNull { runCatching { PlatformFeature.valueOf(it) }.getOrNull() }?.toSet()
                         ?: if (source == Source.Netease || source == Source.Spotify) PlatformFeature.entries.toSet()
                         else setOf(PlatformFeature.Search, PlatformFeature.Playback, PlatformFeature.Lyrics)
@@ -155,7 +229,7 @@ class SettingsRepository @Inject constructor(
             }
         }
         AppSettings(
-            personalization = Personalization.decode(prefs[accentKey], prefs[homeLayoutKey], prefs[tabsKey], prefs[startKey], prefs[miniControlsKey], prefs[playerStyleKey], prefs[homeThemeKey]).copy(display = readDisplay(prefs[displayKey])),
+            personalization = Personalization.decode(prefs[accentKey], prefs[homeLayoutKey], prefs[tabsKey], prefs[startKey], prefs[miniControlsKey], prefs[playerStyleKey], prefs[homeThemeKey]).copy(softenDarkAccent = prefs[softenDarkAccentKey] ?: false, highlightTrackRow = prefs[highlightTrackRowKey] ?: true, playlistTheme = app.qsmusic.core.model.HomeTheme.entries.firstOrNull { it.name == prefs[playlistThemeKey] } ?: app.qsmusic.core.model.HomeTheme.Dark, display = readDisplay(prefs[displayKey])),
             themeMode = prefs[themeKey]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.System,
             showLyricsByDefault = prefs[lyricsKey] ?: true,
             showTranslation = prefs[translationKey] ?: true,
@@ -171,6 +245,9 @@ class SettingsRepository @Inject constructor(
             lyricAlignment = prefs[lyricAlignmentKey]?.let { runCatching { LyricAlignment.valueOf(it) }.getOrNull() } ?: LyricAlignment.Start,
             inlineLyric = prefs[inlineLyricKey] ?: true,
             animatedArtwork = prefs[animatedArtworkKey] ?: true,
+            autoWifiQuality = prefs[wifiQualityKey] == "Auto",
+            autoCellularQuality = prefs[cellularQualityKey] == "Auto",
+            dimSingleTrack = prefs[dimSingleKey] ?: false,
             wifiQuality = prefs[wifiQualityKey]?.let { runCatching { AudioQuality.valueOf(it) }.getOrNull() } ?: AudioQuality.Lossless,
             cellularQuality = prefs[cellularQualityKey]?.let { runCatching { AudioQuality.valueOf(it) }.getOrNull() } ?: AudioQuality.Exhigh,
             platformFeatures = features,
@@ -200,6 +277,7 @@ class SettingsRepository @Inject constructor(
             splitPlayer = prefs[splitKey] ?: false,
             crossfadeSec = (prefs[crossfadeKey] ?: 0).coerceIn(0, 8),
             fadeDurationSec = (prefs[fadeDurationSecKey] ?: 0).coerceIn(0, 6),
+            soundScenes = currentVisit.resolve(prefs),
             eqEnabled = prefs[eqEnabledKey] ?: false,
             eqPreset = prefs[eqPresetKey] ?: "Flat",
             eqBands = parseEqBands(prefs[eqBandsKey]),
@@ -221,7 +299,7 @@ class SettingsRepository @Inject constructor(
         )
     }
 
-    private val backupBooleans = listOf(letterKey, eqEnabledKey, autoSwitchKey, loudnessNormKey, autoCheckUpdatesKey, cacheEnabledKey, lyricsKey, translationKey, inlineLyricKey, animatedArtworkKey)
+    private val backupBooleans = listOf(dimSingleKey, letterKey, eqEnabledKey, autoSwitchKey, loudnessNormKey, autoCheckUpdatesKey, cacheEnabledKey, lyricsKey, translationKey, inlineLyricKey, animatedArtworkKey)
     private val backupStrings = listOf(
         miniKey, eqPresetKey, eqBandsKey,
         cacheLimitKey, cacheQualityKey, downloadFormatKey, downloadQualityKey,
@@ -254,42 +332,56 @@ class SettingsRepository @Inject constructor(
 
     suspend fun currentSettings(): AppSettings = settings.first()
 
-    fun isWifi(): Boolean = runCatching {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
-        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return true
-        caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-    }.getOrDefault(true)
+    private data class Link(val id: Long = -1L, val wifi: Boolean = false, val downKbps: Int = 0)
+    private fun link(): Link = runCatching {
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        val net = cm?.activeNetwork ?: return Link()
+        val caps = cm.getNetworkCapabilities(net) ?: return Link()
+        Link(net.networkHandle, caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET), caps.linkDownstreamBandwidthKbps)
+    }.getOrDefault(Link())
 
-    fun effectiveQuality(s: AppSettings): AudioQuality =
-        _sessionQuality.value ?: if (isWifi()) s.wifiQuality else s.cellularQuality
+    fun isWifi(): Boolean = link().wifi
+    fun automatic(s: AppSettings): Boolean = if (isWifi()) s.autoWifiQuality else s.autoCellularQuality
+    internal fun networkId() = link().id
+    internal fun sampleSpeed(id: Long, bytes: Long, elapsed: Long) {
+        if (id != -1L && id == networkId()) adaptive.sample(id, android.os.SystemClock.elapsedRealtime(), bytes, elapsed)
+    }
 
+    internal data class PlaybackQuality(val tier: AudioQuality, val automatic: Boolean, val manual: Boolean)
+    internal fun playbackQuality(s: AppSettings, source: Source? = null): PlaybackQuality {
+        val net = link()
+        val auto = if (net.wifi) s.autoWifiQuality else s.autoCellularQuality
+        val tier = if (auto) adaptive.select(net.id, android.os.SystemClock.elapsedRealtime(), net.downKbps, net.wifi, source)
+            else if (net.wifi) s.wifiQuality else s.cellularQuality
+        return PlaybackQuality(tier, auto, !auto && manualChoice == (net.wifi to tier))
+    }
+    fun effectiveQuality(s: AppSettings): AudioQuality = playbackQuality(s).tier
     suspend fun currentQuality(): AudioQuality = effectiveQuality(settings.first())
 
-    /** 播放页切换音质直接持久化记忆到当前网络类型（Wi-Fi / 移动网络），重开 App 无需再选。 */
-    suspend fun rememberQualityForCurrentNetwork(quality: AudioQuality) {
-        _sessionQuality.value = quality
-        val key = if (isWifi()) wifiQualityKey else cellularQualityKey
-        context.dataStore.edit { it[key] = quality.name }
+    suspend fun rememberQualityForCurrentNetwork(quality: AudioQuality?) {
+        val wifi = isWifi()
+        persistQuality(wifi, quality)
+        manualChoice = quality?.let { wifi to it }
     }
 
-    fun setSessionQuality(quality: AudioQuality) { _sessionQuality.value = quality }
-
-    suspend fun setWifiQuality(quality: AudioQuality) {
-        _sessionQuality.value = null
-        context.dataStore.edit { it[wifiQualityKey] = quality.name }
+    private suspend fun persistQuality(wifi: Boolean, quality: AudioQuality?) {
+        context.dataStore.edit { it[if (wifi) wifiQualityKey else cellularQualityKey] = quality?.name ?: "Auto" }
+        manualChoice = null
     }
-
-    suspend fun setCellularQuality(quality: AudioQuality) {
-        _sessionQuality.value = null
-        context.dataStore.edit { it[cellularQualityKey] = quality.name }
-    }
+    suspend fun setWifiQuality(quality: AudioQuality?) = persistQuality(true, quality)
+    suspend fun setCellularQuality(quality: AudioQuality?) = persistQuality(false, quality)
+    suspend fun setDimSingleTrack(value: Boolean) { context.dataStore.edit { it[dimSingleKey] = value } }
 
     suspend fun customize(change: (Personalization) -> Personalization) {
         context.dataStore.edit { prefs ->
-            val next = change(Personalization.decode(prefs[accentKey], prefs[homeLayoutKey], prefs[tabsKey], prefs[startKey], prefs[miniControlsKey], prefs[playerStyleKey], prefs[homeThemeKey]).copy(display = readDisplay(prefs[displayKey])))
+            val next = change(Personalization.decode(prefs[accentKey], prefs[homeLayoutKey], prefs[tabsKey], prefs[startKey], prefs[miniControlsKey], prefs[playerStyleKey], prefs[homeThemeKey]).copy(softenDarkAccent = prefs[softenDarkAccentKey] ?: false, highlightTrackRow = prefs[highlightTrackRowKey] ?: true, playlistTheme = app.qsmusic.core.model.HomeTheme.entries.firstOrNull { it.name == prefs[playlistThemeKey] } ?: app.qsmusic.core.model.HomeTheme.Dark, display = readDisplay(prefs[displayKey])))
             prefs[accentKey] = next.accent
             prefs[homeLayoutKey] = next.encode()
             prefs[homeThemeKey] = next.homeTheme.name
+            prefs[playlistThemeKey] = next.playlistTheme.name
+            prefs[highlightTrackRowKey] = next.highlightTrackRow
+            prefs[softenDarkAccentKey] = next.softenDarkAccent
             prefs[tabsKey] = next.encodeTabs()
             prefs[startKey] = next.startup.name
             prefs[miniControlsKey] = next.mini.encode()
@@ -444,14 +536,12 @@ class SettingsRepository @Inject constructor(
         context.dataStore.edit { it[pinnedSourcesKey] = sources.joinToString(",") { s -> s.name } }
     }
 
-    /** 勾选框一键切换平台全部启用 / 全部停用。 */
     suspend fun togglePlatformEnabled(source: Source) {
         val current = currentSettings()
         val next = if (current.isPlatformAllEnabled(source)) emptySet() else source.supportedFeatures().toSet()
         writePlatformFeatures(source, next)
     }
 
-    /** 在「启用内容」页单独开关某个平台的某项功能。 */
     suspend fun setPlatformFeature(source: Source, feature: PlatformFeature, enabled: Boolean) {
         val current = currentSettings().enabledFeatures(source).toMutableSet()
         if (enabled) current.add(feature) else current.remove(feature)

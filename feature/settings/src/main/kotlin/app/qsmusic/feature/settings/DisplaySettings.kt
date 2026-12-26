@@ -3,7 +3,6 @@ package app.qsmusic.feature.settings
 import android.content.Context
 import android.graphics.Typeface
 import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
@@ -89,7 +88,7 @@ private fun RangeRow(
     preview: (Int) -> Unit = {}, save: (Int) -> Unit,
 ) {
     var draft by remember(value) { mutableIntStateOf(value) }
-    val accent = Qs.colors.accent
+    val accent = Qs.colors.action
     val rail = Qs.colors.label.copy(.11f)
     val haptic = LocalHapticFeedback.current
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -107,15 +106,11 @@ private fun RangeRow(
             Text(draft.toString() + unit, color = accent, fontSize = 15.sp,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
         }
-        val state = remember(min, max, step) {
-            androidx.compose.material3.SliderState(draft.toFloat(), (max - min) / step - 1,
-                min.toFloat()..max.toFloat())
-        }
-        SideEffect { state.value = draft.toFloat() }
         Row(verticalAlignment = Alignment.CenterVertically) {
             AdjustButton("−", title, draft > min) { adjust(-step) }
-            Slider(state = state, onValueChange = {
-                val next = ((it / step).roundToInt() * step).coerceIn(min, max)
+            app.qsmusic.core.designsystem.component.QsLevelBar(value = draft.toFloat(), valueRange = min.toFloat()..max.toFloat(),
+                steps = (max - min) / step - 1, onValueChange = {
+                val next = (min + ((it - min) / step).roundToInt() * step).coerceIn(min, max)
                 if (draft != next) {
                     draft = next
                     preview(next)
@@ -123,22 +118,7 @@ private fun RangeRow(
                 }
             }, onValueChangeFinished = { if (draft != value) save(draft) },
                 modifier = Modifier.weight(1f).semantics { contentDescription = title },
-                thumb = {
-                    Box(Modifier.size(24.dp).shadow(3.dp, CircleShape).background(Color.White, CircleShape)
-                        .border(1.dp, Color.Black.copy(.065f), CircleShape))
-                },
-                track = {
-                    Canvas(Modifier.fillMaxWidth().height(6.dp)) {
-                        val w = size.width
-                        val y = size.height / 2
-                        fun point(v: Int): Offset {
-                            val t = (v - min).toFloat() / (max - min)
-                            return Offset(if (rtl) w * (1f - t) else w * t, y)
-                        }
-                        drawLine(rail, point(min), point(max), size.height, StrokeCap.Round)
-                        drawLine(accent, point(if (min < 0) 0 else min), point(draft), size.height, StrokeCap.Round)
-                    }
-                })
+                color = accent, rail = rail)
             AdjustButton("+", title, draft < max) { adjust(step) }
         }
     }
@@ -154,7 +134,7 @@ private fun AdjustButton(symbol: String, title: String, enabled: Boolean, click:
 
 @Composable
 private fun LyricSample(options: DisplayOptions, size: Int, gap: Int, alignment: LyricAlignment) {
-    val accent = Qs.colors.accent
+    val accent = Qs.colors.action
     val align = when (alignment) {
         LyricAlignment.Start -> TextAlign.Start
         LyricAlignment.Center -> TextAlign.Center
@@ -249,7 +229,7 @@ fun LyricsSettings(
                         change { it.copy(lineGap = PlayerStyle().lineGap, lyricSize = PlayerStyle().lyricSize) }
                         vm.setLyricAlignment(LyricAlignment.Start)
                     } else vm.display { it.copy(tilt = 0, start = 30, curve = 100) }
-                }, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) { Text(words[27], color = Qs.colors.accent) }
+                }, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) { Text(words[27], color = Qs.colors.action) }
             }
         }
     }
@@ -285,7 +265,6 @@ fun FontSettings(padding: PaddingValues, back: () -> Unit, vm: SettingsViewModel
         "settings/offline" to UiText.CacheAndDownloads(), "settings/priority" to labels[34],
         "settings/hidden" to UiText.PlaylistOrderAndVisibility(), "settings/feedback" to labels[32],
         "settings/logs" to UiText.Logs(), "settings/about" to UiText.About(),
-        "settings/qsmcore" to "QsmCore", "settings/dev_tools" to "开发者工具",
         "settings/about/disclaimer" to labels[33], "settings/platform" to UiText.Source(),
     ).apply {
         for (key in listOf("netease", "spotify", "apple", "qq", "kugou", "youtube", "bilibili", "qishui")) {
@@ -308,7 +287,7 @@ fun FontSettings(padding: PaddingValues, back: () -> Unit, vm: SettingsViewModel
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             runCatching { importFace(context, uri) }.onSuccess { revision++; selectFace(it, chinese, importScope) }
-                .onFailure { Toast.makeText(context, labels[10], Toast.LENGTH_SHORT).show() }
+                .onFailure { app.qsmusic.core.model.PhoneNotices.show(labels[10], app.qsmusic.core.model.PhoneNotices.Kind.Error) }
         }
     }
     EditorPage(labels[0], padding, back, stringArrayResource(R.array.editor_sections).slice(7..9)) { tab ->
@@ -333,7 +312,7 @@ fun FontSettings(padding: PaddingValues, back: () -> Unit, vm: SettingsViewModel
                 SettingsRow(labels[28], value = pages[target], onClick = { showPages = true })
                 SettingsDivider(false)
             }
-            val accent = Qs.colors.accent
+            val accent = Qs.colors.action
             val ratio = (sample.size.toFloat() / options.size) * (sample.scale.toFloat() / options.scale)
             CompositionLocalProvider(app.qsmusic.core.designsystem.theme.LocalDisplay provides sample) {
                 Column(Modifier.fillMaxWidth().background(accent.copy(.065f))
@@ -365,11 +344,11 @@ fun FontSettings(padding: PaddingValues, back: () -> Unit, vm: SettingsViewModel
             RangeRow(labels[3], options.weight, -300, 300, 50, "", preview = { sample = sample.copy(weight = it) }) { v -> vm.display { it.copy(weight = v) } }
             SettingsDivider(false)
             TextButton(onClick = { vm.display { it.copy(size = 100, scale = 100, weight = 0) } }, modifier = Modifier.fillMaxWidth()) {
-                Text(labels[27], color = Qs.colors.accent)
+                Text(labels[27], color = Qs.colors.action)
             }
         } else if (pair != FontPair()) {
             TextButton(onClick = { vm.display { it.copy(fonts = it.fonts - key) } }, modifier = Modifier.fillMaxWidth()) {
-                Text(labels[27], color = Qs.colors.accent)
+                Text(labels[27], color = Qs.colors.action)
             }
         }
     }
@@ -380,7 +359,7 @@ fun FontSettings(padding: PaddingValues, back: () -> Unit, vm: SettingsViewModel
         androidx.compose.foundation.text.BasicTextField(
             value = query, onValueChange = { query = it }, singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = Qs.colors.label),
-            cursorBrush = SolidColor(Qs.colors.accent),
+            cursorBrush = SolidColor(Qs.colors.action),
             visualTransformation = app.qsmusic.core.designsystem.theme.inputFonts(),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
                 .background(Qs.colors.label.copy(.06f), CircleShape).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -427,7 +406,7 @@ private fun ReactiveSlider(selected: Int, names: List<String>, preview: (Int) ->
                 onDragCancel = { show(committed); drag = null }) { change, _ -> change.consume(); update(change.position.x) }
         }) {
         val width = maxWidth / 5
-        val accent = Qs.colors.accent
+        val accent = Qs.colors.action
         Box(Modifier.offset(x = width * position).width(width).fillMaxHeight()
             .graphicsLayer { scaleX = if (drag != null) 1.08f else 1f }.background(accent, CircleShape))
         Row {
@@ -508,7 +487,7 @@ fun MotionSettings(padding: PaddingValues, back: () -> Unit, preview: @Composabl
                     0 -> it.copy(intensity = defaults.intensity, zoom = defaults.zoom, light = defaults.light, response = defaults.response)
                     else -> it.copy(speed = defaults.speed, drift = defaults.drift, breathing = defaults.breathing, reverse = defaults.reverse)
                 }
-            } }, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) { Text(words[27], color = Qs.colors.accent) }
+            } }, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) { Text(words[27], color = Qs.colors.action) }
         }
     }
 }

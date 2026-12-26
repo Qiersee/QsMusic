@@ -1,0 +1,17 @@
+<resources>
+    <string name="confirm_queue_clear">Confirmer le retrait</string>
+    <string name="release_published">Nouvelle version · %1$s</string>
+    <string name="recovery_title_missing">Titre introuvable</string>
+    <string name="release_empty">Aucune note de version</string>
+    <string name="help_network">Vérifiez la connexion ou changez de réseau.</string>
+    <string name="help_timeout">Délai dépassé. Réessayez plus tard ou changez de source.</string>
+    <string name="help_auth">Connectez-vous au service dans les réglages.</string>
+    <string name="help_expired">Session expirée. Reconnectez-vous dans les comptes.</string>
+    <string name="help_permission">Autorisez l’accès audio ou sélectionnez à nouveau le fichier.</string>
+    <string name="help_limit">Patientez avant toute nouvelle demande.</string>
+    <string name="help_server">Service indisponible. Changez de source ou réessayez plus tard.</string>
+    <string name="help_missing">Recherchez le titre ou vérifiez le fichier local.</string>
+    <string name="help_unsupported">Changez de source ou réduisez la qualité.</string>
+    <string name="help_parse">Rechargez le titre ou changez la qualité.</string>
+    <string name="help_unknown">Rechargez le titre. Si le problème persiste, consultez le journal et signalez les étapes.</string>
+</resources>

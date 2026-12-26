@@ -1,5 +1,6 @@
 package app.qsmusic.feature.settings
 
+import app.qsmusic.core.model.UiText
 import app.qsmusic.core.designsystem.theme.QsText as Text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -71,7 +72,7 @@ internal fun LastFmUploadSheet(
     var password by remember { mutableStateOf("") }
 
     QsGlasmioSheet(
-        title = "上传到 Last.fm",
+        title = UiText.LastFmUpload(),
         onDismissRequest = onDismiss,
     ) {
         Column(
@@ -83,21 +84,18 @@ internal fun LastFmUploadSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (session.connected) {
-                // 已登录状态卡片
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(cardColor)) {
                     SettingsRow(
-                        title = "Last.fm 账号",
+                        title = UiText.LastFmAccount(),
                         icon = R.drawable.ic_person,
-                        iconColor = LastFmRed,
                         value = session.username,
                         onClick = null,
                     )
                     SettingsDivider()
                     SettingsRow(
-                        title = "近 14 天待上传",
+                        title = UiText.LastFmPending(),
                         icon = R.drawable.ic_stats,
-                        iconColor = Qs.colors.accent,
-                        value = "${pendingCount} 条",
+                        value = UiText.LastFmCount(pendingCount),
                         onClick = null,
                     )
                     if (session.lastUploadedAtMs > 0L) {
@@ -108,48 +106,41 @@ internal fun LastFmUploadSheet(
                                 .format(DateTimeFormatter.ofPattern("MM-dd HH:mm"))
                         }
                         SettingsRow(
-                            title = "上次同步",
+                            title = UiText.LastFmSynced(),
                             icon = R.drawable.ic_history,
-                            iconColor = Color(0xFF8E8E93),
                             value = formatted,
                             onClick = null,
                         )
                     }
                 }
 
-                // 状态反馈
                 if (!statusText.isNullOrBlank()) {
                     StatusBanner(statusText, isError, cardColor)
                 }
 
-                // 操作区
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(cardColor)) {
                     SettingsRow(
-                        title = "重新上传近 14 天全部记录",
+                        title = UiText.LastFmAgain(),
                         icon = R.drawable.ic_arrow_up,
-                        iconColor = Color(0xFF0A84FF),
                         onClick = if (busy) null else { { onUpload(true) } },
                     )
                     SettingsDivider()
                     SettingsRow(
-                        title = "退出 Last.fm 账号",
+                        title = UiText.LastFmLogout(),
                         icon = R.drawable.ic_logout,
-                        iconColor = Color(0xFFFF3B30),
+                        destructive = true,
                         onClick = if (busy) null else onDisconnect,
                     )
                 }
             } else {
-                // API 申请入口
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(cardColor)) {
                     SettingsRow(
-                        title = "申请 Last.fm API Key",
+                        title = UiText.LastFmGetKey(),
                         icon = R.drawable.ic_info,
-                        iconColor = LastFmRed,
                         onClick = { runCatching { links.openUri("https://www.last.fm/api/account/create") } },
                     )
                 }
 
-                // 表单卡片
                 Column(
                     Modifier
                         .fillMaxWidth()
@@ -158,10 +149,10 @@ internal fun LastFmUploadSheet(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    LastFmField("API Key", apiKey, "粘贴 Last.fm API Key") { apiKey = it }
-                    LastFmField("Shared Secret", apiSecret, "粘贴 Shared Secret", password = true) { apiSecret = it }
-                    LastFmField("用户名", username, "Last.fm 用户名") { username = it }
-                    LastFmField("密码", password, "Last.fm 密码", password = true) { password = it }
+                    LastFmField("API Key", apiKey, UiText.LastFmPasteKey()) { apiKey = it }
+                    LastFmField("Shared Secret", apiSecret, UiText.LastFmPasteSecret(), password = true) { apiSecret = it }
+                    LastFmField(UiText.LastFmUser(), username, UiText.LastFmUserHint()) { username = it }
+                    LastFmField(UiText.LastFmPass(), password, UiText.LastFmPassHint(), password = true) { password = it }
                 }
 
                 if (!statusText.isNullOrBlank()) {
@@ -197,7 +188,7 @@ internal fun LastFmUploadSheet(
                         color = Color.White,
                     )
                     Text(
-                        if (session.connected) "正在上传…" else "正在登录…",
+                        if (session.connected) UiText.LastFmUploading() else UiText.LastFmSigningIn(),
                         color = Color.White,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -205,7 +196,7 @@ internal fun LastFmUploadSheet(
                 }
             } else {
                 Text(
-                    if (session.connected) "立即上传" else "登录并上传",
+                    if (session.connected) UiText.LastFmSend() else UiText.LastFmLoginSend(),
                     color = Color.White,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,

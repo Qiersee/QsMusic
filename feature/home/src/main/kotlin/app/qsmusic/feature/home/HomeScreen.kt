@@ -1,12 +1,13 @@
 package app.qsmusic.feature.home
 
+import app.qsmusic.core.designsystem.component.currentTrack
+import app.qsmusic.core.designsystem.component.LocalHighlightTrackRow
 import app.qsmusic.core.designsystem.theme.QsText as Text
 import app.qsmusic.core.model.HomeSection
 import app.qsmusic.core.model.Personalization
 import androidx.compose.ui.draw.clipToBounds
 import app.qsmusic.core.model.UiText
 
-import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -48,6 +49,10 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.produceState
+import app.qsmusic.core.designsystem.component.RecoveryActionSpec
+import app.qsmusic.core.designsystem.component.RecoveryInlineBanner
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -111,17 +116,14 @@ fun HomeScreen(
 
     LaunchedEffect(state.message) {
         state.message?.let {
-            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+            app.qsmusic.core.model.PhoneNotices.show(it, app.qsmusic.core.model.PhoneNotices.Kind.Music)
             viewModel.consumeMessage()
         }
     }
 
-    val hasAnyContent = state.anyLoggedIn ||
-        state.smartDaily.data?.isNotEmpty() == true ||
-        state.platformRecommends.isNotEmpty() ||
-        state.recent.data?.isNotEmpty() == true
+    val date = rememberHomeDate()
+    LaunchedEffect(viewModel, date) { viewModel.checkDate(date) }
 
-    // 顶部封面墙取今日精选的专辑封面，不够再补各平台推荐歌单的封面。
     val heroCovers = remember(state.smartDaily.data, state.platformRecommends) {
         val daily = state.smartDaily.data.orEmpty().mapNotNull { it.coverUrl }
         val lists = state.platformRecommends.flatMap { (_, p) -> p.mapNotNull { it.coverUrl } }
@@ -134,13 +136,12 @@ fun HomeScreen(
         app.qsmusic.core.model.HomeTheme.Light -> false
         app.qsmusic.core.model.HomeTheme.System -> Qs.colors.isDark
     }
-    val homeColors = if (homeIsDark) NightColors else dayHomeColors(Qs.colors.accent)
+    val homeColors = app.qsmusic.core.designsystem.theme.qsColorsForPalette(if (homeIsDark) NightColors else DayHomeColors)
     val homeBase = if (homeIsDark) NightBase else DayBase
 
     val ambient = rememberAmbientTime()
     CompositionLocalProvider(LocalQsColors provides homeColors, LocalAmbientTime provides ambient) {
     NightTypography(enabled = homeIsDark) {
-    app.qsmusic.core.designsystem.component.LightStatusBarIcons(homeIsDark)
     Box(Modifier.fillMaxSize().background(homeBase)) {
     HomeSky(listState, heroHeight, dark = homeIsDark)
     val sections = personalization.visible.filter { section ->
@@ -154,21 +155,18 @@ fun HomeScreen(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = if (hasAnyContent && heroFirst) PaddingValues(bottom = contentPadding.calculateBottomPadding()) else contentPadding,
+        contentPadding = if (heroFirst) PaddingValues(bottom = contentPadding.calculateBottomPadding()) else contentPadding,
     ) {
-        if (!hasAnyContent) {
-            item {
-                EmptyState(UiText.WelcomeToQsmusic(), "") {
-                    PillButton(UiText.ScanToSignInToNetease(), onLogin)
-                }
+        if (HomeSection.Today !in sections && !state.anyLoggedIn && state.recent.data.isNullOrEmpty()) {
+            item(key = "account") {
+                RecoveryInlineBanner(
+                    title = UiText.WelcomeToQsmusic(),
+                    action = RecoveryActionSpec(UiText.ScanToSignInToNetease(), onLogin),
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
             }
-            return@LazyColumn
-        }
-
-        if (sections.isEmpty()) item {
-            EmptyState(UiText.NoPicksForThisDay(), "") {
-                PillButton(UiText.Me(), onOpenMe)
-            }
+        } else if (sections.isEmpty()) item {
+            EmptyState(UiText.NoPicksForThisDay(), "") { PillButton(UiText.Me(), onOpenMe) }
         }
         sections.forEach { section ->
             when (section) {
@@ -176,6 +174,7 @@ fun HomeScreen(
                     item(key = "todayHero") {
                         Box(if (heroFirst) Modifier else Modifier.clipToBounds()) {
                             TodayHero(
+                                date = date,
                                 covers = heroCovers,
                                 height = heroHeight,
                                 canPlay = state.smartDaily.data?.isNotEmpty() == true,
@@ -184,6 +183,9 @@ fun HomeScreen(
                                 dark = homeIsDark,
                             )
                         }
+                    }
+                    if (state.smartDaily.data.isNullOrEmpty()) item(key = "dailyStatus") {
+                        DailyStatus(state, onLogin, viewModel::refresh)
                     }
                 }
                 HomeSection.Roam -> {
@@ -266,7 +268,7 @@ fun HomeScreen(
                     item(key = "header:recent") { SectionHeader(UiText.RecentlyPlayed(), action = UiText.All(), onAction = { onOpenList(HomeList.Recent) }) }
                     val recent = state.recent
                     when {
-                        recent.error != null -> item { SectionError(recent.error, viewModel::refresh) }
+                        recent.error != null -> item { SectionError(UiText.CouldnTLoad(), viewModel::refresh) }
                         recent.data == null -> item { Loading() }
                         recent.data.isEmpty() -> item { EmptyState(UiText.NoListeningHistoryYet(), "") }
                         else -> itemsIndexed(recent.data.take(RECENT_PREVIEW), key = { _, t -> "recent:" + t.key }) { index, track ->
@@ -288,9 +290,37 @@ fun HomeScreen(
     }
 }
 
-/**
- * 首页背景。深色为蓝黑流光，浅色为柔和晨光。
- */
+@Composable
+private fun DailyStatus(state: HomeUiState, onLogin: () -> Unit, retry: () -> Unit) {
+    val loading = state.dailyLoading
+    val wait by produceState(0, loading, state.dailyAttempt) {
+        value = 0
+        if (loading) {
+            delay(300)
+            value = 1
+            delay(7700)
+            value = 2
+        }
+    }
+    if (loading && wait == 0) return
+    val failed = state.smartDaily.error != null
+    val action = when {
+        loading && wait < 2 -> null
+        loading || failed -> RecoveryActionSpec(UiText.Retry(), retry)
+        !state.anyLoggedIn -> RecoveryActionSpec(UiText.ScanToSignInToNetease(), onLogin)
+        else -> RecoveryActionSpec(UiText.Retry(), retry)
+    }
+    RecoveryInlineBanner(
+        title = when {
+            loading -> UiText.LoadingPicks()
+            failed -> UiText.CouldnTLoad()
+            else -> UiText.NoPicksForThisDay()
+        },
+        action = action,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+    )
+}
+
 @Composable
 private fun HomeSky(listState: androidx.compose.foundation.lazy.LazyListState, heroHeight: androidx.compose.ui.unit.Dp, dark: Boolean = true) {
     if (!dark) return
@@ -319,7 +349,6 @@ private fun HomeSky(listState: androidx.compose.foundation.lazy.LazyListState, h
                 alpha = (1f - scroll / (heroPx * 1.3f)).coerceAtLeast(0.28f)
             },
     ) {
-        // 只画光、不画底，再用遮罩把光往下淡到透明，与下面的静止冷光无缝衔接。
         FlowingNight(
             Modifier
                 .fillMaxSize()
@@ -336,7 +365,6 @@ private fun HomeSky(listState: androidx.compose.foundation.lazy.LazyListState, h
     }
 }
 
-/** 内容滚到状态栏下面时，状态栏一带轻轻压暗，时间与图标始终清楚。 */
 @Composable
 private fun StatusBarScrim(height: androidx.compose.ui.unit.Dp, dark: Boolean = true) {
     val base = if (dark) NightBase else DayBase
@@ -376,7 +404,6 @@ private fun PlaylistCard(playlist: Playlist, showSource: Boolean = false, onClic
     }
 }
 
-/** 首页区块标题。可点时（「专属于你」）点一下刷新，刷新中右侧转圈。 */
 @Composable
 private fun HomeSectionTitle(title: String, refreshing: Boolean, onClick: (() -> Unit)?) {
     Row(
@@ -402,10 +429,6 @@ private fun HomeSectionTitle(title: String, refreshing: Boolean, onClick: (() ->
     }
 }
 
-/**
- * 「时下流行」榜单卡片（参照 Apple Music「热门排行」）：顶部平台 logo + 榜名，点进完整榜单；
- * 下面前 3 首，点哪首就从哪首开始播整张榜。
- */
 @Composable
 private fun ChartCard(
     chart: Playlist,
@@ -444,7 +467,7 @@ private fun ChartCard(
         }
         tracks.take(3).forEachIndexed { index, track ->
             Row(
-                Modifier.fillMaxWidth().clickable { onPlay(index) }.padding(horizontal = 14.dp, vertical = 6.dp),
+                Modifier.fillMaxWidth().currentTrack(track.key == currentKey).clickable { onPlay(index) }.padding(horizontal = 14.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Artwork(track.coverUrl, 46.dp, corner = 6.dp)
@@ -459,7 +482,7 @@ private fun ChartCard(
                     Text(
                         track.title,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (track.key == currentKey) Qs.colors.accent else Qs.colors.label,
+                        color = if (track.key != currentKey) Qs.colors.label else if (LocalHighlightTrackRow.current) Qs.colors.onSelected else Qs.colors.action,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -481,9 +504,6 @@ private fun SectionError(message: String, onRetry: () -> Unit) {
     EmptyState(UiText.CouldnTLoad(), message) { PillButton(UiText.Retry(), onRetry) }
 }
 
-/**
- * 「全部」页（每日推荐 / 最近播放）。
- */
 @Composable
 fun TrackListScreen(
     contentPadding: PaddingValues,
@@ -495,11 +515,10 @@ fun TrackListScreen(
     val listState = rememberLazyListState()
     OnScrollToTop { listState.animateScrollToItem(0) }
     val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 120 } }
-    // 今日精选整页深色（蓝黑底 + 顶部流动背景），深邃冷静。
     val night = state.list == HomeList.SmartDaily
     val density = androidx.compose.ui.platform.LocalDensity.current
-    CompositionLocalProvider(LocalQsColors provides if (night) NightColors else LocalQsColors.current) {
-    app.qsmusic.core.designsystem.component.LightStatusBarIcons(night)
+    val listColors = if (night) app.qsmusic.core.designsystem.theme.qsColorsForPalette(NightColors) else LocalQsColors.current
+    CompositionLocalProvider(LocalQsColors provides listColors) {
     NightTypography(enabled = night) {
     GlassPage(
         onBack, contentPadding, title = if (night) UiText.PicksForYouToday() else state.list.title, titleVisible = scrolled,
@@ -510,7 +529,6 @@ fun TrackListScreen(
             }
         } else null,
         actions = { backdrop ->
-            // 推荐歌单可指定这份列表从哪个平台播放。
             if (state.sources.size > 1) {
                 app.qsmusic.core.designsystem.component.GlassMenuButton(
                     backdrop, R.drawable.ic_more, UiText.More(),
@@ -556,7 +574,6 @@ fun TrackListScreen(
     }
 }
 
-/** 今日精选页顶部的流动背景，跟着列表滚走，底部融进深色底。 */
 @Composable
 private fun NightHeaderBackground(listState: androidx.compose.foundation.lazy.LazyListState) {
     Box(
@@ -584,10 +601,6 @@ private fun NightTitle() {
     }
 }
 
-/**
- * 「专属于你」卡片标题，平台 logo 跟在歌单名最后一个字后面（很多平台的封面本身已带 logo，不再压在封面上）。
- * 两行放不下时先截短歌单名再补「…」，logo 始终留在末尾。
- */
 @Composable
 private fun TitleWithSource(name: String, source: Source) {
     val style = MaterialTheme.typography.bodyMedium
