@@ -59,7 +59,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,7 +79,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.qsmusic.core.designsystem.component.qsFocusRing
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -307,10 +305,10 @@ private fun NavHostController.openTab(tab: TopLevel, root: TopLevel) = navigate(
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
-    val context = LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val appVm = hiltViewModel<AppViewModel>()
-    val appSettings by appVm.settings.collectAsState()
-    val initial by appVm.startupTab.collectAsState()
+    val appSettings by appVm.settings.collectAsStateWithLifecycle()
+    val initial by appVm.startupTab.collectAsStateWithLifecycle()
     val initialName = initial ?: return
     val graphRoot = androidx.compose.runtime.saveable.rememberSaveable { TopLevel.valueOf(initialName) }
     var root by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(graphRoot) }
@@ -324,6 +322,12 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
     // Activity-scoped: the same instance the now-playing card uses.
     val player: PlayerViewModel = hiltViewModel()
     val playbackState = player.state.collectAsStateWithLifecycle()
+    // Neither mini layout displays elapsed time. Preserve queue indices, metadata, and failures.
+    val miniState = remember(playbackState) {
+        androidx.compose.runtime.derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) {
+            playbackState.value.copy(positionMs = 0L, sampledAt = 0L)
+        }
+    }
     val openHighlight: (app.qsmusic.feature.settings.HighlightTarget) -> Unit = { target ->
         when (target) {
             app.qsmusic.feature.settings.HighlightTarget.Models -> nav.navigate("settings/models")
@@ -374,7 +378,7 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
         playbackNotice?.let { notice ->
             val text = when (notice.kind) {
                 app.qsmusic.core.model.PlaybackNoticeKind.SkippedNonMusicSegment ->
-                    context.getString(app.qsmusic.feature.player.R.string.playback_notice_skipped_segment)
+                    resources.getString(app.qsmusic.feature.player.R.string.playback_notice_skipped_segment)
             }
             app.qsmusic.core.model.PhoneNotices.show(text, app.qsmusic.core.model.PhoneNotices.Kind.Skip)
             player.consumeNotice(notice.id)
@@ -436,10 +440,10 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
         }
     }
 
-    val appMessage by appVm.message.collectAsState()
-    val updateBanner by appVm.updateBanner.collectAsState()
-    val releaseSheet by appVm.releaseSheet.collectAsState()
-    val feedbackBanner by appVm.feedbackBanner.collectAsState()
+    val appMessage by appVm.message.collectAsStateWithLifecycle()
+    val updateBanner by appVm.updateBanner.collectAsStateWithLifecycle()
+    val releaseSheet by appVm.releaseSheet.collectAsStateWithLifecycle()
+    val feedbackBanner by appVm.feedbackBanner.collectAsStateWithLifecycle()
     val inFeedback = activeEntry?.destination?.route == Routes.FEEDBACK
     LaunchedEffect(inFeedback) {
         if (inFeedback) appVm.dismissFeedbackBanner()
@@ -1145,7 +1149,7 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
                                         controls = appSettings.personalization.mini,
                                         liquid = appSettings.miniMaterial == app.qsmusic.core.model.NavBarMaterial.Liquid,
                                         backdrop = backdrop,
-                                        state = playbackState.value.miniControls(appSettings),
+                                        state = miniState.value.miniControls(appSettings),
                                         onOpen = { navMenuOpen = false; nowPlaying.open() },
                                         onPlayPause = player::togglePlayPause,
                                         onNext = player::next,
@@ -1191,7 +1195,7 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
                                     controls = appSettings.personalization.mini,
                                     liquid = appSettings.miniMaterial == app.qsmusic.core.model.NavBarMaterial.Liquid,
                                     backdrop = backdrop,
-                                    state = playbackState.value.miniControls(appSettings),
+                                    state = miniState.value.miniControls(appSettings),
                                     onOpen = { nowPlaying.open() },
                                     onPlayPause = player::togglePlayPause,
                                     onNext = player::next,

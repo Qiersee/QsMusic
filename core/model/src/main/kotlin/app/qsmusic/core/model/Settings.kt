@@ -93,6 +93,7 @@ enum class NavBarMaterial(private val titleKey: UiText) {
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.System,
     val showLyricsByDefault: Boolean = true,
+    val hideControlsOnLyricScroll: Boolean = true,
     val showTranslation: Boolean = true,
     val libraryLayout: LibraryLayout = LibraryLayout.Grid,
     val tabReselect: TabReselect = TabReselect.Root,
@@ -109,6 +110,7 @@ data class AppSettings(
     val autoWifiQuality: Boolean = false,
     val autoCellularQuality: Boolean = false,
     val dimSingleTrack: Boolean = false,
+    val shuffleQueueOnce: Boolean = false,
     val wifiQuality: AudioQuality = AudioQuality.Lossless,
     val cellularQuality: AudioQuality = AudioQuality.Exhigh,
     val platformFeatures: Map<Source, Set<PlatformFeature>> = Source.entries.associateWith { it.supportedFeatures().toSet() },
@@ -121,6 +123,7 @@ data class AppSettings(
     val hiddenPlaylists: List<HiddenPlaylist> = emptyList(),
     val pinnedSources: Set<Source> = emptySet(),
     val cacheEnabled: Boolean = false,
+    val cacheRetentionDays: Int = 30,
     val cacheLimit: CacheLimit = CacheLimit.Gb2,
     val cacheQuality: AudioQuality? = null,
     val downloadFormat: DownloadFormat = DownloadFormat.Mp3,

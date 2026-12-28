@@ -14,6 +14,60 @@ import org.junit.Test
 class AudioLevelMeterTest {
     private var nowMs = 1_000L
 
+    @Test fun mediaOutputPreservesPcmAcrossEncodingChanges() {
+        val media = AudioEffectsEngine.createProcessor()
+        for (floating in listOf(false, true, false)) {
+            val encoding = if (floating) C.ENCODING_PCM_FLOAT else C.ENCODING_PCM_16BIT
+            media.configure(androidx.media3.common.audio.AudioProcessor.AudioFormat(48000, 2, encoding))
+            media.flush()
+            val input = sineBuffer(.4f, 2048, floating)
+            val expected = input.array().clone()
+            AudioLevelMeter.request()
+            media.queueInput(input)
+            val result = media.output
+            val bytes = ByteArray(result.remaining())
+            result.get(bytes)
+            org.junit.Assert.assertArrayEquals(expected, bytes)
+            assertTrue(AudioLevelMeter.level > 0f)
+        }
+    }
+
+    @Test fun demandExpiresAfterTheLastRenewal() {
+        val now = System.nanoTime() / 1_000_000L + 1000
+        AudioLevelMeter.requestAt(now)
+        assertTrue(AudioLevelMeter.samplingAt(now + 499))
+        assertTrue(!AudioLevelMeter.samplingAt(now + 500))
+        AudioLevelMeter.requestAt(now + 300)
+        assertTrue(AudioLevelMeter.samplingAt(now + 700))
+        assertTrue(!AudioLevelMeter.samplingAt(now + 800))
+    }
+
+    @Test fun meterReadsExistingOutputWithoutChangingBytesOrCursor() {
+        for (floating in listOf(false, true)) {
+            val data = sineBuffer(.8f, 1024, floating)
+            data.position(if (floating) 8 else 4)
+            val start = data.position()
+            val copy = data.array().clone()
+            AudioLevelMeter.request()
+            val input = data.asReadOnlyBuffer()
+            AudioLevelMeter.observeOutput(input, floating)
+            assertEquals(start, input.position())
+            assertTrue(AudioLevelMeter.level > 0f)
+            assertEquals(start, data.position())
+            org.junit.Assert.assertArrayEquals(copy, data.array())
+            AudioLevelMeter.flushOutput()
+            assertEquals(0f, AudioLevelMeter.level, 0f)
+        }
+    }
+
+    @Test fun distantChecksRelaxButMixingKeepsItsCadence() {
+        assertEquals(1000L, transitionPollMs(4000, 180000, 40000, false, false))
+        assertEquals(250L, transitionPollMs(4000, 180000, 169000, false, false))
+        assertEquals(200L, transitionPollMs(4000, 180000, 172000, true, false))
+        assertEquals(30L, transitionPollMs(4000, 180000, 175700, true, false))
+        assertEquals(30L, transitionPollMs(4000, 180000, 400, false, true))
+    }
+
     @Before
     fun setUp() {
         nowMs = 1_000L

@@ -1,32 +1,11 @@
 <resources>
     <string-array name="release_highlights">
         <item>Neu in dieser Version</item>
-        <item>Modelle zur Stimmtrennung</item>
-        <item>Zwei Community-Modelle für unterschiedliche Geräte. Stimme und Begleitung lassen sich getrennt regeln.</item>
-        <item>Klangeffekte</item>
-        <item>Sechs Effekte mit einstellbarer Stärke, weitere folgen. Stimme und Begleitung separat bearbeiten und pro Titel speichern.</item>
-        <item>Neue lokale Modelle</item>
-        <item>Nach der Installation der neuen Engine und passender Modelle kannst du alte Versionen entfernen.</item>
-        <item>Besserer Player</item>
-        <item>Sanfte Titelwechsel und kein leerer Liedtextbereich bei Intros, Outros oder langen Pausen.</item>
-        <item>Neue Pop-ups</item>
-        <item>Übersichtlicher und schneller.</item>
-        <item>Schnellere Suche</item>
-        <item>Erste Treffer erscheinen, während andere Dienste noch suchen.</item>
-        <item>Praktischere Mediathek</item>
-        <item>Leichter durchsuchen und bearbeiten.</item>
-        <item>Besserer Lautstärkeausgleich</item>
-        <item>Wieder ein Stück besser.</item>
-        <item>Automatische Qualität</item>
-        <item>Die höchste Qualität, die deine Verbindung flüssig abspielen kann.</item>
-        <item>Einfachere Bedienung</item>
-        <item>Häufige Aktionen sind direkt sichtbar.</item>
-        <item>Überarbeitete Oberfläche</item>
-        <item>Ein einheitlicheres Design in der ganzen App.</item>
-        <item>Bessere Wiedergabe</item>
-        <item>Viele Korrekturen für verschiedene Musikdienste.</item>
-        <item>Schneller wieder einsteigen</item>
-        <item>Ergebnisse bleiben erhalten. Direkt erneut versuchen.</item>
+        <item>Mehr und intensivere Klangeffekte</item>
+        <item>Wiedergabetempo und Tonhöhe anpassen</item>
+        <item>Titel auf weiteren Plattformen zu Playlists hinzufügen</item>
+        <item>Cache verwalten</item>
+        <item>Bessere Leistung in der gesamten App</item>
         <item>Weitere Verbesserungen und Korrekturen</item>
         <item>Alle Änderungen ansehen</item>
         <item>Verstanden</item>

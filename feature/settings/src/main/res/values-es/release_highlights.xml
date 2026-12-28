@@ -1,32 +1,11 @@
 <resources>
     <string-array name="release_highlights">
         <item>Novedades</item>
-        <item>Modelos de separación de voz</item>
-        <item>Elige entre dos modelos de la comunidad según tu dispositivo. Regula la voz y el acompañamiento por separado.</item>
-        <item>Efectos de sonido</item>
-        <item>Seis efectos de intensidad ajustable y más en camino. Aplícalos a la voz y al acompañamiento por separado y guarda la mezcla por canción.</item>
-        <item>Nuevos modelos locales</item>
-        <item>Tras instalar el motor nuevo y los modelos correspondientes, puedes borrar los anteriores.</item>
-        <item>Mejor reproductor</item>
-        <item>Transiciones suaves y sin huecos para la letra en introducciones, finales y pausas largas.</item>
-        <item>Nuevas ventanas emergentes</item>
-        <item>Más claridad y rapidez.</item>
-        <item>Búsqueda más rápida</item>
-        <item>Los primeros resultados ya no esperan a los servicios más lentos.</item>
-        <item>Biblioteca más cómoda</item>
-        <item>Más fácil de explorar y editar.</item>
-        <item>Mejor nivelación de volumen</item>
-        <item>Cada vez mejor.</item>
-        <item>Calidad automática</item>
-        <item>La máxima calidad que tu conexión permite reproducir sin cortes.</item>
-        <item>Controles más accesibles</item>
-        <item>Algunos botones ahora están a la vista.</item>
-        <item>Interfaz renovada</item>
-        <item>Más coherente y atractiva.</item>
-        <item>Mejor reproducción entre servicios</item>
-        <item>Muchas correcciones en varios servicios de música.</item>
-        <item>Recuperación más sencilla</item>
-        <item>Conserva los resultados y vuelve a intentarlo sin salir.</item>
+        <item>Más efectos de sonido y mayor intensidad</item>
+        <item>Control de velocidad y tono</item>
+        <item>Añade canciones a listas de más plataformas</item>
+        <item>Gestión de la caché</item>
+        <item>Mejoras de rendimiento en toda la app</item>
         <item>Más mejoras y correcciones</item>
         <item>Toca para ver todos los cambios</item>
         <item>Entendido</item>

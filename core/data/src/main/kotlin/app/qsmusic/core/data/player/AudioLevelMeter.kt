@@ -1,17 +1,36 @@
 package app.qsmusic.core.data.player
 
-import androidx.media3.common.C
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import java.nio.ByteBuffer
 import kotlin.math.sqrt
 
-/**
- * 零权限、极低延迟的实时音频响度监测。
- * 改用 Media3 官方 [TeeAudioProcessor]（只读旁路，不改动/自管音频缓冲区，
- * 且完整包裹 runCatching，彻底消除播放闪退风险）。
- */
+/** Read-only metering of the final PCM. Only visible, reactive artwork requests samples. */
 object AudioLevelMeter {
+    private const val WINDOW_MS = 500L
+    @Volatile private var untilMs = Long.MIN_VALUE
+    val sampling: Boolean get() = samplingAt(System.nanoTime() / 1_000_000L)
+    internal fun samplingAt(now: Long) = now < untilMs
+
+    // A short lease survives missed frames and needs no Activity references or delayed callbacks.
+    fun request() = requestAt(System.nanoTime() / 1_000_000L)
+    internal fun requestAt(now: Long) {
+        if (untilMs != Long.MIN_VALUE && now < untilMs - 250L) return
+        synchronized(lock) {
+            if (untilMs != Long.MIN_VALUE && now >= untilMs) reset()
+            untilMs = now + WINDOW_MS
+        }
+    }
+
+    internal fun observeOutput(buffer: ByteBuffer, floating: Boolean) {
+        if (externalActive || !sampling) return
+        runCatching {
+            if (floating) feedPcmFloat(buffer) else feedPcm16(buffer)
+        }
+    }
+
+    internal fun flushOutput() {
+        if (!externalActive) reset()
+    }
+
     private const val QUEUE_CAPACITY = 64
 
     private val lock = Any()
@@ -182,25 +201,4 @@ object AudioLevelMeter {
         }
     }
 
-    @UnstableApi
-    fun createProcessor(): TeeAudioProcessor = TeeAudioProcessor(
-        object : TeeAudioProcessor.AudioBufferSink {
-            @Volatile private var encoding: Int = C.ENCODING_INVALID
-
-            override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) {
-                this.encoding = encoding
-                if (!externalActive) reset()
-            }
-
-            override fun handleBuffer(buffer: ByteBuffer) {
-                if (externalActive) return
-                runCatching {
-                    when (encoding) {
-                        C.ENCODING_PCM_16BIT -> feedPcm16(buffer)
-                        C.ENCODING_PCM_FLOAT -> feedPcmFloat(buffer)
-                    }
-                }
-            }
-        },
-    )
 }

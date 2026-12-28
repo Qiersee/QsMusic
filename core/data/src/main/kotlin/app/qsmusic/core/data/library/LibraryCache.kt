@@ -52,8 +52,40 @@ class LibraryCache @Inject constructor(@ApplicationContext context: Context) :
         } finally { db.endTransaction() }
     }
 
+    // Keep account lists, likes and local playlists. Only discard rebuildable remote
+    // track snapshots and recommendations; report payload bytes, not SQLite file length.
+    internal fun snapshotBytes(cutoff: Long?): Long {
+        val db = writableDatabase
+        val eligible = "(bucket GLOB 'recommend:*' OR (bucket GLOB 'tracks:*' AND bucket NOT GLOB 'tracks:Local:*'))"
+        var removed = 0
+        if (cutoff != null && cutoff > 0L) {
+            db.beginTransaction()
+            try {
+                val where = "$eligible AND updated < ?"
+                val args = arrayOf(cutoff.toString())
+                db.delete("entries", "bucket IN (SELECT bucket FROM snapshots WHERE $where)", args)
+                removed = db.delete("snapshots", where, args)
+                db.setTransactionSuccessful()
+            } finally { db.endTransaction() }
+        }
+        if (removed > 0) {
+            // Reuse free pages when space is tight: VACUUM itself needs a working copy.
+            val file = java.io.File(db.path ?: error("Missing library path"))
+            if (file.length() >= 1_048_576L && file.usableSpace > file.length() * 2 + 64L * 1024 * 1024) {
+                runCatching { db.execSQL("VACUUM") }
+            }
+        }
+        return android.database.DatabaseUtils.longForQuery(db,
+            "SELECT coalesce(sum(length(CAST(payload AS BLOB))),0) FROM entries WHERE $eligible", null)
+    }
+
     private fun <T> read(bucket: String, decode: (String) -> T): List<T>? {
         val db = readableDatabase
+        if (app.qsmusic.core.data.offline.isRebuildableBucket(bucket) && !db.isReadOnly) {
+            val now = System.currentTimeMillis()
+            db.execSQL("UPDATE snapshots SET updated=? WHERE bucket=? AND updated<?",
+                arrayOf<Any>(now, bucket, now - 3_600_000L))
+        }
         db.rawQuery("SELECT e.payload FROM snapshots s LEFT JOIN entries e ON s.bucket=e.bucket WHERE s.bucket=? ORDER BY e.seq", arrayOf(bucket)).use {
             if (!it.moveToFirst()) return null
             val rows = mutableListOf<T>()

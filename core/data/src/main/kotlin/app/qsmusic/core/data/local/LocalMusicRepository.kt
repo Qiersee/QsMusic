@@ -88,7 +88,7 @@ class LocalMusicRepository @Inject constructor(
                     title = title,
                     artists = listOf(Artist("", artistName)),
                     album = album,
-                    coverUrl = coverUri,
+                    coverUrl = localArtwork(id.toString(), coverUri),
                     durationMs = dur,
                 )
             }

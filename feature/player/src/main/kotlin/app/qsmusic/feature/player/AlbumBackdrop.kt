@@ -9,12 +9,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import app.qsmusic.core.data.player.AudioLevelMeter
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -77,12 +77,10 @@ private fun softArtwork(input: android.graphics.Bitmap): android.graphics.Bitmap
     return result
 }
 
-private data class ArtLayer(val key: String, val image: ImageBitmap, val color: Color, val weight: Float)
+internal data class ArtLayer(val key: String, val image: ImageBitmap, val color: Color, val weight: Float)
 
-/** One scene shared by every backdrop, so track changes cross-fade instead of cutting. */
-private val AlbumScene = ArtworkScene()
-
-private class ArtworkScene {
+/** One scene per playback host. Opening the sheet reuses its preload and pending blend. */
+internal class ArtworkScene {
     var layers by mutableStateOf<List<ArtLayer>>(emptyList())
     var changedAt by mutableLongStateOf(0L)
     private val BLEND_MS = 1600f
@@ -93,21 +91,36 @@ private class ArtworkScene {
     suspend fun publish(key: String, image: ImageBitmap) {
         val last = layers.lastOrNull()
         if (last?.key == key && last.image === image) return
+        val color = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { averageColor(image) }
+        // Another backdrop may have published the same image while pixels were read.
+        val current = layers.lastOrNull()
+        if (current?.key == key && current.image === image) return
         val now = SystemClock.elapsedRealtime()
         val p = blend(now)
         val old = if (p >= 0.999f) {
-            listOfNotNull(last?.copy(weight = 1f))
+            listOfNotNull(current?.copy(weight = 1f))
         } else {
             layers
                 .mapIndexed { i, art -> art.copy(weight = if (i == layers.lastIndex) p else art.weight * (1f - p)) }
                 .filter { it.weight > .001f }
         }
-        val newest = ArtLayer(key, image, averageColor(image), 1f)
-        layers = old + newest
+        val newest = ArtLayer(key, image, color, 1f)
+        // Bound offscreen passes on rapid skips. Normalize the retained light contribution.
+        val retained = if (old.size <= 2) old else {
+            val top = old.sortedByDescending { it.weight }.take(2)
+            val total = top[0].weight + top[1].weight
+            top.map { it.copy(weight = it.weight / total) }
+        }
+        layers = retained + newest
         changedAt = if (old.isEmpty()) now - BLEND_MS.toLong() else now
         if (old.isNotEmpty()) {
-            delay(BLEND_MS.toLong())
-            if (layers.lastOrNull() === newest) layers = listOf(newest)
+            try {
+                delay(BLEND_MS.toLong())
+            } finally {
+                if (layers.lastOrNull() === newest && blend(SystemClock.elapsedRealtime()) >= .999f) {
+                    layers = listOf(newest)
+                }
+            }
         }
     }
 
@@ -142,22 +155,13 @@ fun rememberMotionEnabled(): Boolean {
 private fun animationsOn(context: android.content.Context) =
     Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
 
-@Composable
-private fun rememberCoverBitmap(url: String?): Pair<String, ImageBitmap>? {
-    val context = LocalContext.current
-    val loaded by produceState<Pair<String, ImageBitmap>?>(null, url) {
-        value = url?.let { u ->
-            val request = ImageRequest.Builder(context).data(u).size(300).allowHardware(false).build()
-            val image = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image ?: return@let null
-            val art = if (android.os.Build.VERSION.SDK_INT < 31) {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    softArtwork(image.toBitmap())
-                }
-            } else image.toBitmap()
-            u to art.asImageBitmap()
-        }
+private suspend fun loadArtwork(context: android.content.Context, url: String): ImageBitmap? {
+    val request = ImageRequest.Builder(context).data(url).size(300).allowHardware(false).build()
+    val image = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image ?: return null
+    return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        val bitmap = image.toBitmap()
+        (if (android.os.Build.VERSION.SDK_INT < 31) softArtwork(bitmap) else bitmap).asImageBitmap()
     }
-    return loaded?.takeIf { it.first == url }
 }
 
 /**
@@ -165,18 +169,17 @@ private fun rememberCoverBitmap(url: String?): Pair<String, ImageBitmap>? {
  * drawn as a few slowly drifting and rotating layers.
  */
 @Composable
-fun AlbumBackdrop(coverUrl: String?, modifier: Modifier = Modifier, isPlaying: Boolean = true, animated: Boolean = true) {
-    val loaded = rememberCoverBitmap(coverUrl)
-    LaunchedEffect(loaded) { loaded?.let { (u, bmp) -> AlbumScene.publish(u, bmp) } }
-    RenderAlbumScene(AlbumScene, modifier, isPlaying, animated, app.qsmusic.core.designsystem.theme.LocalDisplay.current)
+internal fun AlbumBackdrop(scene: ArtworkScene, modifier: Modifier = Modifier, isPlaying: Boolean = true, animated: Boolean = true) {
+    RenderAlbumScene(scene, modifier, isPlaying, animated, app.qsmusic.core.designsystem.theme.LocalDisplay.current)
 }
 
 @Composable
 fun AlbumMotionPreview(coverUrl: String?, playing: Boolean, options: app.qsmusic.core.model.DisplayOptions, animated: Boolean) {
-    val loaded = rememberCoverBitmap(coverUrl)
+    val context = LocalContext.current
     val scene = remember(coverUrl) { ArtworkScene() }
-    LaunchedEffect(loaded, scene) {
-        if (loaded != null) scene.publish(loaded.first, loaded.second)
+    LaunchedEffect(scene) {
+        val loaded = coverUrl?.let { loadArtwork(context, it) }
+        if (loaded != null) scene.publish(coverUrl, loaded)
         else {
             val sample = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
             val paint = android.graphics.Paint()
@@ -201,8 +204,9 @@ private fun RenderAlbumScene(scene: ArtworkScene, modifier: Modifier, isPlaying:
     val lifecycle by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val active = (preview || LocalMusicMotionActive.current) && lifecycle.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
     val sceneChangedAt = scene.changedAt
-    LaunchedEffect(motion, active, isPlaying, sceneChangedAt, options) {
-        if (!motion || !active) return@LaunchedEffect
+    val hasImage = scene.layers.isNotEmpty()
+    LaunchedEffect(motion, active, isPlaying, sceneChangedAt, options, hasImage) {
+        if (!motion || !active || !hasImage) return@LaunchedEffect
         while (isActive) {
             val now = SystemClock.elapsedRealtime()
             frame = now
@@ -211,12 +215,14 @@ private fun RenderAlbumScene(scene: ArtworkScene, modifier: Modifier, isPlaying:
                 reactPulse = 0f
                 break
             }
+            val reactive = isPlaying && options.intensity > 0
+            if (reactive) AudioLevelMeter.request()
             val demo = if (preview && !isPlaying) kotlin.math.exp(-(now % 540L) / 105.0).toFloat() else 0f
-            val targetL = (if (isPlaying) AudioLevelMeter.level else demo * .7f) * options.gain
-            val targetP = (if (isPlaying) AudioLevelMeter.pulse else demo) * options.gain
+            val targetL = (if (reactive) AudioLevelMeter.level else demo * .7f) * options.gain
+            val targetP = (if (reactive) AudioLevelMeter.pulse else demo) * options.gain
             reactLevel += (targetL - reactLevel) * (0.28f * options.response / 100f)
             reactPulse += (targetP - reactPulse) * (0.36f * options.response / 100f)
-            if (isPlaying && !preview) AudioLevelMeter.decay()
+            if (reactive && !preview) AudioLevelMeter.decay()
             if (!preview && !isPlaying && scene.blend(now) >= 0.999f && reactLevel < 0.002f && reactPulse < 0.002f) {
                 reactLevel = 0f
                 reactPulse = 0f
@@ -233,13 +239,19 @@ private fun RenderAlbumScene(scene: ArtworkScene, modifier: Modifier, isPlaying:
     }
     val blendPaint = remember { Paint().apply { blendMode = BlendMode.Plus } }
     BoxWithConstraints(modifier) {
+        // The flowing layer is heavily blurred. Keep the same on-screen blur radius,
+        // and keep full-resolution type, video, static art and overlays outside it.
+        val divisor = backdropDivisor(constraints.maxWidth, constraints.maxHeight,
+            !preview && motion && android.os.Build.VERSION.SDK_INT >= 31)
+        val sx = backdropScale(constraints.maxWidth, divisor)
+        val sy = backdropScale(constraints.maxHeight, divisor)
         Canvas(
             Modifier
-                .size(maxWidth / 4, maxHeight / 4)
+                .size(maxWidth / divisor, maxHeight / divisor)
                 .graphicsLayer {
-                    transformOrigin = TransformOrigin(0f, 0f); scaleX = 4f; scaleY = 4f
+                    transformOrigin = TransformOrigin(0f, 0f); scaleX = sx; scaleY = sy
                     if (android.os.Build.VERSION.SDK_INT >= 31) {
-                        val radius = if (preview) size.minDimension * .24f else 18.dp.toPx()
+                        val radius = if (preview) size.minDimension * .24f else 72.dp.toPx() / divisor
                         renderEffect = BlurEffect(radius.coerceAtLeast(1f), radius.coerceAtLeast(1f), TileMode.Mirror)
                     }
                 },
@@ -273,10 +285,16 @@ private fun RenderAlbumScene(scene: ArtworkScene, modifier: Modifier, isPlaying:
         }
         // Up to 0.08 lift at 200% light, quantized in steps of 1/200.
         val scrims = remember { arrayOfNulls<Brush>(33) }
+        // Re-record the full-screen gradient only when its quantized opacity changes.
+        val scrimStep by remember(motion, options.light, options.intensity) {
+            derivedStateOf {
+                if (!motion || options.intensity == 0) 0 else
+                    ((options.light / 100f) * (reactPulse * .065f + reactLevel * .025f)
+                        .coerceIn(0f, .08f) * 200f).roundToInt().coerceIn(scrims.indices)
+            }
+        }
         Canvas(Modifier.fillMaxSize()) {
-            val step = if (!motion || options.intensity == 0) 0 else
-                ((options.light / 100f) * (reactPulse * .065f + reactLevel * .025f)
-                    .coerceIn(0f, .08f) * 200f).roundToInt().coerceIn(scrims.indices)
+            val step = scrimStep
             val brush = scrims[step] ?: run {
                 val lift = step / 200f
                 Brush.verticalGradient(
@@ -313,7 +331,19 @@ private fun DrawScope.drawAlbum(image: ImageBitmap, time: Double, filter: ColorF
 }
 
 @Composable
-internal fun PreloadAlbumBackdrop(coverUrl: String?) {
-    val loaded = rememberCoverBitmap(coverUrl)
-    LaunchedEffect(loaded) { loaded?.let { (u, bmp) -> AlbumScene.publish(u, bmp) } }
+internal fun rememberAlbumScene(coverUrl: String?): ArtworkScene {
+    val context = LocalContext.current
+    val scene = remember { ArtworkScene() }
+    LaunchedEffect(coverUrl) {
+        val image = coverUrl?.let { loadArtwork(context, it) }
+        if (image != null) scene.publish(coverUrl, image)
+        else scene.layers = emptyList()
+    }
+    return scene
 }
+
+internal fun backdropDivisor(width: Int, height: Int, flowingBlur: Boolean): Int =
+    if (flowingBlur && minOf(width, height) >= 600) 6 else 4
+
+internal fun backdropScale(pixels: Int, divisor: Int): Float =
+    if (pixels <= 0) divisor.toFloat() else pixels.toFloat() / (pixels.toFloat() / divisor).roundToInt().coerceAtLeast(1)

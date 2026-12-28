@@ -23,7 +23,7 @@ internal class VocalStreamAssembler(
     var finished: Boolean = false
         private set
 
-    private var tail = FloatArray(fadeFrames * MODEL_CHANNELS)
+    private var tail = FloatArray(0) // A polling worker may never receive a full window.
     private var tailFrames = 0
 
     init {

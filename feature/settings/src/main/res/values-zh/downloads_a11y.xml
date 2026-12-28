@@ -8,4 +8,15 @@
     <string name="download_cancel_already_done">《%1$s》已完成，已保留文件</string>
     <string name="download_cancel_failed">未能取消《%1$s》</string>
     <string name="download_retry_for">重试下载《%1$s》</string>
+    <string name="cache_manage">缓存管理</string>
+    <string name="cache_auto">自动清理</string>
+    <string-array name="cache_groups"><item>音频</item><item>图片</item><item>自动对齐歌词</item><item>在线资料库快照</item><item>临时文件</item></string-array>
+    <string-array name="cache_ages"><item>7 天</item><item>15 天</item><item>30 天</item><item>关闭</item></string-array>
+    <string name="cache_clear_all">清除全部缓存</string>
+    <string name="cache_working">统计中…</string>
+    <string name="cache_unavailable">部分不可用</string>
+    <string name="cache_confirm">清除 %1$s 缓存？使用中的内容会保留。不会删除已下载歌曲、歌单、模型、自定义封面或导入的歌词。</string>
+    <string name="cache_freed">已清理 %1$s 缓存</string>
+    <string name="cache_remaining">已清理 %1$s，还有 %2$s 正在使用或未能清理</string>
+    <string name="cache_failed">部分缓存未能处理，请重试</string>
 </resources>

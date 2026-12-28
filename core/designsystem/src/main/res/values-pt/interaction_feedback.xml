@@ -14,4 +14,5 @@
     <string name="help_unsupported">Mude de fonte ou reduza a qualidade.</string>
     <string name="help_parse">Recarregue a faixa ou altere a qualidade.</string>
     <string name="help_unknown">Recarregue a faixa. Se falhar, consulte o registro e envie os passos.</string>
+    <string name="playlist_other_platforms">Outras plataformas</string>
 </resources>

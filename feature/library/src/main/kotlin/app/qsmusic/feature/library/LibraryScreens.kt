@@ -195,6 +195,7 @@ fun LibraryScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     var editing by remember { mutableStateOf<Pair<Playlist, Rect?>?>(null) }
     var deleting by remember { mutableStateOf<Playlist?>(null) }
     var creating by remember { mutableStateOf(false) }
@@ -226,8 +227,8 @@ fun LibraryScreen(
     }
     val launchScanWithFeedback: () -> Unit = {
         viewModel.scanLocalMusic(
-            emptyMessage = context.getString(LibR.string.library_local_empty),
-            foundMessage = { n -> context.resources.getQuantityString(LibR.plurals.library_local_found, n, n) },
+            emptyMessage = resources.getString(LibR.string.library_local_empty),
+            foundMessage = { n -> resources.getQuantityString(LibR.plurals.library_local_found, n, n) },
         )
     }
     val requestAudioPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -374,7 +375,7 @@ private fun LibraryContent(
         androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     )
     val view = androidx.compose.ui.platform.LocalView.current
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val previewDensity = LocalDensity.current
     val editLabel = stringResource(LibR.string.library_edit)
     val moreActionsLabel = stringResource(LibR.string.library_more_actions)
@@ -743,7 +744,7 @@ private fun LibraryContent(
                     val target = computeMoveTarget(index, nonLikedItems.size, delta) ?: return false
                     onMoveDraft(index, target)
                     focusPlaylistIdAfterMove = p.id
-                    view.announceForAccessibility(context.getString(LibR.string.library_moved_to, target + 1, nonLikedItems.size))
+                    view.announceForAccessibility(resources.getString(LibR.string.library_moved_to, target + 1, nonLikedItems.size))
                     reorderScope.launch { gridState.animateScrollToItem((target + 1).coerceAtLeast(0)) }
                     return true
                 }
@@ -786,7 +787,7 @@ private fun LibraryContent(
                     val target = computeMoveTarget(index, nonLikedItems.size, delta) ?: return false
                     onMoveDraft(index, target)
                     focusPlaylistIdAfterMove = p.id
-                    view.announceForAccessibility(context.getString(LibR.string.library_moved_to, target + 1, nonLikedItems.size))
+                    view.announceForAccessibility(resources.getString(LibR.string.library_moved_to, target + 1, nonLikedItems.size))
                     reorderScope.launch { gridState.animateScrollToItem((target + 1).coerceAtLeast(0)) }
                     return true
                 }

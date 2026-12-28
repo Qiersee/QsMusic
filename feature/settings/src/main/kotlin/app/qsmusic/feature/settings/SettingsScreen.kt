@@ -470,6 +470,7 @@ fun SettingsScreen(
             link(UiText.Lyrics(), R.drawable.ic_lyrics, onLyrics,
                 terms = (words.slice(24..26) + listOf(UiText.LyricsAlignment(), UiText.ShowTranslation(),
                     UiText.OpenPlayerWithLyrics(), UiText.ShowLyricsUnderSongTitle(),
+                    androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.lyrics_scroll_hide_controls),
                     androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.player_style_gap),
                     androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.player_letters))).joinToString(" ")),
             link(full, R.drawable.ic_play, onPlayerStyle, terms = tabs[4] + " " + tabs[6] + " " + UiText.AnimatedArtwork()),
@@ -489,7 +490,10 @@ fun SettingsScreen(
                 SettingsMenuRow(UiText.LibraryLayout(), settings.libraryLayout, LibraryLayout.entries, { it.label }, viewModel::setLibraryLayout, icon = R.drawable.ic_library)
             },
             link(UiText.CacheAndDownloads(), R.drawable.ic_download, onOpenOffline, if (settings.cacheEnabled) UiText.On() else null,
-                listOf(UiText.CacheLimit(), UiText.CacheQuality(), UiText.DownloadQuality(), UiText.ClearCache()).joinToString(" ")),
+                (listOf(UiText.CacheLimit(), UiText.CacheQuality(), UiText.DownloadQuality(), UiText.ClearCache(),
+                    androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.cache_auto),
+                    androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.cache_manage)) +
+                    androidx.compose.ui.res.stringArrayResource(app.qsmusic.feature.settings.R.array.cache_groups)).joinToString(" ")),
             link(UiText.ServicePriority(), R.drawable.ic_reorder, onOpenPriority, settings.playbackPriority.firstOrNull { settings.isPlatformEnabled(it) }?.label),
             link(UiText.PlaylistOrderAndVisibility(), R.drawable.ic_eye_off, onOpenHidden,
                 (settings.hiddenPlaylists.size + settings.hiddenRecommendations.size).takeIf { it > 0 }?.toString()),
@@ -663,6 +667,9 @@ fun PlaybackSettingsScreen(
         SettingsGroup {
             SettingsSwitchRow(androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.dim_single_track),
                 settings.dimSingleTrack, viewModel::setDimSingleTrack)
+            SettingsDivider(withIcon = false)
+            SettingsSwitchRow(androidx.compose.ui.res.stringResource(app.qsmusic.core.designsystem.R.string.shuffle_queue_once),
+                settings.shuffleQueueOnce, viewModel::setShuffleQueueOnce)
         }
         SettingsGroup(title = UiText.DefaultQuality()) {
             val choices = listOf<AudioQuality?>(null) + AudioQuality.entries

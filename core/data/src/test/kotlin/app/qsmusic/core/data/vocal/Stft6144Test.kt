@@ -8,6 +8,19 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 class Stft6144Test {
+    @Test fun reusedInverseScratchCannotLeakAudioIntoNextChannel() {
+        val stft = Stft6144()
+        val plane = Stft6144.DIM_T * Stft6144.DIM_F
+        val data = FloatArray(2 * plane)
+        val out = FloatArray(Stft6144.CHUNK_SAMPLES)
+        data[42] = 1f
+        stft.inverseFromTensor(data, 0, plane, out)
+        assertTrue(out.any { it != 0f })
+        data.fill(0f)
+        stft.inverseFromTensor(data, 0, plane, out)
+        assertTrue(out.all { it == 0f })
+    }
+
     @Test
     fun mixedRadixFftInverseRoundTrip() {
         val stft = Stft6144()

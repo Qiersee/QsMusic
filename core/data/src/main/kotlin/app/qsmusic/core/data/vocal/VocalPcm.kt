@@ -98,6 +98,7 @@ internal fun softClip(value: Float): Float {
 
 @UnstableApi
 internal class VocalPcmCodec(private val format: VocalPcmFormat) {
+    val frameBytes get() = format.frameBytes
     private val channels = format.channelCount
     private val sampleBytes = format.sampleBytes
 
@@ -315,6 +316,9 @@ internal class SlidingFloats(capacity: Int) {
 internal class IntegerResampler(val ratio: Int) {
     private val halfTaps = 8 * ratio
     private val kernel = FloatArray(2 * halfTaps + 1)
+    // Worker-owned scratch. Include the entire filter neighborhood on both sides of a block.
+    private val blockFrames = 4096 / ratio
+    private val raw = FloatArray((4096 + 2 * halfTaps) * MODEL_CHANNELS)
 
     init {
         val cutoff = 0.45 / ratio
@@ -332,20 +336,27 @@ internal class IntegerResampler(val ratio: Int) {
 
     @UnstableApi
     fun decimate(codec: VocalPcmCodec, source: ByteBuffer, sourceFrames: Int, target: FloatArray, outFrames: Int) {
-        val raw = FloatArray(sourceFrames * MODEL_CHANNELS)
-        codec.decodeStereo(source, 0, sourceFrames, raw, 0)
-        for (o in 0 until outFrames) {
-            val center = o * ratio
-            var accL = 0f
-            var accR = 0f
-            for (k in kernel.indices) {
-                val srcIdx = (center + k - halfTaps).coerceIn(0, sourceFrames - 1) * MODEL_CHANNELS
-                val w = kernel[k]
-                accL += raw[srcIdx] * w
-                accR += raw[srcIdx + 1] * w
+        var first = 0
+        while (first < outFrames) {
+            val end = minOf(first + blockFrames, outFrames)
+            val from = maxOf(0, first * ratio - halfTaps)
+            val until = minOf(sourceFrames, end * ratio + halfTaps)
+            codec.decodeStereo(source, from * codec.frameBytes, until - from, raw, 0)
+            val last = until - from - 1
+            for (o in first until end) {
+                val start = o * ratio - halfTaps - from
+                var accL = 0f
+                var accR = 0f
+                for (k in kernel.indices) {
+                    val srcIdx = (start + k).coerceIn(0, last) * MODEL_CHANNELS
+                    val w = kernel[k]
+                    accL += raw[srcIdx] * w
+                    accR += raw[srcIdx + 1] * w
+                }
+                target[o * 2] = accL
+                target[o * 2 + 1] = accR
             }
-            target[o * 2] = accL
-            target[o * 2 + 1] = accR
+            first = end
         }
     }
 }

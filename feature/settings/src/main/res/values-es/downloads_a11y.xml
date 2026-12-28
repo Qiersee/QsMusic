@@ -8,4 +8,15 @@
     <string name="download_cancel_already_done">«%1$s» ya finalizó; archivo conservado</string>
     <string name="download_cancel_failed">No se pudo cancelar «%1$s»</string>
     <string name="download_retry_for">Reintentar descarga «%1$s»</string>
+    <string name="cache_manage">Gestión de caché</string>
+    <string name="cache_auto">Limpieza automática</string>
+    <string-array name="cache_groups"><item>Audio</item><item>Imágenes</item><item>Letras sincronizadas automáticamente</item><item>Copias de la biblioteca en línea</item><item>Archivos temporales</item></string-array>
+    <string-array name="cache_ages"><item>7 días</item><item>15 días</item><item>30 días</item><item>No</item></string-array>
+    <string name="cache_clear_all">Vaciar toda la caché</string>
+    <string name="cache_working">Calculando…</string>
+    <string name="cache_unavailable">Datos parciales</string>
+    <string name="cache_confirm">¿Borrar %1$s de caché? Se conservan los datos en uso, las descargas, listas, modelos, portadas propias y letras importadas.</string>
+    <string name="cache_freed">Se borraron %1$s de caché</string>
+    <string name="cache_remaining">Se borraron %1$s. Hay %2$s en uso o que no se pudieron borrar.</string>
+    <string name="cache_failed">No se pudo procesar parte de la caché. Vuelve a intentarlo.</string>
 </resources>

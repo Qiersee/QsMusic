@@ -20,6 +20,91 @@ class SceneProcessorTest {
         VocalAudioEngine.configure(false, 1f)
     }
 
+    @Test fun comparisonIsTemporaryAndTrackBound() {
+        val p = SceneProcessor(44100, 1)
+        val scene = echo.copy(preset = SoundPreset.Bass)
+        val token = SceneComparison("A")
+        fun render(key: String): Float {
+            p.prepare(scene, key)
+            repeat(3000) { p.sample(0, .1f) }
+            return p.sample(0, .1f)
+        }
+        try {
+            val wet = render("A")
+            assertTrue(wet > .15f)
+            token.start()
+            assertEquals(.1f, render("A"), 0f)
+            assertEquals(wet, render("B"), .0001f)
+            token.stop()
+            assertEquals(wet, render("A"), .0001f)
+        } finally { token.stop() }
+    }
+
+    @Test fun strongerUpperHalfAndBoundedTail() {
+        for (rate in listOf(44100, 48000)) for (preset in SoundPreset.entries) {
+            fun energy(level: Int): Double {
+                val p = SceneProcessor(rate, 1)
+                p.prepare(SoundScene(preset, level, true))
+                var sum = 0.0
+                repeat(rate * 5) { i ->
+                    val dry = if (i < rate) .13f * (sin(i * .009f) + sin(i * .15f) + sin(i * 1.2f)) else 0f
+                    val y = p.sample(0, dry)
+                    if (!y.isFinite() || abs(y) > 2f || (i > 4 * rate && abs(y) > .003f)) fail(preset.name)
+                    sum += (y - dry) * (y - dry)
+                }
+                return sum
+            }
+            val mid = energy(50)
+            val full = energy(100)
+            assertTrue("$preset $rate $mid $full", mid > 0 && full > 1.2 * mid)
+        }
+    }
+
+    @Test fun recipesRespectClockIsolationAndOffload() {
+        val key = "local:1"
+        val scenes = SoundScenes(vocal = echo, combined = true, trackKey = key, recipe = MixPreset.Slowed)
+        assertEquals(.88f, scenes.rateFor(key, false))
+        assertEquals(1f, scenes.rateFor("local:2", false))
+        assertEquals(1f, scenes.rateFor(key, true))
+        assertEquals(1f, scenes.master(false).rateFor(key, false))
+        assertEquals(1f, scenes.copy(strength = 0).rateFor(key, false))
+        assertEquals(1.12f, scenes.copy(recipe = MixPreset.SpedUp).rateFor(key, false))
+        assertFalse(scenes.forPlayback().vocal.active)
+        assertTrue(scenes.copy(combined = false).forPlayback().vocal.active)
+        assertFalse(AppSettings(powerSaving = true, crossfadeSec = 0, soundScenes = scenes).canOffload())
+        for (id in listOf("spotify:1", "applemusic:2", "youtube:3")) {
+            val external = scenes.copy(trackKey = id)
+            assertEquals(1f, external.rateFor(id, false))
+            assertFalse(external.forPlayback().mix.active)
+        }
+    }
+
+    @Test fun recipeChangesAndDryComparison() {
+        val p = SceneProcessor(48000, 2)
+        val outputs = mutableSetOf<Int>()
+        for (recipe in MixPreset.entries) {
+            assertTrue(p.prepare(echo, "local:A", recipe))
+            val output = FloatArray(48000)
+            for (i in output.indices) {
+                val x = .18f * sin(i * .009f) + .09f * sin(i * .34f)
+                output[i] = p.sample(0, x)
+                assertEquals(0f, p.sample(1, 0f), 0f)
+                assertTrue(output[i].isFinite() && abs(output[i]) < 1.5f)
+            }
+            assertTrue(outputs.add(output.contentHashCode()))
+            val hold = SceneComparison("local:A")
+            try {
+                hold.start()
+                p.prepare(echo, "local:A", recipe)
+                repeat(2000) { p.sample(0, .2f); p.sample(1, 0f) }
+                assertEquals(.2f, p.sample(0, .2f), 0f)
+                p.sample(1, 0f)
+            } finally { hold.stop() }
+        }
+        p.prepare(SoundScene(), "local:B")
+        assertEquals(0f, p.sample(0, 0f), 0f)
+    }
+
     @Test fun offloadRequiresBypass() {
         val base = AppSettings(powerSaving = true, crossfadeSec = 0)
         assertTrue(base.canOffload())
@@ -37,11 +122,11 @@ class SceneProcessorTest {
                 assertEquals(0f, processor.sample(1, 0f), 0f)
                 sample
             }
-            assertTrue(out[1600] > .1f)
-            assertTrue(out.all { it.isFinite() && abs(it) < 1f })
-            if (preset != SoundPreset.Clear && preset != SoundPreset.Warm) {
+            assertTrue(preset.name, out[1600] > .1f)
+            assertTrue(preset.name, out.all { it.isFinite() && abs(it) < 1f })
+            if (preset in setOf(SoundPreset.Room, SoundPreset.Hall, SoundPreset.Air, SoundPreset.Echo, SoundPreset.Live)) {
                 assertTrue(out.drop(2600).any { abs(it) > .01f })
-                assertTrue(out.takeLast(2000).all { abs(it) < .01f })
+                assertTrue(preset.name, out.takeLast(2000).all { abs(it) < .01f })
             }
             assertTrue(signatures.add(out.contentHashCode()))
         }

@@ -1,32 +1,11 @@
 <resources>
     <string-array name="release_highlights">
         <item>主要更新内容速览</item>
-        <item>人声分离模型</item>
-        <item>提供两款来自开源社区的优秀模型，适配不同性能的设备。你可以分别调节人声和伴奏的音量。</item>
-        <item>音效</item>
-        <item>六种音效，强度自由调节，以后还会有更多。人声和伴奏也能分别添加音效，每首歌都能记住自己的设置。</item>
-        <item>端侧模型更新</item>
-        <item>换上了效果更好的新模型。装好新版引擎和对应模型后，可以按需删除旧版，腾出空间。</item>
-        <item>更好的播放器体验</item>
-        <item>切歌不再生硬，前奏、尾奏和长间奏也不再留一块歌词空白。</item>
-        <item>全新的全局弹窗样式</item>
-        <item>更美观，更高效。</item>
-        <item>搜索体验优化</item>
-        <item>更快出结果，快的不用再等慢的。</item>
-        <item>更顺手的资料库</item>
-        <item>更好地查看，更方便地编辑。</item>
-        <item>响度统一功能优化</item>
-        <item>一代更比一代强。</item>
-        <item>自动音质</item>
-        <item>根据网速自动匹配音质，在流畅播放的前提下尽量听得更清晰。</item>
-        <item>更顺手的操作</item>
-        <item>有些按键，现在就摆在明面上。</item>
-        <item>全局 UI 优化</item>
-        <item>更统一，更美观。</item>
-        <item>平台播放体验优化</item>
-        <item>修复了多个音乐平台上的一大批播放问题。</item>
-        <item>优化操作失败的回退逻辑</item>
-        <item>时间就是金钱。保留已有内容，失败时就地重试。</item>
+        <item>更多可选音效，音效强度加强</item>
+        <item>支持倍速播放与变调</item>
+        <item>添加音乐到歌单时可选更多平台</item>
+        <item>缓存管理</item>
+        <item>全方位性能优化</item>
         <item>更多细节优化与问题修复</item>
         <item>点击前往查看完整更新日志</item>
         <item>知道了</item>

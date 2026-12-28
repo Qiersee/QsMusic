@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
+internal val hideControlsOnLyricScrollKey = booleanPreferencesKey("hide_controls_on_lyric_scroll")
 private val miniKey = stringPreferencesKey("mini_material")
 private val navBarMaterialKey = stringPreferencesKey("nav_bar_material")
 
@@ -49,6 +50,7 @@ internal class InitialMaterials(private val freshInstall: () -> Boolean) : DataM
         currentData.asMap().isEmpty() && freshInstall()
 
     override suspend fun migrate(currentData: Preferences): Preferences = currentData.toMutablePreferences().apply {
+        this[hideControlsOnLyricScrollKey] = true
         this[miniKey] = NavBarMaterial.Liquid.name
         this[navBarMaterialKey] = NavBarMaterial.Liquid.name
     }
@@ -102,6 +104,8 @@ class SettingsRepository @Inject constructor(
     private val lyricAlignmentKey = stringPreferencesKey("lyric_alignment")
     private val inlineLyricKey = booleanPreferencesKey("inline_lyric")
     private val animatedArtworkKey = booleanPreferencesKey("animated_artwork")
+    private val shuffleQueueKey = booleanPreferencesKey("shuffle_queue_once")
+    private val lightRoamKey = booleanPreferencesKey("light_roam_motion")
     private val dimSingleKey = booleanPreferencesKey("dim_single_track")
     private val wifiQualityKey = stringPreferencesKey("wifi_quality")
     private val cellularQualityKey = stringPreferencesKey("cellular_quality")
@@ -114,6 +118,7 @@ class SettingsRepository @Inject constructor(
     private val hiddenPlaylistsKey = stringPreferencesKey("hidden_playlists")
     private val pinnedSourcesKey = stringPreferencesKey("pinned_sources")
     private val cacheEnabledKey = booleanPreferencesKey("cache_enabled")
+    private val cacheRetentionKey = androidx.datastore.preferences.core.intPreferencesKey("cache_retention_days")
     private val cacheLimitKey = stringPreferencesKey("cache_limit")
     private val cacheQualityKey = stringPreferencesKey("cache_quality")
     private val downloadFormatKey = stringPreferencesKey("download_format")
@@ -229,9 +234,11 @@ class SettingsRepository @Inject constructor(
             }
         }
         AppSettings(
-            personalization = Personalization.decode(prefs[accentKey], prefs[homeLayoutKey], prefs[tabsKey], prefs[startKey], prefs[miniControlsKey], prefs[playerStyleKey], prefs[homeThemeKey]).copy(softenDarkAccent = prefs[softenDarkAccentKey] ?: false, highlightTrackRow = prefs[highlightTrackRowKey] ?: true, playlistTheme = app.qsmusic.core.model.HomeTheme.entries.firstOrNull { it.name == prefs[playlistThemeKey] } ?: app.qsmusic.core.model.HomeTheme.Dark, display = readDisplay(prefs[displayKey])),
+            personalization = Personalization.decode(prefs[accentKey], prefs[homeLayoutKey], prefs[tabsKey], prefs[startKey], prefs[miniControlsKey], prefs[playerStyleKey], prefs[homeThemeKey]).copy(softenDarkAccent = prefs[softenDarkAccentKey] ?: false, highlightTrackRow = prefs[highlightTrackRowKey] ?: true, lightRoamMotion = prefs[lightRoamKey] ?: false, playlistTheme = app.qsmusic.core.model.HomeTheme.entries.firstOrNull { it.name == prefs[playlistThemeKey] } ?: app.qsmusic.core.model.HomeTheme.Dark, display = readDisplay(prefs[displayKey])),
             themeMode = prefs[themeKey]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.System,
             showLyricsByDefault = prefs[lyricsKey] ?: true,
+            // Only fresh installations seed this key. Missing on upgrade means legacy behavior.
+            hideControlsOnLyricScroll = prefs[hideControlsOnLyricScrollKey] ?: false,
             showTranslation = prefs[translationKey] ?: true,
             libraryLayout = prefs[libraryLayoutKey]?.let { runCatching { LibraryLayout.valueOf(it) }.getOrNull() } ?: LibraryLayout.Grid,
             tabReselect = prefs[tabReselectKey]?.let { runCatching { TabReselect.valueOf(it) }.getOrNull() } ?: TabReselect.Root,
@@ -247,6 +254,7 @@ class SettingsRepository @Inject constructor(
             animatedArtwork = prefs[animatedArtworkKey] ?: true,
             autoWifiQuality = prefs[wifiQualityKey] == "Auto",
             autoCellularQuality = prefs[cellularQualityKey] == "Auto",
+            shuffleQueueOnce = prefs[shuffleQueueKey] ?: false,
             dimSingleTrack = prefs[dimSingleKey] ?: false,
             wifiQuality = prefs[wifiQualityKey]?.let { runCatching { AudioQuality.valueOf(it) }.getOrNull() } ?: AudioQuality.Lossless,
             cellularQuality = prefs[cellularQualityKey]?.let { runCatching { AudioQuality.valueOf(it) }.getOrNull() } ?: AudioQuality.Exhigh,
@@ -260,6 +268,7 @@ class SettingsRepository @Inject constructor(
             hiddenPlaylists = parseHidden(prefs[hiddenPlaylistsKey]),
             pinnedSources = prefs[pinnedSourcesKey].orEmpty().split(",").mapNotNull { runCatching { Source.valueOf(it) }.getOrNull() }.toSet(),
             cacheEnabled = prefs[cacheEnabledKey] ?: false,
+            cacheRetentionDays = prefs[cacheRetentionKey] ?: 30,
             cacheLimit = prefs[cacheLimitKey]?.let { runCatching { app.qsmusic.core.model.CacheLimit.valueOf(it) }.getOrNull() } ?: app.qsmusic.core.model.CacheLimit.Gb2,
             cacheQuality = prefs[cacheQualityKey]?.let { runCatching { AudioQuality.valueOf(it) }.getOrNull() },
             downloadFormat = prefs[downloadFormatKey]?.let { runCatching { app.qsmusic.core.model.DownloadFormat.valueOf(it) }.getOrNull() } ?: app.qsmusic.core.model.DownloadFormat.Mp3,
@@ -371,15 +380,17 @@ class SettingsRepository @Inject constructor(
     }
     suspend fun setWifiQuality(quality: AudioQuality?) = persistQuality(true, quality)
     suspend fun setCellularQuality(quality: AudioQuality?) = persistQuality(false, quality)
+    suspend fun setShuffleQueueOnce(value: Boolean) { context.dataStore.edit { it[shuffleQueueKey] = value } }
     suspend fun setDimSingleTrack(value: Boolean) { context.dataStore.edit { it[dimSingleKey] = value } }
 
     suspend fun customize(change: (Personalization) -> Personalization) {
         context.dataStore.edit { prefs ->
-            val next = change(Personalization.decode(prefs[accentKey], prefs[homeLayoutKey], prefs[tabsKey], prefs[startKey], prefs[miniControlsKey], prefs[playerStyleKey], prefs[homeThemeKey]).copy(softenDarkAccent = prefs[softenDarkAccentKey] ?: false, highlightTrackRow = prefs[highlightTrackRowKey] ?: true, playlistTheme = app.qsmusic.core.model.HomeTheme.entries.firstOrNull { it.name == prefs[playlistThemeKey] } ?: app.qsmusic.core.model.HomeTheme.Dark, display = readDisplay(prefs[displayKey])))
+            val next = change(Personalization.decode(prefs[accentKey], prefs[homeLayoutKey], prefs[tabsKey], prefs[startKey], prefs[miniControlsKey], prefs[playerStyleKey], prefs[homeThemeKey]).copy(softenDarkAccent = prefs[softenDarkAccentKey] ?: false, highlightTrackRow = prefs[highlightTrackRowKey] ?: true, lightRoamMotion = prefs[lightRoamKey] ?: false, playlistTheme = app.qsmusic.core.model.HomeTheme.entries.firstOrNull { it.name == prefs[playlistThemeKey] } ?: app.qsmusic.core.model.HomeTheme.Dark, display = readDisplay(prefs[displayKey])))
             prefs[accentKey] = next.accent
             prefs[homeLayoutKey] = next.encode()
             prefs[homeThemeKey] = next.homeTheme.name
             prefs[playlistThemeKey] = next.playlistTheme.name
+            prefs[lightRoamKey] = next.lightRoamMotion
             prefs[highlightTrackRowKey] = next.highlightTrackRow
             prefs[softenDarkAccentKey] = next.softenDarkAccent
             prefs[tabsKey] = next.encodeTabs()
@@ -392,6 +403,10 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[themeKey] = mode.name }
+    }
+
+    suspend fun setHideControlsOnLyricScroll(value: Boolean) {
+        context.dataStore.edit { it[hideControlsOnLyricScrollKey] = value }
     }
 
     suspend fun setShowLyricsByDefault(value: Boolean) {
@@ -474,6 +489,10 @@ class SettingsRepository @Inject constructor(
     }
 
     suspend fun setCacheEnabled(value: Boolean) { context.dataStore.edit { it[cacheEnabledKey] = value } }
+    suspend fun setCacheRetention(days: Int) {
+        require(app.qsmusic.core.data.offline.CacheAge.entries.any { it.days == days })
+        context.dataStore.edit { it[cacheRetentionKey] = days }
+    }
     suspend fun setCacheLimit(value: app.qsmusic.core.model.CacheLimit) { context.dataStore.edit { it[cacheLimitKey] = value.name } }
     suspend fun setCacheQuality(value: AudioQuality?) { context.dataStore.edit { if (value == null) it.remove(cacheQualityKey) else it[cacheQualityKey] = value.name } }
     suspend fun setDownloadFormat(value: app.qsmusic.core.model.DownloadFormat) { context.dataStore.edit { it[downloadFormatKey] = value.name } }

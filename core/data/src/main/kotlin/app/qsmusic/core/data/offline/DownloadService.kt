@@ -9,14 +9,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
-import app.qsmusic.core.model.DownloadStatus
 import app.qsmusic.core.model.UiText
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -37,16 +36,14 @@ class DownloadService : Service() {
             started = true
             @OptIn(kotlinx.coroutines.FlowPreview::class)
             scope.launch {
-                downloads.items.debounce(300).collect { items ->
-                    val active = items.filter { it.status == DownloadStatus.Queued || it.status == DownloadStatus.Downloading || it.status == DownloadStatus.Converting }
-                    if (active.isEmpty()) {
+                downloads.items.sample(300).collect { items ->
+                    val (active, done, progress) = downloadSummary(items)
+                    if (active == 0) {
                         stopForeground(STOP_FOREGROUND_REMOVE)
                         stopSelf()
                         return@collect
                     }
-                    val progress = active.sumOf { it.progress.toDouble() }.toFloat() / active.size
-                    val done = items.count { it.status == DownloadStatus.Done && it.createdAt >= (active.minOf { a -> a.createdAt }) }
-                    manager.notify(NOTIFICATION_ID, build(active.size, done, progress))
+                    manager.notify(NOTIFICATION_ID, build(active, done, progress))
                 }
             }
         }

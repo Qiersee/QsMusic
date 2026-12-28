@@ -14,4 +14,5 @@
     <string name="help_unsupported">소스를 바꾸거나 음질을 낮추세요.</string>
     <string name="help_parse">곡을 다시 불러오거나 음질을 변경하세요.</string>
     <string name="help_unknown">다시 불러오세요. 계속 실패하면 로그를 확인하고 의견을 보내세요.</string>
+    <string name="playlist_other_platforms">다른 플랫폼</string>
 </resources>

@@ -194,6 +194,7 @@ fun HomeScreen(
                             songCount = state.seaTrackCount,
                             loading = state.seaLoading,
                             onClick = viewModel::playSeaShuffle,
+                            lightMotion = personalization.lightRoamMotion,
                             dark = homeIsDark,
                         )
                     }

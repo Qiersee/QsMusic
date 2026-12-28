@@ -161,6 +161,9 @@ fun ArtistScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val profile = state.profile
+    // Only the tapped occurrence can match the detail hero. A release may be
+    // present both in Latest and in the album/single section.
+    var sharedRelease by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val palette = rememberTintPalette(profile?.coverUrl ?: profile?.avatarUrl)
     val listState = rememberLazyListState()
     OnScrollToTop { listState.animateScrollToItem(0) }
@@ -246,7 +249,7 @@ fun ArtistScreen(
                 item(key = "latest") {
                     Column {
                         TintedSectionTitle(palette, UiText.LatestReleases())
-                        LatestRelease(latest, palette) { onOpenAlbum(latest) }
+                        LatestRelease(latest, palette, sharedRelease == "latest") { sharedRelease = "latest"; onOpenAlbum(latest) }
                     }
                 }
             }
@@ -254,7 +257,7 @@ fun ArtistScreen(
                 item(key = "albums") {
                     Column {
                         TintedSectionTitle(palette, UiText.Albums())
-                        AlbumRow(state.fullAlbums, palette, onOpenAlbum)
+                        AlbumRow(state.fullAlbums, palette, sharedRelease) { sharedRelease = "row:" + it.id; onOpenAlbum(it) }
                     }
                 }
             }
@@ -262,7 +265,7 @@ fun ArtistScreen(
                 item(key = "singles") {
                     Column {
                         TintedSectionTitle(palette, UiText.SinglesAndEps())
-                        AlbumRow(state.singles, palette, onOpenAlbum)
+                        AlbumRow(state.singles, palette, sharedRelease) { sharedRelease = "row:" + it.id; onOpenAlbum(it) }
                     }
                 }
             }
@@ -407,12 +410,12 @@ private fun Hero(
 }
 
 @Composable
-private fun LatestRelease(album: Album, palette: TintPalette, onClick: () -> Unit) {
+private fun LatestRelease(album: Album, palette: TintPalette, shared: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FadeInCover(album.coverUrl, 110.dp, palette, Modifier.sharedCover(album.coverUrl), corner = 8.dp)
+        FadeInCover(album.coverUrl, 110.dp, palette, Modifier.sharedCover(album.coverUrl.takeIf { shared }), corner = 8.dp)
         Spacer(Modifier.width(14.dp))
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(releaseDate(album.publishTime), fontSize = 12.sp, color = palette.secondary)
@@ -486,10 +489,10 @@ private fun TopSongs(
 }
 
 @Composable
-private fun AlbumRow(albums: List<Album>, palette: TintPalette, onOpen: (Album) -> Unit) {
+private fun AlbumRow(albums: List<Album>, palette: TintPalette, selected: String?, onOpen: (Album) -> Unit) {
     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         items(albums, key = { it.id }) { album ->
-            TintedAlbumCard(palette, album.coverUrl, album.name, releaseYearOf(album.publishTime).let { if (it.isBlank()) "" else UiText.Year(it) }, { onOpen(album) })
+            TintedAlbumCard(palette, album.coverUrl, album.name, releaseYearOf(album.publishTime).let { if (it.isBlank()) "" else UiText.Year(it) }, { onOpen(album) }, shareArtwork = selected == "row:" + album.id)
         }
     }
 }
@@ -766,7 +769,7 @@ fun AlbumScreen(
                         TintedSectionTitle(palette, UiText.MoreBy(mainArtist.name), onClick = { onOpenArtist(mainArtist) })
                         LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(state.more, key = { it.id }) { a ->
-                                TintedAlbumCard(palette, a.coverUrl, a.name, releaseYearOf(a.publishTime).let { if (it.isBlank()) "" else UiText.Year(it) }, { onOpenAlbum(a) }, width = 170.dp)
+                                TintedAlbumCard(palette, a.coverUrl, a.name, releaseYearOf(a.publishTime).let { if (it.isBlank()) "" else UiText.Year(it) }, { onOpenAlbum(a) }, width = 170.dp, shareArtwork = false)
                             }
                         }
                     }

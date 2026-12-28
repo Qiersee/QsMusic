@@ -20,6 +20,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -364,7 +366,7 @@ class LibraryRepository @Inject constructor(
     val localHistory get() = memory.history
 
     private val playlists = ConcurrentHashMap<String, Playlist>()
-    private val tracks = app.qsmusic.core.data.MemoryLru<List<Track>>(32, 12_000) { it.size }
+    private val tracks = app.qsmusic.core.data.MemoryLru<List<Track>>(32, 12_000) { it.size }.reclaimable()
     @Volatile private var daily: Pair<LocalDate, List<Track>>? = null
     @Volatile private var recent: List<Track>? = null
 
@@ -448,7 +450,7 @@ class LibraryRepository @Inject constructor(
                 val saved = cache.lists("lists:$key")
                 if (key != owner(src)) continue
                 useLists(src, saved)
-                if (saved != null) _libraryVersion.value++
+                if (saved != null) _libraryVersion.update { it + 1 }
             }
             if (refresh || sessions[src] != key) jobs.add(src)
         }
@@ -478,7 +480,7 @@ class LibraryRepository @Inject constructor(
             } }.map { it.await() }
             if (mergedPlaylists().isNullOrEmpty()) results.firstNotNullOfOrNull { it.exceptionOrNull() }?.let { throw it }
         }
-        _libraryVersion.value++
+        _libraryVersion.update { it + 1 }
         mergedPlaylists().orEmpty()
     }
 
@@ -486,61 +488,93 @@ class LibraryRepository @Inject constructor(
 
     fun cachedPlaylists(): List<Playlist>? = mergedPlaylists()
 
-    suspend fun setPlaylistCover(playlist: Playlist, sourceUri: Uri): Pair<Playlist, Boolean> = withContext(Dispatchers.IO) {
-        val file = File(coverDir, "${safeName(playlist.id)}_${System.currentTimeMillis()}.jpg")
-        coverPrefs.getString(playlist.id, null)?.let { old -> runCatching { File(old).delete() } }
-        val rawBytes = context.contentResolver.openInputStream(sourceUri)?.use { it.readBytes() }
-            ?: throw java.io.IOException(UiText.CanTReadSelectedImage())
-        file.writeBytes(rawBytes)
+    private val coverLock = kotlinx.coroutines.sync.Mutex()
 
-        var uploaded = false
-        if (playlist.source == Source.Spotify && !playlist.subscribed && !playlist.isLiked) {
-            runCatching {
-                val bmp = android.graphics.BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
-                if (bmp != null) {
-                    val maxDim = 640
-                    val scale = minOf(1f, maxDim.toFloat() / maxOf(bmp.width, bmp.height).coerceAtLeast(1))
-                    val scaled = if (scale < 1f) {
-                        android.graphics.Bitmap.createScaledBitmap(
-                            bmp,
-                            (bmp.width * scale).toInt().coerceAtLeast(1),
-                            (bmp.height * scale).toInt().coerceAtLeast(1),
-                            true,
-                        )
-                    } else bmp
-                    var quality = 85
-                    var jpegBytes: ByteArray
-                    do {
-                        val bos = java.io.ByteArrayOutputStream()
-                        scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, bos)
-                        jpegBytes = bos.toByteArray()
-                        quality -= 10
-                    } while (jpegBytes.size > 180_000 && quality >= 35)
-                    if (scaled !== bmp) scaled.recycle()
-                    bmp.recycle()
-                    val b64 = android.util.Base64.encodeToString(jpegBytes, android.util.Base64.NO_WRAP)
-                    spotify.uploadPlaylistCover(playlist.id, b64)
-                    uploaded = true
+    suspend fun setPlaylistCover(playlist: Playlist, sourceUri: Uri): Pair<Playlist, Boolean> = withContext(Dispatchers.IO) {
+        coverLock.withLock {
+            val upload = playlist.source == Source.Spotify && !playlist.subscribed && !playlist.isLiked
+            var payload: String? = null
+            val file = stageCover(coverDir, {
+                context.contentResolver.openInputStream(sourceUri) ?: throw java.io.IOException(UiText.CanTReadSelectedImage())
+            }) { candidate ->
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeFile(candidate.path, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw java.io.IOException(UiText.CanTReadSelectedImage())
+                val options = android.graphics.BitmapFactory.Options().apply {
+                    inSampleSize = coverSampleSize(bounds.outWidth, bounds.outHeight, if (upload) 640 else 128)
+                }
+                val preview = android.graphics.BitmapFactory.decodeFile(candidate.path, options)
+                    ?: throw java.io.IOException(UiText.CanTReadSelectedImage())
+                try {
+                    if (upload) payload = runCatching { encodeCover(preview) }.getOrNull()
+                } finally {
+                    preview.recycle()
                 }
             }
+            var committed = false
+            try {
+                ensureActive()
+                val old = coverPrefs.getString(playlist.id, null)
+                if (!coverPrefs.edit().putString(playlist.id, file.absolutePath).commit()) {
+                    coverPrefs.edit().putString(playlist.id, old).apply()
+                    throw java.io.IOException(UiText.CanTReadSelectedImage())
+                }
+                committed = true
+                val updated = playlist.copy(coverUrl = Uri.fromFile(file).toString())
+                // Keep the unmodified playlist in the platform cache so reset can reveal it again.
+                _libraryVersion.update { it + 1 }
+                old?.let { path -> runCatching { File(path).takeIf { it.parentFile == coverDir }?.delete() } }
+                val uploaded = payload?.let {
+                    try {
+                        spotify.uploadPlaylistCover(playlist.id, it)
+                        true
+                    } catch (e: Exception) {
+                        ensureActive()
+                        false
+                    }
+                } ?: false
+                updated to uploaded
+            } finally {
+                if (!committed) file.delete()
+            }
         }
+    }
 
-        coverPrefs.edit().putString(playlist.id, file.absolutePath).apply()
-        val updated = playlist.copy(coverUrl = Uri.fromFile(file).toString())
-        replaceInLists(updated)
-        _libraryVersion.value++
-        updated to uploaded
+    private fun encodeCover(bmp: android.graphics.Bitmap): String {
+        val scale = minOf(1f, 640f / maxOf(bmp.width, bmp.height))
+        val scaled = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(
+            bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true,
+        ) else bmp
+        try {
+            val out = java.io.ByteArrayOutputStream()
+            for (quality in 85 downTo 35 step 10) {
+                out.reset()
+                check(scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, out))
+                if (out.size() <= 180_000) break
+            }
+            return android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+        } finally {
+            if (scaled !== bmp) scaled.recycle()
+        }
     }
 
     suspend fun restorePlaylistStyle(playlist: Playlist, neteaseUserId: Long?): Playlist {
-        namePrefs.edit().remove(playlist.id).apply()
-        coverPrefs.getString(playlist.id, null)?.let { old -> runCatching { File(old).delete() } }
-        coverPrefs.edit().remove(playlist.id).apply()
+        withContext(Dispatchers.IO) {
+            coverLock.withLock {
+                val old = coverPrefs.getString(playlist.id, null)
+                if (!coverPrefs.edit().remove(playlist.id).commit()) {
+                    coverPrefs.edit().putString(playlist.id, old).apply()
+                    throw java.io.IOException(UiText.CanTReadSelectedImage())
+                }
+                namePrefs.edit().remove(playlist.id).apply()
+                old?.let { path -> runCatching { File(path).takeIf { it.parentFile == coverDir }?.delete() } }
+            }
+        }
         if (playlist.source != Source.Local) {
             runCatching { allPlaylists(neteaseUserId, refresh = true) }
         }
         val restored = playlists[playlist.id]?.let(::applyCustomStyle) ?: playlist
-        _libraryVersion.value++
+        _libraryVersion.update { it + 1 }
         return restored
     }
 
@@ -562,7 +596,7 @@ class LibraryRepository @Inject constructor(
             albumsLoaded = true
             _savedAlbums.value = fetched
             runCatching { albumPrefs.edit().putString("items", albumJson.encodeToString(fetched)).apply() }
-            _libraryVersion.value++
+            _libraryVersion.update { it + 1 }
         }
         _savedAlbums.value
     }
@@ -576,12 +610,12 @@ class LibraryRepository @Inject constructor(
         }
         _savedAlbums.value = next
         runCatching { albumPrefs.edit().putString("items", albumJson.encodeToString(next)).apply() }
-        _libraryVersion.value++
+        _libraryVersion.update { it + 1 }
     }
 
     suspend fun createPlaylist(source: Source, name: String, neteaseCreator: String? = null, neteaseUserId: Long? = null): Playlist {
         val created = when (source) {
-            Source.Local -> localPlaylists.create(name)
+            Source.Local -> withContext(Dispatchers.IO) { localPlaylists.create(name) }
             Source.Netease -> netease.createPlaylist(name, neteaseCreator, neteaseUserId)
             Source.Spotify -> spotify.createPlaylist(name)
             Source.Bilibili -> bilibili.createFavFolder(name)
@@ -612,19 +646,21 @@ class LibraryRepository @Inject constructor(
             Source.Kugou, Source.AppleMusic, Source.YouTube, Source.Qishui -> Unit
         }
         persist(source)
-        _libraryVersion.value++
+        _libraryVersion.update { it + 1 }
         return created
     }
 
     suspend fun addToPlaylist(playlistId: String, track: Track) {
         if (app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(playlistId)) {
-            localPlaylists.addTrack(playlistId, track)
-            val updatedTracks = localPlaylists.tracks(playlistId)
+            val updatedTracks = withContext(Dispatchers.IO) {
+                check(localPlaylists.addTrack(playlistId, track))
+                localPlaylists.tracks(playlistId)
+            }
             tracks[bucket(playlistId)] = updatedTracks
             localOrdered = localPlaylists.playlists() + listOfNotNull(localMusic.playlistOrNull())
             localOrdered?.forEach { playlists[it.id] = it }
             recommend.recordExplicitFeedback(track, BehaviorType.AddToPlaylist)
-            _libraryVersion.value++
+            _libraryVersion.update { it + 1 }
             return
         }
         if (playlistId.startsWith(app.qsmusic.core.data.qq.QqMusicApi.PLAYLIST_PREFIX)) {
@@ -639,17 +675,19 @@ class LibraryRepository @Inject constructor(
         cache.invalidate(bucket(playlistId))
         playlists[playlistId]?.let { playlists[playlistId] = it.copy(trackCount = it.trackCount + 1) }
         playlists[playlistId]?.let { persist(it.source) }
-        _libraryVersion.value++
+        _libraryVersion.update { it + 1 }
     }
 
     suspend fun removeFromPlaylist(playlistId: String, track: Track) {
         if (app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(playlistId)) {
-            localPlaylists.removeTrack(playlistId, track)
-            val updatedTracks = localPlaylists.tracks(playlistId)
+            val updatedTracks = withContext(Dispatchers.IO) {
+                check(localPlaylists.removeTrack(playlistId, track))
+                localPlaylists.tracks(playlistId)
+            }
             tracks[bucket(playlistId)] = updatedTracks
             localOrdered = localPlaylists.playlists() + listOfNotNull(localMusic.playlistOrNull())
             localOrdered?.forEach { playlists[it.id] = it }
-            _libraryVersion.value++
+            _libraryVersion.update { it + 1 }
             return
         }
         if (playlistId.startsWith(app.qsmusic.core.data.qq.QqMusicApi.PLAYLIST_PREFIX)) {
@@ -666,7 +704,7 @@ class LibraryRepository @Inject constructor(
         }
         playlists[playlistId]?.let { playlists[playlistId] = it.copy(trackCount = (it.trackCount - 1).coerceAtLeast(0)) }
         playlists[playlistId]?.let { persist(it.source) }
-        _libraryVersion.value++
+        _libraryVersion.update { it + 1 }
     }
 
     fun inLibrary(id: String): Boolean = mergedPlaylists()?.any { it.id == id } == true
@@ -699,7 +737,7 @@ class LibraryRepository @Inject constructor(
             }
             Source.Local -> {
                 if (app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(playlist.id)) {
-                    localPlaylists.delete(playlist.id)
+                    withContext(Dispatchers.IO) { localPlaylists.delete(playlist.id) }
                     localOrdered = localPlaylists.playlists() + listOfNotNull(localMusic.playlistOrNull())
                 }
             }
@@ -709,14 +747,14 @@ class LibraryRepository @Inject constructor(
         tracks.remove(bucket(playlist.id))
         cache.invalidate(bucket(playlist.id))
         persist(playlist.source)
-        _libraryVersion.value++
+        _libraryVersion.update { it + 1 }
     }
 
     suspend fun renamePlaylist(playlist: Playlist, name: String): Boolean {
         var uploaded = false
         when {
             playlist.source == Source.Local && app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(playlist.id) -> {
-                localPlaylists.rename(playlist.id, name)?.let { renamed ->
+                withContext(Dispatchers.IO) { localPlaylists.rename(playlist.id, name) }?.let { renamed ->
                     playlists[playlist.id] = renamed
                     localOrdered = localPlaylists.playlists() + listOfNotNull(localMusic.playlistOrNull())
                 }
@@ -747,7 +785,7 @@ class LibraryRepository @Inject constructor(
             }
         }
         persist(playlist.source)
-        _libraryVersion.value++
+        _libraryVersion.update { it + 1 }
         return uploaded
     }
 
@@ -756,12 +794,12 @@ class LibraryRepository @Inject constructor(
         val key = if (liked) "likedIds" else "ids"
         val old = orderPrefs.getString(key, null)?.split("\n").orEmpty()
         orderPrefs.edit().putString(key, (items.map { it.id } + old).distinct().joinToString("\n")).apply()
-        _libraryVersion.value++
+        _libraryVersion.update { it + 1 }
     }
 
     suspend fun reorder(newOrder: List<Playlist>) {
         orderPrefs.edit().putString("ids", newOrder.joinToString("\n") { it.id }).apply()
-        _libraryVersion.value++
+        _libraryVersion.update { it + 1 }
         val netLiked = neteaseOrdered.orEmpty().filter { it.isLiked && !it.subscribed }.map { it.id }
         val netCreated = netLiked + newOrder.filter { it.source == Source.Netease && !it.subscribed && !it.isLiked }.map { it.id }
         if (netCreated.size > 2 && netCreated != neteaseOrdered.orEmpty().filter { !it.subscribed }.map { it.id }) {
@@ -813,9 +851,9 @@ class LibraryRepository @Inject constructor(
             var changed = 0
             for (t in missing) {
                 if (bucket(id) != ownerKey) break
-                if (resolveSpotifyTrack(id, t) != t && ++changed % 12 == 0) _libraryVersion.value++
+                if (resolveSpotifyTrack(id, t) != t && ++changed % 12 == 0) _libraryVersion.update { it + 1 }
             }
-            if (changed % 12 != 0) _libraryVersion.value++
+            if (changed % 12 != 0) _libraryVersion.update { it + 1 }
         }
         if (detailJobs.putIfAbsent(ownerKey, job) == null) {
             job.invokeOnCompletion { detailJobs.remove(ownerKey, job) }
@@ -848,7 +886,7 @@ class LibraryRepository @Inject constructor(
         if (p == null) return
         playlists[p.id] = p.copy(trackCount = updated.size)
         persist(p.source)
-        _libraryVersion.value++
+        _libraryVersion.update { it + 1 }
     }
 
     suspend fun playlistTracks(id: String, refresh: Boolean = true): List<Track> {
@@ -911,7 +949,6 @@ class LibraryRepository @Inject constructor(
         )
     }
 
-    private fun safeName(id: String): String = id.replace(Regex("[^a-zA-Z0-9_-]"), "_")
 
     suspend fun likedPlaylist(userId: Long): Playlist? {
         val list = neteaseOrdered ?: allPlaylists(userId).filter { it.source == Source.Netease }

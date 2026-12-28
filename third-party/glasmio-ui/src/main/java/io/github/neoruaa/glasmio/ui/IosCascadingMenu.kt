@@ -22,6 +22,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.rememberCoroutineScope
 import com.kyant.capsule.ContinuousRoundedRectangle
 import io.github.neoruaa.glasmio.glass.InteractiveHighlight
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -170,6 +177,7 @@ fun GlasmioCascadingMenu(
     separatorHeight: Dp = 12.dp,
     minWidth: Dp = 0.dp,
     onClosing: (() -> Unit)? = null,
+    reduceSubmenuMotion: Boolean = false,
 ) {
     var open by remember { mutableStateOf(true) }
     var submenu by remember { mutableStateOf<OpenSubmenu?>(null) }
@@ -190,6 +198,13 @@ fun GlasmioCascadingMenu(
                 SideEffect { submenu = OpenSubmenu(selectedItem, uniqueTitle) }
             }
         }
+    }
+    // Keep the original row as the glass anchor. Deeper pages share one surface and
+    // retain the previous page's scroll offset without keeping its rows in composition.
+    var path by remember { mutableStateOf(emptyList<Int>()) }
+    val scrollOffsets = remember { mutableMapOf<List<Int>, Int>() }
+    fun up() {
+        if (path.isNotEmpty()) path = path.dropLast(1) else childExpanded = false
     }
     val childTarget = if (childExpanded) 1f else 0f
     val geometry by animateFloatAsState(
@@ -279,7 +294,7 @@ fun GlasmioCascadingMenu(
         expanded = open,
         onExpandedChange = {
             if (!it) {
-                if (childExpanded) childExpanded = false else close()
+                if (childExpanded) up() else close()
             }
         },
         itemCount = items.size + headerRows,
@@ -325,13 +340,24 @@ fun GlasmioCascadingMenu(
                 contentAlignment = AbsoluteAlignment.TopLeft,
             ) {
                 val index = selectedIndex ?: return@Box
-                val selected = selectedItem ?: return@Box
+                val root = selectedItem ?: return@Box
+                fun page(at: List<Int>): GlasmioCascadingMenuItem? {
+                    var row = root
+                    for (i in at) {
+                        row = row.children.getOrNull(i)?.takeIf { it.enabled && it.children.isNotEmpty() } ?: return null
+                    }
+                    return row
+                }
+                val selected = page(path) ?: run {
+                    SideEffect { path = emptyList() }
+                    return@Box
+                }
                 val parent = menuBounds ?: return@Box
                 val origin = popupScreenOrigin?.takeIf { it.isFinite } ?: return@Box
                 val popupOriginInHost = origin - hostWindowScreenOrigin
                 val p = geometry
                 val revealProgress = p.coerceIn(0f, 1f)
-                val selectedRowHeight = itemHeights[index]
+                val selectedRowHeight = menuItemHeight(itemHeight, selected.title, selected.subtitle)
                 // Keep the source in the parent's resting layout if its window or viewport moves.
                 // Compose rounds each measured row and separator separately.
                 val bounds = with(density) {
@@ -340,7 +366,7 @@ fun GlasmioCascadingMenu(
                     val separators = (0..index).count { items[it].separatorBefore }
                     val top = parent.top + inset + headerHeightPx +
                         previousRows + separators * separatorHeight.roundToPx() - menuScroll.value
-                    Rect(parent.left + inset, top, parent.right - inset, top + selectedRowHeight.roundToPx())
+                    Rect(parent.left + inset, top, parent.right - inset, top + itemHeights[index].roundToPx())
                 }
                 val contentInset = with(density) { 10.dp.roundToPx().toFloat() }
                 // An insertion can move this row before onGloballyPositioned reports the resized
@@ -370,7 +396,10 @@ fun GlasmioCascadingMenu(
                         }
                     }
                 }
-                val targetHeight = minOf(childHeight, (bottomLimit - topLimit).coerceAtLeast(onePixel))
+                val desiredHeight = minOf(childHeight, (bottomLimit - topLimit).coerceAtLeast(onePixel))
+                val targetHeight by androidx.compose.animation.core.animateDpAsState(
+                    desiredHeight, tween(if (reduceSubmenuMotion) 0 else 225), label = "Menu page height",
+                )
                 val sourceTop = with(density) { (source.top - origin.y).toDp() }
                 val targetTop = (sourceTop - 10.dp).coerceIn(topLimit, (bottomLimit - targetHeight).coerceAtLeast(topLimit))
                 val sourceLeft = with(density) { (source.left - origin.x).toDp() }
@@ -392,7 +421,7 @@ fun GlasmioCascadingMenu(
                     (targetWidth - sourceWidth) * ((pivotX - 0.5f) * movingPivot)
                 val surfaceOutset = 10.dp * (1f - maxOf(revealProgress, appearanceProgress))
                 val headerOffset = with(density) { (bounds.top - source.top).toDp() } * (1f - revealProgress)
-                Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null) { childExpanded = false })
+                Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null) { up() })
                 CompositionLocalProvider(
                     LocalMenuItemColumns provides childColumns,
                     LocalMenuSurfaceReveal provides MenuSurfaceReveal(
@@ -432,42 +461,63 @@ fun GlasmioCascadingMenu(
                                 enabled = selected.enabled,
                                 trailing = {
                                     MenuChevron(
-                                        90f * appearanceProgress,
+                                        (if (path.isEmpty()) 90f else 180f) * appearanceProgress,
                                         if (childExpanded) expandedDescription else collapsedDescription,
                                     )
                                 },
-                                onClick = { childExpanded = !childExpanded },
+                                onClick = { if (childExpanded) up() },
                             )
                         }
-                        val childScroll = rememberScrollState()
-                        Column(
-                            Modifier.weight(1f)
-                                .graphicsLayer { alpha = appearanceProgress }
-                                .verticalScroll(childScroll, enabled = childScroll.maxValue > 1),
-                        ) {
-                            GlasmioMenuSeparator(height = separatorHeight, horizontalInset = 12.dp)
-                            CompositionLocalProvider(
-                                LocalIosPopupMenuInteractive provides (
-                                    LocalIosPopupMenuInteractive.current && childExpanded && p > 0.95f
-                                ),
+                        AnimatedContent(
+                            targetState = path,
+                            modifier = Modifier.weight(1f).fillMaxWidth().graphicsLayer { alpha = appearanceProgress; clip = true },
+                            transitionSpec = {
+                                val sign = if (targetState.size > initialState.size) 1 else -1
+                                val ms = if (reduceSubmenuMotion) 0 else 210
+                                ((fadeIn(tween(ms)) + slideInHorizontally(tween(ms)) { sign * it / 5 })
+                                    togetherWith (fadeOut(tween(ms / 2)) + slideOutHorizontally(tween(ms)) { -sign * it / 8 }))
+                                    .using(null)
+                            },
+                            label = "Menu page",
+                        ) { at ->
+                            val parentRow = page(at) ?: return@AnimatedContent
+                            val active = at == path && childExpanded && p > 0.95f
+                            val childScroll = rememberScrollState(scrollOffsets[at] ?: 0)
+                            Column(
+                                Modifier.fillMaxSize()
+                                    .then(if (active) Modifier else Modifier.clearAndSetSemantics { })
+                                    .verticalScroll(childScroll, enabled = active && childScroll.maxValue > 1),
                             ) {
-                                selected.children.forEach { item ->
-                                    if (item.separatorBefore) {
-                                        GlasmioMenuSeparator(height = separatorHeight, horizontalInset = 12.dp)
+                                GlasmioMenuSeparator(height = separatorHeight, horizontalInset = 12.dp)
+                                CompositionLocalProvider(
+                                    LocalIosPopupMenuInteractive provides (LocalIosPopupMenuInteractive.current && active),
+                                    LocalMenuItemColumns provides menuItemColumns(parentRow.children, parentRow),
+                                ) {
+                                    parentRow.children.forEachIndexed { childIndex, item ->
+                                        if (item.separatorBefore) GlasmioMenuSeparator(height = separatorHeight, horizontalInset = 12.dp)
+                                        GlasmioMenuItem(
+                                            title = item.title,
+                                            subtitle = item.subtitle,
+                                            rowHeight = menuItemHeight(itemHeight, item.title, item.subtitle),
+                                            systemName = item.systemName,
+                                            icon = item.icon,
+                                            checked = item.checked,
+                                            iconTint = if (item.destructive) colors.destructive else if (useAccentIcons) colors.accent else colors.content,
+                                            backdrop = childBackdrop,
+                                            enabled = item.enabled,
+                                            trailing = if (item.children.isEmpty()) item.trailing else {
+                                                { MenuChevron(0f, collapsedDescription) }
+                                            },
+                                            onClick = {
+                                                if (active && at == path && open) {
+                                                    if (item.children.isNotEmpty()) {
+                                                        scrollOffsets[at] = childScroll.value
+                                                        path = at + childIndex
+                                                    } else if (item.keepOpen) item.onClick() else close(item.onClick)
+                                                }
+                                            },
+                                        )
                                     }
-                                    GlasmioMenuItem(
-                                        title = item.title,
-                                        subtitle = item.subtitle,
-                                        rowHeight = menuItemHeight(itemHeight, item.title, item.subtitle),
-                                        systemName = item.systemName,
-                                        icon = item.icon,
-                                        checked = item.checked,
-                                        iconTint = if (item.destructive) colors.destructive else if (useAccentIcons) colors.accent else colors.content,
-                                        backdrop = childBackdrop,
-                                        enabled = item.enabled,
-                                        trailing = item.trailing,
-                                        onClick = { if (item.keepOpen) item.onClick() else close(item.onClick) },
-                                    )
                                 }
                             }
                         }
@@ -538,6 +588,8 @@ fun GlasmioCascadingMenu(
                         onClick = {
                             if (item.children.isEmpty()) { if (item.keepOpen) item.onClick() else close(item.onClick) }
                             else if (menuBounds != null) {
+                                path = emptyList()
+                                scrollOffsets.clear()
                                 submenu = OpenSubmenu(item, items.count { it.title == item.title } == 1)
                                 childExpanded = true
                             }

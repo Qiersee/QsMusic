@@ -18,6 +18,7 @@ import app.qsmusic.core.model.PlayContext
 import app.qsmusic.core.model.PlayContextKind
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -56,6 +57,7 @@ class ArtistViewModel @Inject constructor(
     private val artistId: String = checkNotNull(savedStateHandle[ARTIST_ID_ARG])
     private val content = MutableStateFlow(ArtistUiState(profile = artists.cachedProfile(artistId)))
     private var pageJob: Job? = null
+    private var nextOffset = 0
 
     val state: StateFlow<ArtistUiState> = combine(content, player.state.map { it.track?.key }.distinctUntilChanged()) { c, key -> c.copy(currentKey = key) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), content.value)
@@ -82,18 +84,22 @@ class ArtistViewModel @Inject constructor(
     fun retry() = loadPage(reset = content.value.tracks == null)
 
     private fun loadPage(reset: Boolean) {
+        if (!reset && pageJob?.isActive == true) return
         if (reset) pageJob?.cancel()
         val order = content.value.order
-        val offset = if (reset) 0 else content.value.tracks?.size ?: 0
+        val offset = if (reset) 0 else nextOffset
         content.update { it.copy(loadingMore = true, error = null, errorDetail = null) }
         pageJob = viewModelScope.launch {
             runCatching { artists.songs(artistId, order, offset) }
+                .also { coroutineContext.ensureActive() }
                 .onSuccess { page ->
+                    // The provider counts rows, including duplicates across adjacent pages.
+                    nextOffset = offset + page.tracks.size
                     content.update { s ->
                         if (s.order != order) return@update s
                         val merged = (if (reset) emptyList() else s.tracks.orEmpty()) + page.tracks
                         // The same song can show up on two pages when the ranking shifts; keep the first.
-                        s.copy(tracks = merged.distinctBy { it.key }, total = page.total, hasMore = page.hasMore, loadingMore = false)
+                        s.copy(tracks = merged.distinctBy { it.key }, total = page.total, hasMore = page.hasMore && page.tracks.isNotEmpty(), loadingMore = false)
                     }
                 }
                 .onFailure { e ->

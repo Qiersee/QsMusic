@@ -34,21 +34,8 @@ import kotlinx.coroutines.withContext
 
 enum class HighlightTarget { Models, Playback, Library, Accounts, Changelog }
 
-private val highlights = listOf(
-    Sketch.Voice to HighlightTarget.Models,
-    Sketch.Effects to null,
-    Sketch.Model to HighlightTarget.Models,
-    Sketch.Lyrics to null,
-    Sketch.Notice to null,
-    Sketch.Search to null,
-    Sketch.Library to HighlightTarget.Library,
-    Sketch.Loudness to HighlightTarget.Playback,
-    Sketch.Network to null,
-    Sketch.Touch to null,
-    Sketch.UiPolish to null,
-    Sketch.Radio to HighlightTarget.Accounts,
-    Sketch.Retry to null,
-    Sketch.Notes to HighlightTarget.Changelog,
+private val highlightSketches = listOf(
+    Sketch.Effects, Sketch.Tempo, Sketch.Library, Sketch.Storage, Sketch.Performance,
 )
 
 @Composable
@@ -110,15 +97,17 @@ fun WhatsNewDialog(onClose: (HighlightTarget?) -> Unit) {
         val pencil = rememberPencilFrame()
         Column(Modifier.fillMaxSize().padding(start = 22.dp, end = 22.dp, bottom = 16.dp)) {
             LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
-                items(highlights.size) { index ->
-                    val (sketch, target) = highlights[index]
-                    HighlightRow(sketch, pencil, copy[1 + index * 2], copy[2 + index * 2],
-                        target?.let { page -> {
-                            if (destination == null) {
-                                destination = page
-                                dismiss()
-                            }
-                        } })
+                items(highlightSketches.size) { index ->
+                    HighlightRow(highlightSketches[index], pencil, copy[index + 1])
+                }
+                item {
+                    // The final two labels before the dismiss button belong to the changelog.
+                    HighlightRow(Sketch.Notes, pencil, copy[copy.lastIndex - 2], copy[copy.lastIndex - 1]) {
+                        if (destination == null) {
+                            destination = HighlightTarget.Changelog
+                            dismiss()
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(12.dp))

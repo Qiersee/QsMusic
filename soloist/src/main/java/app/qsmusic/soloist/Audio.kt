@@ -115,7 +115,7 @@ internal class Audio {
                     continue
                 }
                 val floating = pcm.bits == 32
-                AudioLevelMeter.feedExternalPcm(chunk, floating, audioTrackDelayMs())
+                if (AudioLevelMeter.sampling) AudioLevelMeter.feedExternalPcm(chunk, floating, audioTrackDelayMs())
                 while (drainRunning && active() && allowed && !paused && token == generation && chunk.hasRemaining()) {
                     val count = out.write(chunk, chunk.remaining(), AudioTrack.WRITE_BLOCKING)
                     if (!written(count, token)) break
@@ -201,7 +201,7 @@ internal class Audio {
                         val floating = pcm.bits == 32
                         vocal.inPlace(fmt, floating)
                         effects.inPlace(fmt, floating)
-                        AudioLevelMeter.feedExternalPcm(fmt, floating, audioTrackDelayMs())
+                        if (AudioLevelMeter.sampling) AudioLevelMeter.feedExternalPcm(fmt, floating, audioTrackDelayMs())
                         while (active() && allowed && token == generation && fmt.hasRemaining()) {
                             val count = out.write(fmt, fmt.remaining(), AudioTrack.WRITE_BLOCKING)
                             if (!written(count, token, direct = true)) break

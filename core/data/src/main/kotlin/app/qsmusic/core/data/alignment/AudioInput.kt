@@ -14,6 +14,8 @@ internal class MissingAudio : Exception()
 
 internal suspend fun decodeAudio(context: Context, cache: OfflineCache, track: Track, reference: android.net.Uri? = null): FloatArray {
     val extractor = MediaExtractor()
+    val leased = reference == null && track.source != Source.Local
+    if (leased) cache.retain(track.key)
     try {
         if (reference != null) {
             require(reference.scheme == "content")
@@ -97,5 +99,7 @@ internal suspend fun decodeAudio(context: Context, cache: OfflineCache, track: T
             check(count > 3200)
             return if (count == samples.size) samples else samples.copyOf(count)
         } finally { decoder.release() }
-    } finally { extractor.release() }
+    } finally {
+        try { extractor.release() } finally { if (leased) cache.release(track.key) }
+    }
 }

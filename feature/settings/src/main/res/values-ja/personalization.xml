@@ -32,4 +32,5 @@
     <string name="player_letters">欧文歌詞を一文字ずつ表示</string>
     <string name="player_style_gap">歌詞の行間</string>
     <string name="reactive_info">音量や拍に合わせて背景の大きさと明るさが変わります。強度 0 では背景の流れだけが残ります。再生中は取得可能な音声信号、一時停止中はサンプルの拍で表示します。</string>
+    <string name="lyrics_scroll_hide_controls">歌詞をスクロール中は再生メニューを表示しない</string>
 </resources>

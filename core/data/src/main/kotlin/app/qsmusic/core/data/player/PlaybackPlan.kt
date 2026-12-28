@@ -57,8 +57,12 @@ internal fun preloadSeconds(bitsPerSecond: Long, rebuffering: Boolean): Int = wh
     else -> 3
 }
 
+internal fun isOutputFailure(code: Int): Boolean =
+    code == androidx.media3.common.PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
+        code == androidx.media3.common.PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED
+
 internal fun AppSettings.canOffload() =
-    powerSaving && (soundScenes.bypass || !soundScenes.mix.active) && !eqEnabled && !loudnessNormalization && crossfadeSec == 0
+    powerSaving && !soundScenes.activeMix && !soundScenes.speedActive && !eqEnabled && !loudnessNormalization && crossfadeSec == 0
 
 internal fun exposesAudioFormat(id: String, mime: String?): Boolean =
     mixable(id) || id.startsWith("bilibili:", true) ||

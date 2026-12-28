@@ -4,6 +4,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MemoryLruTest {
+    @Test fun hiddenPreservesRecentItemsAndPressureDropsOnlyOptedInCopies() {
+        val cache = MemoryLru<String>(4, 12) { it.length }.reclaimable()
+        val other = MemoryLru<Int>(2)
+        other["x"] = 1
+        for (key in listOf("a", "bb", "ccc", "dddd")) cache[key] = key
+        cache["a"]
+        ReclaimableCaches.trim(false)
+        assertEquals(listOf("dddd", "a"), cache.snapshot())
+        ReclaimableCaches.trim(true)
+        assertTrue(cache.snapshot().isEmpty())
+        assertEquals(listOf(1), other.snapshot())
+        cache["new"] = "123456789"
+        cache.trim(false)
+        assertEquals(listOf("123456789"), cache.snapshot())
+    }
+
     @Test fun accessOrderAndWeight() {
         val cache = MemoryLru<String>(3, 6) { it.length }
         cache["a"] = "aa"

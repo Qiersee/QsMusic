@@ -353,7 +353,6 @@ fun GlassMiniPlayer(
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(50))
                     .qsFocusRing(RoundedCornerShape(50))
                     .then(if (bodyFocusRequester != null) Modifier.focusRequester(bodyFocusRequester) else Modifier)
                     .onKeyEvent { event ->

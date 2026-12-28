@@ -51,7 +51,7 @@ class SettingsViewModel @Inject constructor(
     private val bilibili: app.qsmusic.core.data.bilibili.BilibiliApi,
     private val qishui: app.qsmusic.core.data.qishui.QishuiApi,
     private val statsRepo: ListeningStatsRepository,
-    private val offlineCache: app.qsmusic.core.data.offline.OfflineCache,
+    private val cacheCare: app.qsmusic.core.data.offline.CacheCare,
     private val offlineDownloads: app.qsmusic.core.data.offline.OfflineDownloads,
     private val desktopLyricsOverlay: app.qsmusic.core.data.player.DesktopLyricsOverlay,
 ) : ViewModel() {
@@ -144,6 +144,9 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setThemeMode(mode: ThemeMode) = viewModelScope.launch { settingsRepository.setThemeMode(mode) }
+    fun setHideControlsOnLyricScroll(value: Boolean) = viewModelScope.launch {
+        settingsRepository.setHideControlsOnLyricScroll(value)
+    }
     fun setShowLyricsByDefault(value: Boolean) = viewModelScope.launch { settingsRepository.setShowLyricsByDefault(value) }
     fun setShowTranslation(value: Boolean) = viewModelScope.launch { settingsRepository.setShowTranslation(value) }
     fun setLibraryLayout(layout: LibraryLayout) = viewModelScope.launch { settingsRepository.setLibraryLayout(layout) }
@@ -160,10 +163,17 @@ class SettingsViewModel @Inject constructor(
     fun setInlineLyric(value: Boolean) = viewModelScope.launch { settingsRepository.setInlineLyric(value) }
     fun setAnimatedArtwork(value: Boolean) = viewModelScope.launch { settingsRepository.setAnimatedArtwork(value) }
 
-    val cacheUsage: StateFlow<Long> = offlineCache.usage
+    val cacheUsage = cacheCare.summary
+    val audioCacheVersion get() = cacheCare.audioVersion
+    fun refreshAudioUsage() = cacheCare.refreshAudio()
     val downloads: StateFlow<List<app.qsmusic.core.model.DownloadItem>> = offlineDownloads.items
-    fun refreshCacheUsage() = offlineCache.refresh()
-    fun clearCache() = offlineCache.clear()
+    fun refreshCacheUsage() = cacheCare.refresh()
+    fun setCacheAge(age: app.qsmusic.core.data.offline.CacheAge) = viewModelScope.launch {
+        settingsRepository.setCacheRetention(age.days)
+        if (age.days > 0) cacheCare.automatic(force = true)
+    }
+    fun clearCache(group: app.qsmusic.core.data.offline.CacheGroup?,
+                   done: (app.qsmusic.core.data.offline.CacheResult) -> Unit) = cacheCare.clear(group, done)
     fun setCacheEnabled(value: Boolean) = viewModelScope.launch { settingsRepository.setCacheEnabled(value) }
     fun setCacheLimit(value: app.qsmusic.core.model.CacheLimit) = viewModelScope.launch { settingsRepository.setCacheLimit(value) }
     fun setCacheQuality(value: AudioQuality?) = viewModelScope.launch { settingsRepository.setCacheQuality(value) }
@@ -197,6 +207,7 @@ class SettingsViewModel @Inject constructor(
 
     fun unhidePlaylist(p: app.qsmusic.core.model.HiddenPlaylist) = viewModelScope.launch { settingsRepository.setPlaylistHidden(p, false) }
     fun setPinnedSources(sources: Set<Source>) = viewModelScope.launch { settingsRepository.setPinnedSources(sources) }
+    fun setShuffleQueueOnce(value: Boolean) = viewModelScope.launch { settingsRepository.setShuffleQueueOnce(value) }
     fun setDimSingleTrack(value: Boolean) = viewModelScope.launch { settingsRepository.setDimSingleTrack(value) }
     fun setWifiQuality(value: AudioQuality?) = viewModelScope.launch { settingsRepository.setWifiQuality(value) }
     fun setCellularQuality(value: AudioQuality?) = viewModelScope.launch { settingsRepository.setCellularQuality(value) }

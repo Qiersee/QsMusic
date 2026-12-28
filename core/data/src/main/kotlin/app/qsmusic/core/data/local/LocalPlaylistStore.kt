@@ -18,9 +18,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class LocalPlaylistStore @Inject constructor(
-    @ApplicationContext context: Context,
-) {
+class LocalPlaylistStore internal constructor(directory: File) {
+    @Inject constructor(@ApplicationContext context: Context) : this(context.filesDir)
     companion object {
         const val PREFIX = "local:pl:"
         fun isUserLocalPlaylist(id: String): Boolean = id.startsWith(PREFIX)
@@ -50,18 +49,24 @@ class LocalPlaylistStore @Inject constructor(
     )
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-    private val file = File(context.filesDir, "local_playlists.json")
+    private val file = File(directory, "local_playlists.json")
     private val lock = Any()
-    private val items: MutableList<StoredPlaylist> = load().toMutableList()
+    private val loadFailure: Throwable?
+    @Volatile private var items: List<StoredPlaylist>
+    init {
+        val initial = runCatching {
+            if (!file.exists()) emptyList() else json.decodeFromString<List<StoredPlaylist>>(file.readText())
+        }
+        loadFailure = initial.exceptionOrNull()
+        items = initial.getOrDefault(emptyList())
+    }
 
     private val _version = MutableStateFlow(0)
     val version: StateFlow<Int> = _version.asStateFlow()
 
-    fun playlists(): List<Playlist> = synchronized(lock) {
-        items.map { it.toModel() }
-    }
+    fun playlists(): List<Playlist> = items.map { it.toModel() }
 
-    fun hasAny(): Boolean = synchronized(lock) { items.isNotEmpty() }
+    fun hasAny(): Boolean = items.isNotEmpty()
 
     fun create(name: String): Playlist = synchronized(lock) {
         val clean = name.trim().ifEmpty { "本地歌单" }
@@ -69,8 +74,7 @@ class LocalPlaylistStore @Inject constructor(
             id = "$PREFIX${System.currentTimeMillis()}_${(100..999).random()}",
             name = clean,
         )
-        items.add(0, entry)
-        saveLocked()
+        saveLocked(listOf(entry) + items)
         entry.toModel()
     }
 
@@ -80,20 +84,19 @@ class LocalPlaylistStore @Inject constructor(
         val idx = items.indexOfFirst { it.id == id }
         if (idx < 0) return null
         val updated = items[idx].copy(name = clean)
-        items[idx] = updated
-        saveLocked()
+        saveLocked(items.toMutableList().apply { set(idx, updated) })
         updated.toModel()
     }
 
     fun delete(id: String): Boolean = synchronized(lock) {
-        val removed = items.removeAll { it.id == id }
-        if (removed) saveLocked()
+        val next = items.filterNot { it.id == id }
+        val removed = next.size != items.size
+        if (removed) saveLocked(next)
         removed
     }
 
-    fun tracks(id: String): List<Track> = synchronized(lock) {
+    fun tracks(id: String): List<Track> =
         items.firstOrNull { it.id == id }?.tracks?.mapNotNull { it.toModel() }.orEmpty()
-    }
 
     fun addTrack(id: String, track: Track): Boolean = synchronized(lock) {
         val idx = items.indexOfFirst { it.id == id }
@@ -102,11 +105,11 @@ class LocalPlaylistStore @Inject constructor(
         if (cur.tracks.any { it.source == track.source.name && it.id == track.id }) return true
         val stored = track.toStored()
         val nextTracks = listOf(stored) + cur.tracks
-        items[idx] = cur.copy(
+        val next = cur.copy(
             coverUrl = cur.coverUrl ?: track.coverUrl,
             tracks = nextTracks,
         )
-        saveLocked()
+        saveLocked(items.toMutableList().apply { set(idx, next) })
         true
     }
 
@@ -116,24 +119,15 @@ class LocalPlaylistStore @Inject constructor(
         val cur = items[idx]
         val nextTracks = cur.tracks.filterNot { it.source == track.source.name && it.id == track.id }
         if (nextTracks.size == cur.tracks.size) return false
-        items[idx] = cur.copy(tracks = nextTracks)
-        saveLocked()
+        saveLocked(items.toMutableList().apply { set(idx, cur.copy(tracks = nextTracks)) })
         true
     }
 
-    private fun load(): List<StoredPlaylist> = runCatching {
-        if (!file.exists()) emptyList()
-        else json.decodeFromString<List<StoredPlaylist>>(file.readText())
-    }.getOrDefault(emptyList())
-
-    private fun saveLocked() {
-        try {
-            file.replaceTextAtomically(json.encodeToString(items))
-        } catch (failure: Exception) {
-            items.clear()
-            items.addAll(load())
-            throw failure
-        }
+    private fun saveLocked(next: List<StoredPlaylist>) {
+        // Never replace unreadable user data with an apparently empty library.
+        loadFailure?.let { throw java.io.IOException("Unreadable local playlist data", it) }
+        file.replaceTextAtomically(json.encodeToString(next))
+        items = next
         _version.value++
     }
 
@@ -168,7 +162,7 @@ class LocalPlaylistStore @Inject constructor(
             artists = artists.map { Artist(it.id, it.name) },
             album = album,
             albumId = albumId,
-            coverUrl = coverUrl,
+            coverUrl = if (src == Source.Local && coverUrl?.startsWith("content://media/external/audio/albumart/") == true) localArtwork(id, coverUrl) else coverUrl,
             durationMs = durationMs,
         )
     }

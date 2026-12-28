@@ -8,4 +8,15 @@
     <string name="download_cancel_already_done">«%1$s» уже загружен; файл сохранён</string>
     <string name="download_cancel_failed">Не удалось отменить «%1$s»</string>
     <string name="download_retry_for">Повторить загрузку «%1$s»</string>
+    <string name="cache_manage">Управление кешем</string>
+    <string name="cache_auto">Автоочистка</string>
+    <string-array name="cache_groups"><item>Аудио</item><item>Изображения</item><item>Автоматически синхронизированные тексты</item><item>Снимки онлайн-медиатеки</item><item>Временные файлы</item></string-array>
+    <string-array name="cache_ages"><item>7 дней</item><item>15 дней</item><item>30 дней</item><item>Выкл.</item></string-array>
+    <string name="cache_clear_all">Очистить весь кеш</string>
+    <string name="cache_working">Подсчёт…</string>
+    <string name="cache_unavailable">Часть недоступна</string>
+    <string name="cache_confirm">Очистить %1$s кеша? Используемые файлы, загрузки, плейлисты, модели, свои обложки и импортированные тексты сохранятся.</string>
+    <string name="cache_freed">Очищено %1$s кеша</string>
+    <string name="cache_remaining">Очищено %1$s. Ещё %2$s используются или не удалось удалить.</string>
+    <string name="cache_failed">Не удалось обработать часть кеша. Повторите попытку.</string>
 </resources>

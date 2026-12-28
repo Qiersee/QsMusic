@@ -26,14 +26,14 @@ internal class LyricPlaybackClock {
     }
 
     fun update(now: Long, sampleTime: Long, position: Long, playing: Boolean, duration: Long,
-               sampledPosition: Long = position): Long {
+               sampledPosition: Long = position, speed: Float = 1f): Long {
         val dt = (now - lastFrame).coerceAtLeast(0)
         if (sampleTime != previousSample) {
             stalled = playing && advancing && sampledPosition == previousPosition && sampleTime > previousSample
             previousSample = sampleTime
             previousPosition = sampledPosition
         }
-        val predicted = shown + if (advancing && playing && !stalled) dt else 0L
+        val predicted = shown + if (advancing && playing && !stalled) dt * speed.toDouble() else 0.0
         val raw = position.coerceAtLeast(0).toDouble()
         val delta = raw - predicted
         val initial = lastFrame < 0

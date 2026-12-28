@@ -10,6 +10,43 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 class Power2StftAndLagTest {
+    @Test fun partialStripeAndRepeatedCallsRespectChannelAndBufferBoundaries() {
+        val g = StftGeometry(44100, 256, 64, 128, 39)
+        val stft = Power2Stft(g)
+        val n = g.windowSamples
+        val pcm = FloatArray(n * 2) { i -> if (i % 2 == 0) .25f else 0f }
+        val buf = java.nio.FloatBuffer.allocate(4 * g.planeSize + 1)
+        buf.put(buf.capacity() - 1, -77f)
+        repeat(2) {
+            val gain = stft.analyzeInterleaved(pcm, n, buf)
+            assertEquals(0, buf.position())
+            val out = FloatArray(n * 2)
+            stft.synthesizeInterleaved(buf, gain, out)
+            assertEquals(4 * g.planeSize, buf.position())
+            assertEquals(-77f, buf.get(4 * g.planeSize), 0f)
+            for (i in out.indices) assertEquals(pcm[i], out[i], 1e-5f)
+            pcm.fill(0f)
+        }
+    }
+
+    @Test fun inPlacePcmAndReusedTensorPreserveBothChannels() {
+        for (model in NvsLayout.entries) for (rate in listOf(44100, 48000)) {
+            val g = model.at(rate)
+            val fft = Power2Stft(g)
+            val valid = g.windowSamples - 17
+            val pcm = FloatArray(g.windowSamples * 2) { i ->
+                if (i < valid * 2) ((i * 733L % 65537) - 32768) / 65536f else 0f
+            }
+            val tensor = ByteBuffer.allocateDirect(4 * g.planeSize * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+            val gain = fft.analyzeInterleaved(pcm, valid, tensor)
+            val expected = FloatArray(pcm.size)
+            fft.synthesizeInterleaved(tensor, gain, expected)
+            val nextGain = fft.analyzeInterleaved(pcm, valid, tensor)
+            fft.synthesizeInterleaved(tensor, nextGain, pcm)
+            assertTrue(expected.contentEquals(pcm))
+        }
+    }
+
     private fun verifyStftRoundtrip(geometry: StftGeometry) {
         val stft = Power2Stft(geometry)
         val n = geometry.windowSamples

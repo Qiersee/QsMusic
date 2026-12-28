@@ -70,7 +70,18 @@ private val bridged = WeakHashMap<Backdrop, GlasmioLayerBackdrop>()
 fun Modifier.qsBackdropSource(backdrop: KyantLayerBackdrop): Modifier {
     if (android.os.Build.VERSION.SDK_INT < 31) return layerBackdrop(backdrop)
     val glasmio = androidx.compose.runtime.key(backdrop) { rememberGlasmioLayerBackdrop() }
-    remember(backdrop, glasmio) { synchronized(bridged) { bridged[backdrop] = glasmio } }
+    // Register immediately so consumers in the same composition can resolve the glass layer.
+    val registration = remember(backdrop, glasmio) {
+        synchronized(bridged) { bridged[backdrop] = glasmio }
+        glasmio
+    }
+    androidx.compose.runtime.DisposableEffect(backdrop, registration) {
+        onDispose {
+            synchronized(bridged) {
+                if (bridged[backdrop] === registration) bridged.remove(backdrop)
+            }
+        }
+    }
     return this
         .glassBackdropSource(glasmio)
         .trackBackdropPosition(glasmio)
@@ -219,6 +230,7 @@ internal fun GlasmioMorphMenu(
                 separatorHeight = 8.dp,
                 minWidth = request.width,
                 onClosing = onClosing,
+                reduceSubmenuMotion = rememberReducedMotion(),
             )
         }
     }

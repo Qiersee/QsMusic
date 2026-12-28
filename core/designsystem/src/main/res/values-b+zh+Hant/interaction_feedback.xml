@@ -14,4 +14,5 @@
     <string name="help_unsupported">請更換音源或降低音質。</string>
     <string name="help_parse">無法解析音訊。重新載入或改用其他音質。</string>
     <string name="help_unknown">重新載入。若仍失敗，查看記錄並回報操作步驟。</string>
+    <string name="playlist_other_platforms">其他平台</string>
 </resources>

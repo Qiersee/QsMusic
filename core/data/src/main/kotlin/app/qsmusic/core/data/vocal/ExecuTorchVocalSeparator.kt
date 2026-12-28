@@ -21,7 +21,9 @@ internal interface StreamingVocalSeparator : Closeable {
     val labelEn: String
     fun windowSamplesFor(modelSampleRate: Int): Int
     fun useSampleRate(modelSampleRate: Int): Boolean
-    fun separateWindow(input: FloatArray, validFrames: Int, output: FloatArray)
+    // The worker owns the window. Both models finish reading PCM before replacing it.
+    // Return false when a seek or stream replacement invalidated the work.
+    fun separateInPlace(pcm: FloatArray, validFrames: Int, stillCurrent: () -> Boolean): Boolean
 }
 
 /**
@@ -31,6 +33,7 @@ internal interface StreamingVocalSeparator : Closeable {
 internal class ExecuTorchVocalSeparator(
     modelFile: File,
     val layout: NvsLayout,
+    initialRate: Int,
     threads: Int = Runtime.getRuntime().availableProcessors().coerceIn(2, 4),
 ) : StreamingVocalSeparator {
     override val estimatedMemoryMb: Int = layout.estimatedMemoryMb
@@ -48,7 +51,7 @@ internal class ExecuTorchVocalSeparator(
         }
     }
 
-    private var stft: Power2Stft = Power2Stft(layout.at(44_100))
+    private var stft: Power2Stft = Power2Stft(layout.at(initialRate))
     private val totalFloats = 4 * layout.planeSize
     private val inputBuf: FloatBuffer = ByteBuffer.allocateDirect(totalFloats * Float.SIZE_BYTES)
         .order(ByteOrder.nativeOrder()).asFloatBuffer()
@@ -56,14 +59,12 @@ internal class ExecuTorchVocalSeparator(
         inputBuf,
         longArrayOf(1L, 4L, layout.bins.toLong(), layout.frames.toLong()),
     )
-    private val fallbackOutBuf: FloatBuffer by lazy {
-        ByteBuffer.allocateDirect(totalFloats * Float.SIZE_BYTES)
-            .order(ByteOrder.nativeOrder()).asFloatBuffer()
-    }
+    private val inputValue = EValue.from(inputTensor)
 
     override fun windowSamplesFor(modelSampleRate: Int): Int = layout.at(modelSampleRate).windowSamples
 
     override fun useSampleRate(modelSampleRate: Int): Boolean {
+        if (modelSampleRate == stft.geometry.sampleRate) return true
         val next = layout.at(modelSampleRate)
         if (next != stft.geometry) {
             stft = Power2Stft(next)
@@ -71,16 +72,19 @@ internal class ExecuTorchVocalSeparator(
         return true
     }
 
-    override fun separateWindow(input: FloatArray, validFrames: Int, output: FloatArray) {
-        val winSamples = stft.geometry.windowSamples
-        require(input.size >= winSamples * 2 && output.size >= winSamples * 2)
-        val gain = stft.analyzeInterleaved(input, validFrames, inputBuf)
-        val outTensor = module.forward(EValue.from(inputTensor)).firstOrNull()?.toTensor()
+    override fun separateInPlace(pcm: FloatArray, validFrames: Int, stillCurrent: () -> Boolean): Boolean {
+        require(pcm.size >= stft.geometry.windowSamples * 2)
+        val gain = stft.analyzeInterleaved(pcm, validFrames, inputBuf)
+        if (!stillCurrent()) return false
+        val outTensor = module.forward(inputValue).firstOrNull()?.toTensor()
             ?: error("NVS model returned no tensor")
+        if (!stillCurrent()) return false
         check(outTensor.dtype() == DType.FLOAT) { "Unexpected NVS output dtype ${outTensor.dtype()}" }
+        // forward is synchronous. On the copy path the input storage is free until next analysis.
         val outBuf = (outTensor.getRawDataBuffer() as? FloatBuffer)?.takeIf { it.isDirect }
-            ?: fallbackOutBuf.also { it.clear(); outTensor.copyDataInto(it); it.rewind() }
-        stft.synthesizeInterleaved(outBuf, gain, output)
+            ?: inputBuf.also { it.clear(); outTensor.copyDataInto(it); it.rewind() }
+        stft.synthesizeInterleaved(outBuf, gain, pcm)
+        return true
     }
 
     override fun close() {

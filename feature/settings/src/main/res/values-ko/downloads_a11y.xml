@@ -8,4 +8,15 @@
     <string name="download_cancel_already_done">“%1$s” 다운로드가 이미 완료되어 파일을 유지했습니다</string>
     <string name="download_cancel_failed">“%1$s” 다운로드를 취소하지 못했습니다</string>
     <string name="download_retry_for">“%1$s” 다운로드 다시 시도</string>
+    <string name="cache_manage">캐시 관리</string>
+    <string name="cache_auto">자동 삭제</string>
+    <string-array name="cache_groups"><item>오디오</item><item>이미지</item><item>자동 정렬된 가사</item><item>온라인 보관함 스냅샷</item><item>임시 파일</item></string-array>
+    <string-array name="cache_ages"><item>7일</item><item>15일</item><item>30일</item><item>끄기</item></string-array>
+    <string name="cache_clear_all">모든 캐시 삭제</string>
+    <string name="cache_working">계산 중…</string>
+    <string name="cache_unavailable">일부 확인 불가</string>
+    <string name="cache_confirm">캐시 %1$s을 삭제할까요? 사용 중인 항목, 다운로드한 곡, 재생목록, 모델, 사용자 지정 커버 및 가져온 가사는 유지됩니다.</string>
+    <string name="cache_freed">캐시 %1$s 삭제됨</string>
+    <string name="cache_remaining">%1$s 삭제됨. %2$s은 사용 중이거나 삭제할 수 없습니다.</string>
+    <string name="cache_failed">일부 캐시를 처리할 수 없습니다. 다시 시도하세요.</string>
 </resources>

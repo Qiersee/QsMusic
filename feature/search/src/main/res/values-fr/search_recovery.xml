@@ -18,7 +18,7 @@
         <item quantity="other">%d plateformes n\'ont pas répondu</item>
     </plurals>
     <plurals name="search_retry_failed_platforms">
-        <item quantity="one">Réessayer cette plateforme</item>
+        <item quantity="one">Réessayer sur %d plateforme</item>
         <item quantity="other">Réessayer %d plateformes</item>
     </plurals>
     <string name="search_stopped_with_results">Recherche arrêtée. Les résultats peuvent être incomplets.</string>

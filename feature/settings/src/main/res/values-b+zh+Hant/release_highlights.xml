@@ -1,32 +1,11 @@
 <resources>
     <string-array name="release_highlights">
         <item>主要更新內容速覽</item>
-        <item>人聲分離模型</item>
-        <item>提供兩款來自開源社群的優秀模型，適合不同效能的裝置。人聲與伴奏音量可分別調整。</item>
-        <item>音效</item>
-        <item>六種音效，強度自由調整，未來還會有更多。人聲與伴奏也能分別套用音效，每首歌都能記住自己的設定。</item>
-        <item>裝置端模型更新</item>
-        <item>新版模型效果更好。安裝新版引擎與對應模型後，可按需移除舊版以釋放空間。</item>
-        <item>更好的播放器體驗</item>
-        <item>切歌更自然，前奏、尾奏和長間奏不再為歌詞留白。</item>
-        <item>全新的彈出視窗</item>
-        <item>更美觀，更有效率。</item>
-        <item>搜尋體驗最佳化</item>
-        <item>先找到的先顯示，不用再等慢的平台。</item>
-        <item>更順手的資料庫</item>
-        <item>更好瀏覽，更好編輯。</item>
-        <item>響度統一功能改進</item>
-        <item>一代更比一代強。</item>
-        <item>自動音質</item>
-        <item>依網速選擇音質，在播放順暢的前提下盡量保留細節。</item>
-        <item>更順手的操作</item>
-        <item>常用按鈕現在一眼就能看到。</item>
-        <item>介面全面更新</item>
-        <item>更一致，更美觀。</item>
-        <item>平台播放體驗改進</item>
-        <item>修正多個音樂平台的播放問題。</item>
-        <item>操作失敗時更好恢復</item>
-        <item>時間就是金錢。保留已有內容，就地重試。</item>
+        <item>更多音效可供選擇，音效強度提升</item>
+        <item>支援倍速播放與變調</item>
+        <item>將音樂加入歌單時可選擇更多平台</item>
+        <item>快取管理</item>
+        <item>全方位效能最佳化</item>
         <item>更多細節與修正</item>
         <item>點按查看完整更新記錄</item>
         <item>知道了</item>

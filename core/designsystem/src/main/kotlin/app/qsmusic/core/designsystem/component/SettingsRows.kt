@@ -398,7 +398,6 @@ fun <T> SettingsReorderList(
     var dragFrom by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var dragDy by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     val dragTo = if (dragging == null) -1 else (dragFrom + kotlin.math.round(dragDy / rowH).toInt()).coerceIn(0, order.lastIndex)
-    val visualY = remember { mutableMapOf<T, androidx.compose.animation.core.Animatable<Float, androidx.compose.animation.core.AnimationVector1D>>() }
     val latestOnReorder = androidx.compose.runtime.rememberUpdatedState(onReorder)
     var lastTo by remember { androidx.compose.runtime.mutableIntStateOf(-1) }
     if (dragTo != lastTo) {
@@ -408,7 +407,7 @@ fun <T> SettingsReorderList(
     Box(Modifier.fillMaxWidth().heightIn(min = ReorderRowHeight * order.size)) {
         order.forEachIndexed { index, item ->
             androidx.compose.runtime.key(item) {
-                val y = visualY.getOrPut(item) { androidx.compose.animation.core.Animatable(index * rowH) }
+                val y = remember(rowH) { androidx.compose.animation.core.Animatable(index * rowH) }
                 val isDragging = dragging == item
                 val targetIndex = when {
                     dragging == null || isDragging -> index
@@ -416,7 +415,7 @@ fun <T> SettingsReorderList(
                     index in dragTo until dragFrom -> index + 1
                     else -> index
                 }
-                androidx.compose.runtime.LaunchedEffect(targetIndex, isDragging) {
+                androidx.compose.runtime.LaunchedEffect(targetIndex, isDragging, rowH) {
                     if (!isDragging) y.animateTo(targetIndex * rowH, spring(dampingRatio = 0.86f, stiffness = 520f))
                 }
                 val lift by animateFloatAsState(if (isDragging) 1f else 0f, spring(stiffness = Spring.StiffnessMediumLow), label = "reorderLift")

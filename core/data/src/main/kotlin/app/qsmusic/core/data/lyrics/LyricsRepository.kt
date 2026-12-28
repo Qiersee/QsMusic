@@ -47,7 +47,7 @@ import kotlin.math.abs
 
 @Singleton
 class LyricsRepository @Inject constructor(
-    @ApplicationContext context: Context,
+    @ApplicationContext private val context: Context,
     private val netease: NeteaseApi,
     private val kugou: KugouApi,
     private val qq: QqMusicApi,
@@ -64,7 +64,7 @@ class LyricsRepository @Inject constructor(
         }
     }
 
-    private val cache = MemoryLru<Lyrics>(48, 24000) { lyrics -> lyrics.lines.sumOf { 1 + it.words.size } }
+    private val cache = MemoryLru<Lyrics>(48, 24000) { lyrics -> lyrics.lines.sumOf { 1 + it.words.size } }.reclaimable()
     private val offsetPrefs = context.getSharedPreferences("lyric_offsets", Context.MODE_PRIVATE)
     private val providerPrefs = context.getSharedPreferences("lyric_providers", Context.MODE_PRIVATE)
     private val customPrefs = context.getSharedPreferences("custom_lyrics", Context.MODE_PRIVATE)
@@ -318,6 +318,22 @@ class LyricsRepository @Inject constructor(
             }
         }
 
+        // User imports and a deliberately selected provider take precedence over tags.
+        if (track.source == Source.Local) {
+            val id = track.id.toLongOrNull()
+            val embedded = if (id == null) null else withContext(Dispatchers.IO) {
+                val uri = android.content.ContentUris.withAppendedId(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+                try {
+                    context.contentResolver.openInputStream(uri)?.use { EmbeddedLyrics.read(it.buffered()) }
+                        ?.let { embeddedLines(it) }
+                } catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) { null }
+            }
+            if (embedded != null) {
+                cache[track.key] = embedded
+                return LyricsFetchResult.Found(embedded)
+            }
+        }
         fun allowed(src: Source) = src != track.source && cfg.isFeatureEnabled(src, PlatformFeature.Lyrics)
         val steps = buildList<Pair<Source?, suspend () -> StepFetch>> {
             if (track.source in setOf(Source.Netease, Source.Kugou, Source.QQ, Source.Qishui)) {

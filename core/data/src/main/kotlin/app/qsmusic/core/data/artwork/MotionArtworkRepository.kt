@@ -1,5 +1,6 @@
 package app.qsmusic.core.data.artwork
 
+import app.qsmusic.core.data.MemoryLru
 import app.qsmusic.core.data.applemusic.AppleMusicApi
 import android.content.Context
 import android.util.Base64
@@ -46,23 +47,25 @@ class MotionArtworkRepository @Inject constructor(
 
     private val prefs = context.getSharedPreferences("motion_artwork", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
-    private val memory = HashMap<String, MotionArt?>()
-    private val artistMemory = HashMap<String, ArtistArt?>()
+    // A cached negative result differs from a miss. Keep the same expiry as the disk entry.
+    private data class Entry<T>(val art: T?, val until: Long)
+    private val memory = MemoryLru<Entry<MotionArt>>(128).reclaimable()
+    private val artistMemory = MemoryLru<Entry<ArtistArt>>(64).reclaimable()
 
     suspend fun find(track: Track): MotionArt? {
         val album = track.album.trim()
         val artist = track.artists.firstOrNull()?.name?.trim().orEmpty()
         if (album.isEmpty() || artist.isEmpty()) return null
         val key = "${norm(artist)}|${norm(album)}"
-        synchronized(memory) { if (memory.containsKey(key)) return memory[key] }
-        cached(key)?.let { (hit, art) -> if (hit) { synchronized(memory) { memory[key] = art }; return art } }
+        memory[key]?.takeIf { it.until >= System.currentTimeMillis() }?.let { return it.art }
+        withContext(Dispatchers.IO) { cached(key) }?.let { memory[key] = it; return it.art }
         val result = withContext(Dispatchers.IO) {
             runCatching { lookup(artist, album, track.artists.map { it.name }) }
                 .onFailure { Log.w(TAG, "lookup failed", it) }
         }
         val art = result.getOrElse { return null }
-        synchronized(memory) { memory[key] = art }
-        store(key, art)
+        memory[key] = Entry(art, System.currentTimeMillis() + if (art == null) NONE_TTL else HIT_TTL)
+        withContext(Dispatchers.IO) { store(key, art) }
         return art
     }
 
@@ -115,7 +118,7 @@ class MotionArtworkRepository @Inject constructor(
         return albumOk && artistOk
     }
 
-    private fun cached(key: String): Pair<Boolean, MotionArt?>? {
+    private fun cached(key: String): Entry<MotionArt>? {
         val raw = prefs.getString("a:$key", null) ?: return null
         return runCatching {
             val o = json.parseToJsonElement(raw).jsonObject
@@ -124,13 +127,12 @@ class MotionArtworkRepository @Inject constructor(
             if (none && o["v"]?.jsonPrimitive?.contentOrNull != "2") return null
             val ttl = if (none) NONE_TTL else HIT_TTL
             if (System.currentTimeMillis() - at > ttl) return null
-            if (none) true to null
-            else true to MotionArt(
+            Entry(if (none) null else MotionArt(
                 o["s"]?.jsonPrimitive?.contentOrNull,
                 o["l"]?.jsonPrimitive?.contentOrNull,
                 o["c"]?.jsonPrimitive?.longOrNull,
                 inCover = o["i"]?.jsonPrimitive?.contentOrNull == "1",
-            )
+            ), at + ttl)
         }.getOrNull()
     }
 
@@ -139,15 +141,15 @@ class MotionArtworkRepository @Inject constructor(
         val appleId = appleArtistId?.trim()?.takeIf { it.isNotEmpty() }
         if (cleanName.isEmpty() && appleId == null) return null
         val key = appleId?.let { "id:$it" } ?: "name:${norm(cleanName)}"
-        synchronized(artistMemory) { if (artistMemory.containsKey(key)) return artistMemory[key] }
-        cachedArtist(key)?.let { (hit, art) -> if (hit) { synchronized(artistMemory) { artistMemory[key] = art }; return art } }
+        artistMemory[key]?.takeIf { it.until >= System.currentTimeMillis() }?.let { return it.art }
+        withContext(Dispatchers.IO) { cachedArtist(key) }?.let { artistMemory[key] = it; return it.art }
         val result = withContext(Dispatchers.IO) {
             runCatching { lookupArtist(cleanName, appleId) }
                 .onFailure { Log.w(TAG, "artist lookup failed", it) }
         }
         val art = result.getOrElse { return null }
-        synchronized(artistMemory) { artistMemory[key] = art }
-        storeArtist(key, art)
+        artistMemory[key] = Entry(art, System.currentTimeMillis() + if (art == null) NONE_TTL else HIT_TTL)
+        withContext(Dispatchers.IO) { storeArtist(key, art) }
         return art
     }
 
@@ -237,7 +239,7 @@ class MotionArtworkRepository @Inject constructor(
         return ArtistArt(videoUrl = videoUrl, logoUrl = logoUrl, logoAspect = logoAspect, bgColor = bg)
     }
 
-    private fun cachedArtist(key: String): Pair<Boolean, ArtistArt?>? {
+    private fun cachedArtist(key: String): Entry<ArtistArt>? {
         val raw = prefs.getString("ar:$key", null) ?: return null
         return runCatching {
             val o = json.parseToJsonElement(raw).jsonObject
@@ -245,13 +247,12 @@ class MotionArtworkRepository @Inject constructor(
             val none = o["none"]?.jsonPrimitive?.contentOrNull == "1"
             val ttl = if (none) NONE_TTL else HIT_TTL
             if (System.currentTimeMillis() - at > ttl) return null
-            if (none) true to null
-            else true to ArtistArt(
+            Entry(if (none) null else ArtistArt(
                 videoUrl = o["v"]?.jsonPrimitive?.contentOrNull,
                 logoUrl = o["g"]?.jsonPrimitive?.contentOrNull,
                 logoAspect = o["r"]?.jsonPrimitive?.contentOrNull?.toFloatOrNull() ?: 0f,
                 bgColor = o["c"]?.jsonPrimitive?.longOrNull,
-            )
+            ), at + ttl)
         }.getOrNull()
     }
 

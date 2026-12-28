@@ -37,43 +37,38 @@ internal class MdxVocalSeparator(modelFile: File, threads: Int = Runtime.getRunt
     private val stft = Stft6144()
 
     private val tensorBuf = FloatArray(4 * PLANE_SIZE)
-    private val inLeft = FloatArray(Stft6144.CHUNK_SAMPLES)
-    private val inRight = FloatArray(Stft6144.CHUNK_SAMPLES)
-    private val outLeft = FloatArray(Stft6144.CHUNK_SAMPLES)
-    private val outRight = FloatArray(Stft6144.CHUNK_SAMPLES)
+    private val channelPcm = FloatArray(Stft6144.CHUNK_SAMPLES)
 
     override fun windowSamplesFor(modelSampleRate: Int): Int = Stft6144.CHUNK_SAMPLES
 
     override fun useSampleRate(modelSampleRate: Int): Boolean = true
 
-    override fun separateWindow(input: FloatArray, validFrames: Int, output: FloatArray) {
+    override fun separateInPlace(pcm: FloatArray, validFrames: Int, stillCurrent: () -> Boolean): Boolean {
         val n = Stft6144.CHUNK_SAMPLES
-        require(input.size >= n * 2 && output.size >= n * 2)
-        for (i in 0 until n) {
-            inLeft[i] = input[i * 2]
-            inRight[i] = input[i * 2 + 1]
+        require(pcm.size >= n * 2)
+        for (ch in 0..1) {
+            for (i in 0 until n) channelPcm[i] = pcm[i * 2 + ch]
+            val offset = ch * 2 * PLANE_SIZE
+            stft.forwardToTensor(channelPcm, tensorBuf, reOffset = offset, imOffset = offset + PLANE_SIZE)
         }
-        stft.forwardToTensor(inLeft, tensorBuf, reOffset = 0, imOffset = PLANE_SIZE)
-        stft.forwardToTensor(inRight, tensorBuf, reOffset = 2 * PLANE_SIZE, imOffset = 3 * PLANE_SIZE)
 
+        if (!stillCurrent()) return false
         val fb = FloatBuffer.wrap(tensorBuf)
-        val outputData = OnnxTensor.createTensor(env, fb, INPUT_SHAPE).use { inputTensor ->
+        OnnxTensor.createTensor(env, fb, INPUT_SHAPE).use { inputTensor ->
             session.run(mapOf(inputName to inputTensor), setOf(outputName)).use { result ->
+                if (!stillCurrent()) return false
                 val outTensor = result[0] as OnnxTensor
-                val outBuf = outTensor.floatBuffer
-                val arr = FloatArray(4 * PLANE_SIZE)
-                outBuf.get(arr)
-                arr
+                // Inference has finished. The input tensor is no longer read by the model.
+                outTensor.floatBuffer.get(tensorBuf)
             }
         }
 
-        stft.inverseFromTensor(outputData, reOffset = 0, imOffset = PLANE_SIZE, out = outLeft)
-        stft.inverseFromTensor(outputData, reOffset = 2 * PLANE_SIZE, imOffset = 3 * PLANE_SIZE, out = outRight)
-
-        for (i in 0 until n) {
-            output[i * 2] = (outLeft[i] * COMPENSATE).coerceIn(-1.5f, 1.5f)
-            output[i * 2 + 1] = (outRight[i] * COMPENSATE).coerceIn(-1.5f, 1.5f)
+        for (ch in 0..1) {
+            val offset = ch * 2 * PLANE_SIZE
+            stft.inverseFromTensor(tensorBuf, reOffset = offset, imOffset = offset + PLANE_SIZE, out = channelPcm)
+            for (i in 0 until n) pcm[i * 2 + ch] = (channelPcm[i] * COMPENSATE).coerceIn(-1.5f, 1.5f)
         }
+        return true
     }
 
     override fun close() {

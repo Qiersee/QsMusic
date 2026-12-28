@@ -71,6 +71,7 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -188,6 +189,7 @@ class BiliUpViewModel @Inject constructor(
     }
 
     private fun loadPage(reset: Boolean) {
+        if (!reset && pageJob?.isActive == true) return
         if (reset) {
             pageJob?.cancel()
             currentPage = 0
@@ -198,6 +200,7 @@ class BiliUpViewModel @Inject constructor(
         content.update { it.copy(loadingMore = true, error = null, errorDetail = null) }
         pageJob = viewModelScope.launch {
             runCatching { bilibili.upVideos(uid, order, page = nextPage, pageSize = 30) }
+                .also { coroutineContext.ensureActive() }
                 .onSuccess { res ->
                     currentPage = nextPage
                     val withCached = res.tracks.map { enricher.cached(it) }

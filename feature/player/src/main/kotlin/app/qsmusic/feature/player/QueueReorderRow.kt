@@ -50,7 +50,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
@@ -99,7 +98,7 @@ internal fun AppleQueueTrackRow(
 ) {
     val tintRow = app.qsmusic.core.designsystem.component.LocalHighlightTrackRow.current
     val titleColor = if (isCurrent && !tintRow) app.qsmusic.core.designsystem.theme.qsColorsForSurface(true).action else Color.White
-    val context = LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val view = LocalView.current
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
@@ -122,7 +121,7 @@ internal fun AppleQueueTrackRow(
         if (!canEditQueue) return false
         val to = computeMoveTarget(index, queueSize, delta) ?: return false
         onMoveImmediate(index, to)
-        view.announceForAccessibility(context.getString(PlayerR.string.queue_moved_to, to + 1, queueSize))
+        view.announceForAccessibility(resources.getString(PlayerR.string.queue_moved_to, to + 1, queueSize))
         scope.launch {
             if (listState.layoutInfo.visibleItemsInfo.none { it.index == to }) {
                 listState.animateScrollToItem(to)

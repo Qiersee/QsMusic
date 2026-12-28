@@ -45,7 +45,6 @@ import org.json.JSONObject
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -91,11 +90,14 @@ class OfflineDownloads @Inject constructor(
     fun isDownloaded(track: Track) = _items.value.any { it.track.key == track.key && it.status == DownloadStatus.Done }
 
     fun isActive(track: Track) = _items.value.any {
-        it.track.key == track.key && (it.status == DownloadStatus.Queued || it.status == DownloadStatus.Downloading || it.status == DownloadStatus.Converting)
+        it.track.key == track.key && it.status.inProgress
     }
 
     fun enqueue(tracks: List<Track>, format: DownloadFormat? = null): Int {
-        val added = tracks.distinctBy { it.key }.filter { canDownload(it) && !isActive(it) && pending.add(it.key) }
+        val active = _items.value.asSequence().filter {
+            it.status.inProgress
+        }.mapTo(hashSetOf()) { it.track.key }
+        val added = tracks.filter { canDownload(it) && active.add(it.key) && pending.add(it.key) }
         if (added.isEmpty()) return 0
         scope.launch {
             val fmt = try { format ?: settings.currentSettings().downloadFormat } catch (e: Exception) {
@@ -149,7 +151,7 @@ class OfflineDownloads @Inject constructor(
         persist()
     }
 
-    val running: Boolean get() = _items.value.any { it.status == DownloadStatus.Queued || it.status == DownloadStatus.Downloading || it.status == DownloadStatus.Converting }
+    val running: Boolean get() = _items.value.any { it.status.inProgress }
 
     private fun launchJob(item: DownloadItem) {
         val task = scope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
@@ -175,6 +177,14 @@ class OfflineDownloads @Inject constructor(
     private fun change(id: String, block: (DownloadItem) -> DownloadItem) =
         _items.update { list -> list.map { if (it.id == id) block(it) else it } }
 
+    companion object {
+        const val DEFAULT_FOLDER = "Music/QsMusic"
+        private val writing = mutableSetOf<String>()
+        internal fun tempUsage(root: File, started: Long, cutoff: Long?): Long = synchronized(writing) {
+            CacheFiles.account(CacheFiles.leftovers(root, started, writing), cutoff)
+        }
+    }
+
     private suspend fun download(item: DownloadItem): Triple<String, String, Long> {
         val track = item.track
         val s = settings.settings.first()
@@ -188,6 +198,7 @@ class OfflineDownloads @Inject constructor(
         val work = File(context.cacheDir, "downloads").apply { mkdirs() }
         val raw = File(work, "${item.id}.part")
         val converted = File(work, "${item.id}.out")
+        synchronized(writing) { writing.add(item.id) }
         try {
             fetch(url, headers, raw) { p -> change(item.id) { it.copy(progress = p * if (item.format != DownloadFormat.Original) 0.7f else 1f) } }
             val container = Container.sniff(raw)
@@ -212,8 +223,9 @@ class OfflineDownloads @Inject constructor(
             }
             currentCoroutineContext().ensureActive()
             val name = fileName(track, outFormat.extension)
-            val (uri, stream) = createOutput(s.downloadDir, name, outFormat.mime)
+            val uri = createOutput(s.downloadDir, name, outFormat.mime)
             try {
+                val stream = context.contentResolver.openOutputStream(uri) ?: error(UiText.CouldnTWriteToDownloadFolder())
                 stream.use { out ->
                     when (outFormat) {
                         Container.Mp3 -> writeMp3WithTags(audio, tags, out)
@@ -231,15 +243,14 @@ class OfflineDownloads @Inject constructor(
                 }
                 finishOutput(uri)
             } catch (e: Throwable) {
-                if (!cancelCoordinator.isFinalized(item.id)) {
-                    runCatching { context.contentResolver.delete(uri, null, null) }
-                }
+                // This catch only covers writing and publishing. A failed publish leaves a pending file.
+                runCatching { context.contentResolver.delete(uri, null, null) }
                 throw e
             }
             val size = runCatching { context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } }.getOrNull() ?: audio.length()
             return Triple(uri.toString(), name, size)
         } finally {
-            raw.delete(); converted.delete()
+            try { raw.delete(); converted.delete() } finally { synchronized(writing) { writing.remove(item.id) } }
         }
     }
 
@@ -318,13 +329,13 @@ class OfflineDownloads @Inject constructor(
         return base.replace(Regex("""[\\/:*?"<>|\p{Cntrl}]"""), "_").take(120).trim() + "." + extension
     }
 
-    private fun createOutput(dir: String?, name: String, mime: String): Pair<Uri, OutputStream> {
+    private fun createOutput(dir: String?, name: String, mime: String): Uri {
         val resolver = context.contentResolver
         if (dir != null) {
             val tree = Uri.parse(dir)
             val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
             val uri = DocumentsContract.createDocument(resolver, parent, mime, name) ?: error(UiText.CouldnTWriteToDownloadFolder())
-            return openCreated(uri)
+            return uri
         }
         val values = ContentValues().apply {
             put(MediaStore.Audio.Media.DISPLAY_NAME, name)
@@ -334,17 +345,7 @@ class OfflineDownloads @Inject constructor(
         }
         val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val uri = resolver.insert(collection, values) ?: error(UiText.CouldnTWriteToDownloadFolder())
-        return openCreated(uri)
-    }
-
-    private fun openCreated(uri: Uri): Pair<Uri, OutputStream> {
-        val resolver = context.contentResolver
-        try {
-            return uri to (resolver.openOutputStream(uri) ?: error(UiText.CouldnTWriteToDownloadFolder()))
-        } catch (e: Exception) {
-            runCatching { resolver.delete(uri, null, null) }
-            throw e
-        }
+        return uri
     }
 
     private fun finishOutput(uri: Uri) {
@@ -402,7 +403,4 @@ class OfflineDownloads @Inject constructor(
 
     private fun JSONObject.optStringOrNull(name: String): String? = if (isNull(name)) null else optString(name).takeIf { it.isNotEmpty() }
 
-    companion object {
-        const val DEFAULT_FOLDER = "Music/QsMusic"
-    }
 }

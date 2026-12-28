@@ -397,19 +397,29 @@ internal class Power2Stft(val geometry: StftGeometry) {
     private val specRe = FloatArray(rowStride)
     private val specIm = FloatArray(rowStride)
     private val invEnvelope = FloatArray(winLen)
-    private val tmpTensor = FloatArray(4 * plane)
+    // Transpose a stripe at a time. The extra column avoids power-of-two cache strides.
+    private val stripe = minOf(frames, 32)
+    private val stride = stripe + 1
+    private val real = FloatArray(bins * stride)
+    private val imaginary = FloatArray(bins * stride)
 
     init {
-        val env = DoubleArray(winLen + n)
-        for (t in 0 until frames) {
-            val start = t * hop
-            for (i in 0 until n) {
-                val w = hann[i].toDouble()
-                env[start + i] += w * w
-            }
-        }
+        // For each output sample visit the same overlapping Hann windows in time order.
+        // The fully covered interior repeats every hop. Retain the exact boundary sums.
         for (i in 0 until winLen) {
-            invEnvelope[i] = (1.0 / env[pad + i]).toFloat()
+            val pos = pad + i
+            if (pos >= n - 1 + hop && pos < frames * hop) {
+                invEnvelope[i] = invEnvelope[i - hop]
+                continue
+            }
+            val first = ((pos - n + hop) / hop).coerceAtLeast(0)
+            val last = minOf(pos / hop, frames - 1)
+            var sum = 0.0
+            for (t in first..last) {
+                val w = hann[pos - t * hop].toDouble()
+                sum += w * w
+            }
+            invEnvelope[i] = (1.0 / sum).toFloat()
         }
     }
 
@@ -431,26 +441,34 @@ internal class Power2Stft(val geometry: StftGeometry) {
      */
     fun analyzeInterleaved(stereo: FloatArray, validFrames: Int, dst: FloatBuffer): Float {
         val gain = loudnessGain(stereo, validFrames) * geometry.amplitudeScale
-        val buf = tmpTensor
+        dst.clear()
         for (ch in 0 until CHANNELS) {
             loadPadded(stereo, ch, gain)
             val reOff = ch * plane
             val imOff = (CHANNELS + ch) * plane
-            for (t in 0 until frames) {
-                val srcStart = t * hop
-                for (i in 0 until n) {
-                    frameBuf[i] = padded[srcStart + i] * hann[i]
+            var first = 0
+            while (first < frames) {
+                val count = minOf(stripe, frames - first)
+                for (t in 0 until count) {
+                    val srcStart = (first + t) * hop
+                    for (i in 0 until n) frameBuf[i] = padded[srcStart + i] * hann[i]
+                    fft.forward(frameBuf, specRe, specIm)
+                    for (b in 0 until bins) {
+                        val idx = b * stride + t
+                        real[idx] = specRe[b]
+                        imaginary[idx] = specIm[b]
+                    }
                 }
-                fft.forward(frameBuf, specRe, specIm)
                 for (b in 0 until bins) {
-                    val idx = b * frames + t
-                    buf[reOff + idx] = specRe[b]
-                    buf[imOff + idx] = specIm[b]
+                    val dstIndex = b * frames + first
+                    dst.position(reOff + dstIndex)
+                    dst.put(real, b * stride, count)
+                    dst.position(imOff + dstIndex)
+                    dst.put(imaginary, b * stride, count)
                 }
+                first += count
             }
         }
-        dst.clear()
-        dst.put(buf)
         dst.rewind()
         return gain
     }
@@ -461,30 +479,35 @@ internal class Power2Stft(val geometry: StftGeometry) {
      */
     fun synthesizeInterleaved(src: FloatBuffer, gain: Float, outStereo: FloatArray) {
         src.rewind()
-        src.get(tmpTensor)
         val scale = 1f / gain
-        val buf = tmpTensor
+        // The inverse FFT only reads its inputs. Clear unused high bins once after analysis.
+        specRe.fill(0f, bins)
+        specIm.fill(0f, bins)
         for (ch in 0 until CHANNELS) {
             padded.fill(0f)
-            specRe.fill(0f)
-            specIm.fill(0f)
             val reOff = ch * plane
             val imOff = (CHANNELS + ch) * plane
-            for (t in 0 until frames) {
+            var first = 0
+            while (first < frames) {
+                val count = minOf(stripe, frames - first)
                 for (b in 0 until bins) {
-                    val idx = b * frames + t
-                    specRe[b] = buf[reOff + idx]
-                    specIm[b] = buf[imOff + idx]
+                    val srcIndex = b * frames + first
+                    src.position(reOff + srcIndex)
+                    src.get(real, b * stride, count)
+                    src.position(imOff + srcIndex)
+                    src.get(imaginary, b * stride, count)
                 }
-                for (b in bins until rowStride) {
-                    specRe[b] = 0f
-                    specIm[b] = 0f
+                for (t in 0 until count) {
+                    for (b in 0 until bins) {
+                        val idx = b * stride + t
+                        specRe[b] = real[idx]
+                        specIm[b] = imaginary[idx]
+                    }
+                    fft.inverse(specRe, specIm, frameBuf)
+                    val dstStart = (first + t) * hop
+                    for (i in 0 until n) padded[dstStart + i] += frameBuf[i] * hann[i]
                 }
-                fft.inverse(specRe, specIm, frameBuf)
-                val dstStart = t * hop
-                for (i in 0 until n) {
-                    padded[dstStart + i] += frameBuf[i] * hann[i]
-                }
+                first += count
             }
             for (i in 0 until winLen) {
                 outStereo[i * CHANNELS + ch] = padded[pad + i] * invEnvelope[i] * scale

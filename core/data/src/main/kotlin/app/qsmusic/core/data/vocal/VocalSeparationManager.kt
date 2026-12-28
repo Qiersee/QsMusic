@@ -127,8 +127,7 @@ class VocalSeparationManager @Inject constructor(
     private var lastBufferUseNanos = 0L
     private var scratch = ByteArray(0)
     private var scratchView: ByteBuffer = ByteBuffer.wrap(scratch)
-    private var windowIn = FloatArray(0)
-    private var windowOut = FloatArray(0)
+    private var window = FloatArray(0)
     private var speedEma = 0f
 
     internal fun updateScenes(scenes: SoundScenes) {
@@ -480,16 +479,19 @@ class VocalSeparationManager @Inject constructor(
         val hop = hopFramesFor(current.windowFrames, overlapPct)
         val started = System.nanoTime()
 
+        val warmup = current.consumeWarmup()
         val work = takeWindow(current, hop, started)
         if (work == null) {
-            // Preload model while first audio window is buffering so playback starts faster!
-            if (separator == null || loadedModel != model || loadedThreads != st.threads) {
+            if (warmup && activeStream === current && _state.value.enabled) {
                 ensureSeparator(model, modelRate, st.threads)
             }
             updateProgressState(current)
             return false
         }
 
+        fun stillCurrent(): Boolean = activeStream === current && _state.value.enabled &&
+            activeModelChoice == model && current.isCurrent(work)
+        if (!stillCurrent()) return true
         val activeSep = ensureSeparator(model, modelRate, st.threads)
         if (activeSep == null) {
             current.setSeparating(false)
@@ -497,12 +499,13 @@ class VocalSeparationManager @Inject constructor(
         }
 
         val computeStart = System.nanoTime()
-        current.decodeWindow(scratchView, work, windowIn)
-        activeSep.separateWindow(windowIn, work.step.validFrames, windowOut)
+        if (!stillCurrent()) return true
+        current.decodeWindow(scratchView, work, window)
+        if (!activeSep.separateInPlace(window, work.step.validFrames, ::stillCurrent)) return true
         val computeEnd = System.nanoTime()
 
-        if (activeStream !== current || !_state.value.enabled) return true
-        val published = current.publish(work, windowOut, chosen = activeModelChoice == model)
+        if (!stillCurrent()) return true
+        val published = current.publish(work, window, chosen = activeModelChoice == model)
         if (!published) return true
 
         lastWorkNanos = computeEnd
@@ -561,7 +564,7 @@ class VocalSeparationManager @Inject constructor(
                             if (pair.first != model) return@withLock null
                             models.loadExecuTorch()
                             val layout = if (model == AlignmentModel.NvsUltra) NvsLayout.Ultra else NvsLayout.Standard
-                            ExecuTorchVocalSeparator(pair.second, layout, threads).also { it.useSampleRate(modelRate) }
+                            ExecuTorchVocalSeparator(pair.second, layout, modelRate, threads)
                         }
                         AlignmentModel.VocalSeparator -> {
                             val file = models.vocalModelFile() ?: return@withLock null
@@ -601,11 +604,9 @@ class VocalSeparationManager @Inject constructor(
         if (work != null) {
             lastBufferUseNanos = now
             val samples = current.windowFrames * MODEL_CHANNELS
-            if (windowIn.size != samples) {
-                windowIn = FloatArray(0)
-                windowOut = FloatArray(0)
-                windowIn = FloatArray(samples)
-                windowOut = FloatArray(samples)
+            if (window.size != samples) {
+                window = FloatArray(0)
+                window = FloatArray(samples)
             }
         }
         return work
@@ -616,10 +617,10 @@ class VocalSeparationManager @Inject constructor(
         if (scratch.isNotEmpty() && now - lastBufferUseNanos >= UNLOAD_IDLE_NANOS) {
             scratch = ByteArray(0)
             scratchView = ByteBuffer.wrap(scratch)
-            windowIn = FloatArray(0)
-            windowOut = FloatArray(0)
+            window = FloatArray(0)
         }
         if (separator != null && now - lastWorkNanos >= UNLOAD_IDLE_NANOS) {
+            activeStream?.requestWarmupOnInput()
             closeSeparator()
             _state.update { it.copy(modelMemoryMb = 0, speedFactor = 0f, busyPercent = 0) }
         }
@@ -634,7 +635,7 @@ class VocalSeparationManager @Inject constructor(
     }
 
     private fun estimateRuntimeMemoryMb(sep: StreamingVocalSeparator): Int {
-        val bufMb = ((scratch.size + (windowIn.size + windowOut.size) * 4) / (1024 * 1024)).coerceAtLeast(4)
+        val bufMb = ((scratch.size + window.size * 4) / (1024 * 1024)).coerceAtLeast(4)
         val nativeMb = (Debug.getNativeHeapAllocatedSize() / (1024L * 1024L)).toInt()
         return maxOf(sep.estimatedMemoryMb + bufMb, nativeMb.coerceAtMost(sep.estimatedMemoryMb + 96))
     }

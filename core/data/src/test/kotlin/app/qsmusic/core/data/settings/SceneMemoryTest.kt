@@ -67,13 +67,41 @@ class SceneMemoryTest {
         }
     }
 
+    @Test fun recipesKeepCustomBusesAndSongMemory() {
+        val old = SoundScenes.decode("Air:33:1|Room:45:1|Clear:25:1|on|v2")
+        assertEquals(mix.copy(trackKey = null), old)
+        for (choice in MixPreset.entries) {
+            val saved = mix.copy(recipe = choice, strength = 93, combined = true,
+                rememberTrack = true, scope = SceneScope.Track)
+            val next = a.save(prefs, saved).enter("local:B")
+            assertFalse(next.resolve(prefs).enabled)
+            val restored = next.enter(a.key).resolve(prefs)
+            assertEquals(saved, restored)
+            assertEquals(mix.vocal, restored.copy(combined = false).forPlayback().vocal)
+        }
+    }
+
     @Test fun staleWritesAndLegacyStorage() {
         val key = androidx.datastore.preferences.core.stringPreferencesKey("sound_song_v1_local:A")
         prefs[key] = "Air:33:1|Room:45:1|Clear:25:1"
-        assertEquals(mix.copy(rememberTrack = true), a.resolve(prefs))
+        val migrated = a.resolve(prefs)
+        assertEquals(mix.copy(rememberTrack = true, mix = mix.mix.copy(amount = 17),
+            vocal = mix.vocal.copy(amount = 23), backing = mix.backing.copy(amount = 13)), migrated)
+        a.save(prefs, migrated)
+        assertEquals(migrated, a.resolve(prefs))
         val b = a.enter("B")
         assertEquals(b, b.save(prefs, mix))
         assertTrue(a.resolve(prefs).rememberTrack)
         assertFalse(b.resolve(prefs).enabled)
+    }
+
+    @Test fun trackMemoryRestoresSpeedAndPitchWithoutAffectingOtherSongs() {
+        val saved = mix.copy(speedPercent = 130, pitchFollowsSpeed = false, rememberTrack = true,
+            scope = app.qsmusic.core.model.SceneScope.Track, trackKey = a.key).master(true)
+        val next = a.save(prefs, saved).enter("B")
+        assertEquals(1f, next.resolve(prefs).rateFor("B", false))
+        val restored = next.enter(a.key).resolve(prefs)
+        assertEquals(1.3f, restored.rateFor(a.key, false))
+        assertFalse(restored.pitchFollowsSpeed)
     }
 }

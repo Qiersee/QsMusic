@@ -41,7 +41,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import app.qsmusic.core.data.offline.CacheAge
+import app.qsmusic.core.data.offline.CacheGroup
+import app.qsmusic.core.designsystem.component.QsConfirmSheet
+import app.qsmusic.core.model.PhoneNotices
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -98,6 +101,9 @@ internal fun formatBytes(bytes: Long): String = when {
     else -> "0 MB"
 }
 
+private fun formatCacheSize(bytes: Long): String =
+    if (bytes in 1..1023) "$bytes B" else formatBytes(bytes)
+
 private fun folderName(uri: String?): String {
     if (uri == null) return UiText.DefaultFolder()
     return runCatching {
@@ -120,9 +126,43 @@ fun OfflineSettingsScreen(
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val usage by viewModel.cacheUsage.collectAsStateWithLifecycle()
+    val version by viewModel.audioCacheVersion.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(version) { viewModel.refreshAudioUsage() }
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    LaunchedEffect(Unit) { viewModel.refreshCacheUsage() }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        viewModel.refreshCacheUsage()
+    }
+    val categories = androidx.compose.ui.res.stringArrayResource(SettingsR.array.cache_groups)
+    val ages = androidx.compose.ui.res.stringArrayResource(SettingsR.array.cache_ages)
+    val clearAll = stringResource(SettingsR.string.cache_clear_all)
+    val pending = stringResource(SettingsR.string.cache_working)
+    val unavailable = stringResource(SettingsR.string.cache_unavailable)
+    var confirm by remember { mutableStateOf<String?>(null) }
+    confirm?.let { token ->
+        val group = CacheGroup.entries.firstOrNull { it.name == token }
+        val done = stringResource(SettingsR.string.cache_freed)
+        val partial = stringResource(SettingsR.string.cache_remaining)
+        val failure = stringResource(SettingsR.string.cache_failed)
+        val size = group?.let { usage.sizes[it] } ?: usage.total
+        QsConfirmSheet(
+            title = group?.let { categories[it.ordinal] } ?: clearAll,
+            message = stringResource(SettingsR.string.cache_confirm, formatCacheSize(size)),
+            confirmLabel = UiText.Clear(), destructive = true, confirmEnabled = !usage.busy,
+            onDismissRequest = { confirm = null },
+            onConfirm = {
+                confirm = null
+                viewModel.clearCache(group) { result ->
+                    val text = when {
+                        result.failed -> failure
+                        result.remaining > 0L -> partial.format(formatCacheSize(result.removed), formatCacheSize(result.remaining))
+                        else -> done.format(formatCacheSize(result.removed))
+                    }
+                    PhoneNotices.show(text, if (result.failed) PhoneNotices.Kind.Error else PhoneNotices.Kind.Offline)
+                }
+            },
+        )
+    }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             runCatching {
@@ -149,19 +189,33 @@ fun OfflineSettingsScreen(
                     )
                 }
             }
-            SettingsDivider()
-            SettingsRow(
-                UiText.CacheUsed(), icon = R.drawable.ic_library,
-                value = if (settings.cacheEnabled) formatBytes(usage) + " / " + settings.cacheLimit.label else formatBytes(usage),
-            )
-            AnimatedVisibility(usage > 0, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                Column {
-                    SettingsDivider()
-                    SettingsRow(UiText.ClearCache(), destructive = true, onClick = {
-                        viewModel.clearCache()
-                        app.qsmusic.core.model.PhoneNotices.show(UiText.CacheCleared(), app.qsmusic.core.model.PhoneNotices.Kind.Offline)
-                    })
-                }
+        }
+        SettingsGroup(title = stringResource(SettingsR.string.cache_manage)) {
+            val policy = CacheAge.entries.firstOrNull { it.days == settings.cacheRetentionDays } ?: CacheAge.Month
+            SettingsMenuRow(stringResource(SettingsR.string.cache_auto), policy, CacheAge.entries,
+                { ages[it.ordinal] }, viewModel::setCacheAge)
+            SettingsDivider(false)
+            SettingsRow(UiText.CacheUsed(), value = when {
+                usage.busy || (usage.sizes.isEmpty() && !usage.failed) -> pending
+                usage.failed -> unavailable
+                else -> formatCacheSize(usage.total)
+            })
+            CacheGroup.entries.forEach { group ->
+                val bytes = usage.sizes[group]
+                val size = bytes?.let(::formatCacheSize) ?: "—"
+                SettingsDivider(false)
+                SettingsRow(categories[group.ordinal],
+                    value = if (group == CacheGroup.Audio && settings.cacheEnabled) "$size / " + settings.cacheLimit.label else size,
+                    onClick = if (!usage.busy && bytes != null && bytes > 0L) ({ confirm = group.name }) else null,
+                )
+            }
+            if (usage.failed) {
+                SettingsDivider(false)
+                SettingsRow(UiText.Retry(), onClick = if (!usage.busy) viewModel::refreshCacheUsage else null)
+            }
+            if (usage.total > 0) {
+                SettingsDivider(false)
+                SettingsRow(clearAll, destructive = true, onClick = if (usage.busy) null else ({ confirm = "all" }))
             }
         }
         SettingsGroup(title = UiText.Downloads()) {
@@ -237,6 +291,7 @@ private fun DownloadNotificationRow() {
 fun DownloadsScreen(contentPadding: PaddingValues, onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
     val items by viewModel.downloads.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val listState = rememberLazyListState()
     OnScrollToTop { listState.animateScrollToItem(0) }
     val open = { item: DownloadItem ->
@@ -288,9 +343,9 @@ fun DownloadsScreen(contentPadding: PaddingValues, onBack: () -> Unit, viewModel
                         val outcome = viewModel.cancelDownload(item.id)
                         cancelingIds.remove(item.id)
                         val feedback = when (outcome) {
-                            CancelDownloadResult.Canceled -> context.getString(SettingsR.string.download_cancel_done, item.track.title)
-                            CancelDownloadResult.AlreadyDone -> context.getString(SettingsR.string.download_cancel_already_done, item.track.title)
-                            CancelDownloadResult.NotFound -> context.getString(SettingsR.string.download_cancel_failed, item.track.title)
+                            CancelDownloadResult.Canceled -> resources.getString(SettingsR.string.download_cancel_done, item.track.title)
+                            CancelDownloadResult.AlreadyDone -> resources.getString(SettingsR.string.download_cancel_already_done, item.track.title)
+                            CancelDownloadResult.NotFound -> resources.getString(SettingsR.string.download_cancel_failed, item.track.title)
                         }
                         app.qsmusic.core.model.PhoneNotices.show(feedback, app.qsmusic.core.model.PhoneNotices.Kind.Offline)
                         view.announceForAccessibility(feedback)

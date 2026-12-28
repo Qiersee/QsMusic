@@ -67,6 +67,13 @@ internal class Stft6144 {
     // Scratch arrays for full 6144-point complex spectrum / frame
     private val fullRe = FloatArray(N_FFT)
     private val fullIm = FloatArray(N_FFT)
+    private val accum = FloatArray(CHUNK_SAMPLES + N_FFT)
+    private val norm = FloatArray(CHUNK_SAMPLES + N_FFT).also { weights ->
+        for (t in 0 until DIM_T) {
+            val start = t * HOP
+            for (n in 0 until N_FFT) weights[start + n] += hannSq[n]
+        }
+    }
 
     private fun fft2048(re: FloatArray, im: FloatArray) {
         for (i in 0 until M) {
@@ -203,9 +210,7 @@ internal class Stft6144 {
      * [src] at channel offsets [reOffset], [imOffset] (`[f * DIM_T + t]`, `0 until DIM_F`).
      */
     fun inverseFromTensor(src: FloatArray, reOffset: Int, imOffset: Int, out: FloatArray) {
-        val paddedLen = CHUNK_SAMPLES + N_FFT
-        val accum = FloatArray(paddedLen)
-        val norm = FloatArray(paddedLen)
+        accum.fill(0f)
         for (t in 0 until DIM_T) {
             fullRe[0] = src[reOffset + t]
             fullIm[0] = 0f
@@ -230,7 +235,6 @@ internal class Stft6144 {
             val start = t * HOP
             for (n in 0 until N_FFT) {
                 accum[start + n] += fullRe[n] * hann[n]
-                norm[start + n] += hannSq[n]
             }
         }
         val limit = minOf(out.size, CHUNK_SAMPLES)

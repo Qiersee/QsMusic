@@ -77,6 +77,8 @@ internal class VocalStream(
     private var inFrame = 0L
     private var ended = false
     private var separating = false
+    private var warmupPending = false
+    private var wakeOnInput = false
     private var generation = 0
     private var assembler: VocalStreamAssembler? = null
     private var modelTag: Any? = null
@@ -140,6 +142,11 @@ internal class VocalStream(
             partialInput = buffer.takeIf { it.hasRemaining() }
             val available = inFrame - pendingWindowStart() * ratio
             workReady = separating && available >= windowSourceFrames && available - frames < windowSourceFrames
+            if (separating && wakeOnInput && frames > 0) {
+                wakeOnInput = false
+                warmupPending = true
+                workReady = true
+            }
             frames > 0
         }
         if (accepted && workReady) onWorkChanged()
@@ -229,12 +236,25 @@ internal class VocalStream(
         synchronized(lock) {
             if (separating == enabled) return
             separating = enabled
+            warmupPending = enabled
+            wakeOnInput = false
             if (!enabled) {
                 generation++
                 assembler = null
             }
         }
         onWorkChanged()
+    }
+
+    // Polls must not reopen an idle model. The next real packet can warm it before a full window.
+    fun requestWarmupOnInput() = synchronized(lock) {
+        wakeOnInput = separating
+    }
+
+    fun consumeWarmup(): Boolean = synchronized(lock) {
+        val pending = warmupPending
+        warmupPending = false
+        pending
     }
 
     fun progress(): VocalStreamProgress = synchronized(lock) {

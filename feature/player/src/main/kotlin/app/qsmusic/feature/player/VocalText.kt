@@ -101,6 +101,10 @@ private class VocalPainter(
     private val bidi = java.text.Bidi.requiresBidi(origText.toCharArray(), 0, origText.length)
     private val ranges = sungRanges(line)
     val timed get() = ranges.isNotEmpty()
+    private class Row(val start: Int, val visibleEnd: Int, val baseline: Int) {
+        var axis = Float.NaN
+    }
+    private lateinit var rows: Array<Row>
     private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         typeface = faces.west
         textSize = em
@@ -215,8 +219,8 @@ private class VocalPainter(
             .setUseLineSpacingFromFallbacks(true)
             .setLineSpacing(spacing, 1f)
             .setBreakStrategy(
-                if (broken != null && broken.broken) AndroidLayout.BREAK_STRATEGY_SIMPLE
-                else AndroidLayout.BREAK_STRATEGY_BALANCED,
+                if (broken != null && broken.broken) android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE
+                else android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED,
             )
             .setHyphenationFrequency(AndroidLayout.HYPHENATION_FREQUENCY_NONE)
             .build()
@@ -224,7 +228,12 @@ private class VocalPainter(
         measuredWidth = width
         haloPixels = 0
         runs.clear()
-        if (timed) mapRuns()
+        if (timed) {
+            rows = Array(layout.lineCount) { row ->
+                Row(layout.getLineStart(row), layout.getLineVisibleEnd(row), layout.getLineBaseline(row))
+            }
+            mapRuns()
+        }
         return layout.height + pad * 2
     }
 
@@ -301,13 +310,14 @@ private class VocalPainter(
                     val face = facesByOffset[start]
                     var end = start + 1
                     while (end < limit && facesByOffset[end] == face) end++
-                    val visible = minOf(end, layout.getLineVisibleEnd(row))
+                    val visible = minOf(end, rows[row].visibleEnd)
                     if (visible > start) {
                         val x0 = layout.getPrimaryHorizontal(start)
                         val x1 = if (visible == layout.getLineEnd(row) && row + 1 < layout.lineCount) {
                             if (layout.getParagraphDirection(row) < 0) layout.getLineLeft(row) else layout.getLineRight(row)
                         } else layout.getPrimaryHorizontal(visible)
                         val run = Run(range, start, visible, row, minOf(x0, x1), maxOf(x0, x1), axis, face, k, count)
+                        if (rows[row].axis.isNaN()) rows[row].axis = axis
                         runs.add(run)
                         axis += run.width
                     }
@@ -350,7 +360,7 @@ private class VocalPainter(
 
     private fun glow(canvas: Canvas, r: Run, baseline: Float, weight: Float) {
         val margin = ceil(em * .42f).toInt()
-        val above = layout.getLineBaseline(r.row) - layout.getLineTop(r.row) + margin
+        val above = rows[r.row].baseline - layout.getLineTop(r.row) + margin
         val x = r.left - margin
         val mask = r.halo ?: run {
             val w = ceil(r.width).toInt() + 2 * margin
@@ -359,8 +369,8 @@ private class VocalPainter(
             val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8)
             bitmap.density = Bitmap.DENSITY_NONE
             outlinePaint.typeface = r.face
-            Canvas(bitmap).drawTextRun(displayText, r.from, r.until, layout.getLineStart(r.row),
-                layout.getLineVisibleEnd(r.row), margin.toFloat(), above.toFloat(), false, outlinePaint)
+            Canvas(bitmap).drawTextRun(displayText, r.from, r.until, rows[r.row].start,
+                rows[r.row].visibleEnd, margin.toFloat(), above.toFloat(), false, outlinePaint)
             r.halo = bitmap
             haloPixels += w * h
             bitmap
@@ -389,7 +399,6 @@ private class VocalPainter(
                 val r = runs[i]
                 val word = r.range.word
                 val elapsed = time - word.startMs
-                val fraction = (elapsed.toFloat() / word.durationMs.coerceAtLeast(1)).coerceIn(0f, 1f)
                 val lit = when {
                     !active -> 1f
                     sweep -> when {
@@ -402,7 +411,7 @@ private class VocalPainter(
                     }
                     !motion -> if (elapsed >= word.durationMs * r.letter / r.count) 1f else 0f
                     r.count > 1 -> letterLight(elapsed, word.durationMs, r.letter, r.count)
-                    else -> smoothUnit(fraction)
+                    else -> smoothUnit(elapsed.toFloat() / word.durationMs.coerceAtLeast(1))
                 }
                 val rise = when {
                     !motion -> 0f
@@ -416,7 +425,7 @@ private class VocalPainter(
                 val lift = em * .052f * rise
                 paint.typeface = r.face
                 paint.alpha = (87 + 168 * lit).roundToInt()
-                val baseline = layout.getLineBaseline(r.row) - lift
+                val baseline = rows[r.row].baseline - lift
                 if (hold > .001f) {
                     val weight = hold * (if (r.range.last) 1f else .88f)
                     val shift = if (powerSaving) 0f else em * holdDrift(age) * weight
@@ -441,7 +450,7 @@ private class VocalPainter(
     }
 
     private fun drawRun(canvas: Canvas, r: Run, end: Int, baseline: Float) {
-        canvas.drawTextRun(displayText, r.from, end, layout.getLineStart(r.row), layout.getLineVisibleEnd(r.row),
+        canvas.drawTextRun(displayText, r.from, end, rows[r.row].start, rows[r.row].visibleEnd,
             r.left, baseline, false, paint)
     }
 
@@ -454,7 +463,8 @@ private class VocalPainter(
         val head = if (sweep) clock.edge(time) else
             runs.firstOrNull { it.range.word.startMs > time }?.axis ?: Float.POSITIVE_INFINITY
         for (row in 0 until layout.lineCount) {
-            val start = runs.firstOrNull { it.row == row }?.axis ?: continue
+            val start = rows[row].axis
+            if (start.isNaN()) continue
             val rtl = layout.getParagraphDirection(row) < 0
             val save = canvas.save()
             canvas.clipRect(0, layout.getLineTop(row), layout.width, layout.getLineBottom(row))

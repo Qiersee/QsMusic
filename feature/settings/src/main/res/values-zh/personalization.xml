@@ -32,4 +32,5 @@
     <string name="player_letters">西文歌词逐字滚动</string>
     <string name="player_style_gap">歌词间距</string>
     <string name="reactive_info">流动背景会随音乐的响度和节拍轻微缩放、变亮。强度 0 关闭跟拍，保留流动。播放时使用可用的音频信号，暂停时用示例节拍预览。</string>
+    <string name="lyrics_scroll_hide_controls">浏览歌词时不显示播放菜单</string>
 </resources>

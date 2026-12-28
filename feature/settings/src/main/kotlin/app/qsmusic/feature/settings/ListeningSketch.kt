@@ -22,7 +22,7 @@ import kotlin.random.Random
 internal enum class Sketch {
     Notice, Lyrics, Radio, Download, Performance, Repairs, Rocket, Navigation,
     Soloist, LightHome, Loudness, LyricWrap, UiPolish,
-    Voice, Effects, Model, Search, Library, Network, Touch, Retry, Notes,
+    Voice, Effects, Model, Search, Library, Network, Touch, Retry, Notes, Tempo, Storage,
 }
 
 private val sketches = listOf(
@@ -131,6 +131,13 @@ private val sketches = listOf(
     listOf("M12 22 C22 -1 58 4 55 35 C52 58 21 62 12 41", "M10 9 L11 24 L26 23", "M23 32 L30 40 L44 24"),
     listOf("M13 6 L40 6 L52 19 L52 55 L12 56 Z", "M39 6 L39 20 L52 20",
         "M21 28 L43 28", "M21 36 L43 36", "M21 44 L34 44"),
+    // Tempo: fast-forward with a pitch note.
+    listOf("M7 18 L24 32 L7 46 Z", "M24 18 L41 32 L24 46 Z",
+        "M54 42 L54 13 Q55 18 60 22", "M54 42 C48 37 36 45 43 50 Q52 54 54 42"),
+    // Storage: stacked disks with an activity light.
+    listOf("M10 16 C10 4 54 4 54 16 C54 28 10 28 10 16",
+        "M10 16 L10 47 C10 59 54 59 54 47 L54 16", "M10 31 C10 43 54 43 54 31",
+        "M44 46 C40 42 37 50 43 49 Q46 49 44 46"),
 )
 
 private fun points(data: String, seed: Int): FloatArray {

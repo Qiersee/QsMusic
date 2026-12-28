@@ -39,6 +39,16 @@ internal class MemoryLru<V : Any>(
         used = 0L
     }
 
+    // Only repositories backed by a durable source opt in. Never touch playback or offline files.
+    fun reclaimable() = apply { ReclaimableCaches.register(this) }
+
+    @Synchronized internal fun trim(severe: Boolean) {
+        val slots = if (severe) 0 else (capacity / 2).coerceAtLeast(1)
+        while (entries.size > slots || (entries.size > 1 && used > budget / 2)) {
+            remove(entries.keys.first())
+        }
+    }
+
     @Synchronized fun snapshot(): List<V> = entries.values.toList()
 
     fun updateIfPresent(key: String, transform: (V) -> V) {
@@ -52,5 +62,15 @@ internal class MemoryLru<V : Any>(
                 }
             }
         }
+    }
+}
+
+object ReclaimableCaches {
+    private val caches = java.util.WeakHashMap<MemoryLru<*>, Unit>()
+    internal fun register(cache: MemoryLru<*>) = synchronized(caches) { caches[cache] = Unit }
+
+    fun trim(severe: Boolean) {
+        val live = synchronized(caches) { caches.keys.toList() }
+        live.forEach { it.trim(severe) }
     }
 }

@@ -75,8 +75,13 @@ fun SheetState.pickToDownload(actions: TrackActions, title: String, tracks: List
 fun batchMenuItems(actions: TrackActions, sheet: SheetState, title: String, tracks: List<Track>): List<MorphMenuItem> {
     if (tracks.isEmpty()) return emptyList()
     val targets = actions.likeTargets()
+    val local = actions.ownPlaylists(Source.Local)
     val canAnyDownload = actions.downloadSources().isNotEmpty()
     val pickerActions = buildList {
+        if (local.isNotEmpty()) add(PickerAction(UiText.LocalPlaylists(), R.drawable.ic_library,
+            children = local.map { playlist ->
+                PickerAction(playlist.name, null, run = { actions.addAllToPlaylist(it, playlist) })
+            }))
         if (canAnyDownload) add(actions.downloadPickerAction())
         if (targets.isNotEmpty()) add(actions.likePickerAction())
     }

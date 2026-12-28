@@ -4,6 +4,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LyricPlaybackClockTest {
+    @Test fun speedMatchesTransportBetweenSamplesAndDuringPendingSeek() {
+        for (rate in listOf(0.88f, 1f, 1.12f)) {
+            val state = app.qsmusic.core.model.PlaybackState(
+                positionMs = 1000, sampledAt = 1000, isPlaying = true, playbackSpeed = rate,
+            )
+            val clock = LyricPlaybackClock()
+            clock.update(1000, 1000, 1000, true, 30000, speed = rate)
+            val expected = 1000L + Math.round(500f * rate)
+            assertEquals(expected, state.positionNow(1500))
+            assertEquals(1000L, state.positionNow(999))
+            assertEquals(1000L, state.copy(isPlaying = false).positionNow(1500))
+            assertEquals(1200L, state.copy(durationMs = 1200).positionNow(1500))
+            clock.seek(10000, 1000)
+            assertEquals(expected + 9000, clock.update(1500, 999, 1000, true, 30000, speed = rate))
+        }
+    }
+
     @Test fun jitterDoesNotReplayAnEarlierSyllable() {
         for (step in listOf(8L, 11L, 16L, 33L)) {
             val clock = LyricPlaybackClock()

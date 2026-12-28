@@ -46,6 +46,7 @@ import javax.inject.Singleton
 
 /** UI-side handle to [PlaybackService]. Keeps a [PlaybackState] flow up to date. */
 @Singleton
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class PlayerController @Inject constructor(
     @ApplicationContext private val context: Context,
     @AppScope private val scope: CoroutineScope,
@@ -119,7 +120,7 @@ class PlayerController @Inject constructor(
     }
 
     private var controller: MediaController? = null
-    private val tracksByKey = mutableMapOf<String, Track>()
+    private var tracksByKey = mutableMapOf<String, Track>()
     private var cachedQueue: List<Track> = emptyList()
     private var ticker: Job? = null
     private var playContext: PlayContext? = null
@@ -378,6 +379,10 @@ class PlayerController @Inject constructor(
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            val failed = controller
+            val failedKey = failed?.currentMediaItem?.mediaId
+            if (failed != null && failedKey != null && isOutputFailure(error.errorCode) &&
+                PlaybackDetails.retryOutput?.invoke(failedKey, failed.currentMediaItemIndex, error.errorCode) == true) return
             val http = generateSequence<Throwable>(error) { it.cause }.take(8)
                 .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()
             if (http != null) mediaTrace.mark(Step.HTTP, ResultCode.ERROR, http.responseCode)
@@ -543,7 +548,8 @@ class PlayerController @Inject constructor(
                 }
             }
             playContext = context
-            tracksByKey.clear()
+            tracksByKey = mutableMapOf()
+            multiPartChecked.clear()
             queue.forEach { tracksByKey[it.key] = it }
             queue.getOrNull(index)?.let { failureTracker.beginTrackOperation(it.key) }
             c.setMediaItems(queue.map { it.toMediaItem() }, index, 0L)
@@ -894,6 +900,10 @@ class PlayerController @Inject constructor(
                     }
                     override fun refreshState() {
                         publish(rebuildQueue = true)
+                        if (c.mediaItemCount == 1 && cachedQueue.size == 1) {
+                            val remaining = cachedQueue.single()
+                            tracksByKey = mutableMapOf(remaining.key to remaining)
+                        }
                     }
                 }
                 queueClearExecutor.executeLocked(snapshot, target)
@@ -907,7 +917,7 @@ class PlayerController @Inject constructor(
             playContext = PlayContext(UiText.Queue(), PlayContextKind.Other)
             _state.update { it.copy(context = playContext) }
         }
-        c.shuffleModeEnabled = shuffle
+        applyShuffle(c, shuffle)
         c.repeatMode = when (repeat) {
             RepeatMode.One -> Player.REPEAT_MODE_ONE
             RepeatMode.All -> Player.REPEAT_MODE_ALL
@@ -915,7 +925,25 @@ class PlayerController @Inject constructor(
         }
     }
 
-    fun toggleShuffle() = withController { it.shuffleModeEnabled = !it.shuffleModeEnabled }
+    fun toggleShuffle() = withController { c ->
+        applyShuffle(c, !c.shuffleModeEnabled)
+    }
+
+    private fun applyShuffle(c: MediaController, enabled: Boolean) {
+        if (!enabled || !currentSettings.shuffleQueueOnce ||
+            !c.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS)) {
+            c.shuffleModeEnabled = enabled
+            return
+        }
+        // Keep the playing MediaItem alive. Only replace the remainder in a single batch.
+        c.shuffleModeEnabled = false
+        val count = c.mediaItemCount
+        val current = c.currentMediaItemIndex
+        if (count < 2 || current !in 0 until count) return
+        val tail = shuffledTail(count, current).map { c.getMediaItemAt(it) }
+        if (current != 0) c.moveMediaItem(current, 0)
+        c.replaceMediaItems(1, count, tail)
+    }
 
     /** Off → repeat all → repeat one → off. */
     fun cycleRepeat() = withController {
@@ -990,7 +1018,8 @@ class PlayerController @Inject constructor(
         val c = controller ?: return
         val key = c.currentMediaItem?.mediaId
         val count = c.mediaItemCount
-        val queue = if (rebuildQueue || cachedQueue.size != count) {
+        val refreshQueue = rebuildQueue || cachedQueue.size != count
+        val queue = if (refreshQueue) {
             (0 until count).mapNotNull { i ->
                 val item = c.getMediaItemAt(i)
                 tracksByKey[item.mediaId] ?: item.toFallbackTrack()
@@ -999,7 +1028,8 @@ class PlayerController @Inject constructor(
             cachedQueue
         }
         val currentIdx = c.currentMediaItemIndex
-        val liveKeys = queue.map { it.key }
+        // Ticks and index changes reuse the last timeline. Metadata edits preserve track keys.
+        val liveKeys = if (refreshQueue) queue.map { it.key } else lastPublishedQueueKeys
         if (liveKeys != lastPublishedQueueKeys || currentIdx != lastPublishedIndex) {
             lastPublishedQueueKeys = liveKeys
             lastPublishedIndex = currentIdx
@@ -1020,6 +1050,7 @@ class PlayerController @Inject constructor(
                 isBuffering = c.playbackState == Player.STATE_BUFFERING,
                 positionMs = heard?.now(now)?.coerceAtMost(c.duration.takeIf { d -> d > 0 } ?: Long.MAX_VALUE) ?: c.currentPosition,
                 sampledAt = now,
+                playbackSpeed = if (heard != null) 1f else c.playbackParameters.speed,
                 durationMs = c.duration.takeIf { d -> d > 0 } ?: (key?.let(tracksByKey::get)?.durationMs ?: 0),
                 hasNext = c.hasNextMediaItem(),
                 hasPrevious = c.hasPreviousMediaItem(),
@@ -1216,3 +1247,7 @@ class PlayerController @Inject constructor(
         )
     }
 }
+
+/** Shuffle occurrences, not IDs: the queue may contain the same song twice. */
+internal fun shuffledTail(count: Int, current: Int, random: kotlin.random.Random = kotlin.random.Random.Default): List<Int> =
+    (0 until count).filter { it != current }.shuffled(random)

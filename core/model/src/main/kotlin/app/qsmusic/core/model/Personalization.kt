@@ -100,6 +100,7 @@ data class Personalization(
     val homeTheme: HomeTheme = HomeTheme.Dark,
     val playlistTheme: HomeTheme = HomeTheme.Dark,
     val highlightTrackRow: Boolean = true,
+    val lightRoamMotion: Boolean = false,
     val softenDarkAccent: Boolean = false,
 ) {
     val visibleTabs get() = tabs.filter { it == NavigationTab.Me || it !in hiddenTabs }

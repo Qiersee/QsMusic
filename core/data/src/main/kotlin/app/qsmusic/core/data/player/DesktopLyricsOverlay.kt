@@ -227,7 +227,7 @@ class DesktopLyricsOverlay @Inject constructor(
 
     private fun resolveLine(track: Track?, positionMs: Long, showTranslation: Boolean): Pair<String, String?> {
         val l = currentLyrics
-        if (l.lines.isEmpty()) {
+        if (l.untimed || l.lines.isEmpty()) {
             val title = track?.title.orEmpty()
             val artist = track?.artistText.orEmpty()
             return title to artist.takeIf { it.isNotBlank() }
@@ -253,7 +253,22 @@ class DesktopLyricsOverlay @Inject constructor(
         val density = context.resources.displayMetrics.density
         val screenW = context.resources.displayMetrics.widthPixels
 
-        val container = LinearLayout(context).apply {
+        val container = object : LinearLayout(context) {
+            private var previousWidth = screenW
+            override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+                super.onConfigurationChanged(newConfig)
+                val metrics = resources.displayMetrics
+                if (metrics.widthPixels == previousWidth || rootView !== this) return
+                previousWidth = metrics.widthPixels
+                val params = this@DesktopLyricsOverlay.layoutParams ?: return
+                val fraction = currentStyle?.widthFrac ?: style.widthFrac
+                params.width = (previousWidth * fraction.coerceIn(.45f, .98f)).roundToInt()
+                params.x = ((previousWidth - params.width) / 2).coerceAtLeast(0)
+                params.y = params.y.coerceIn(-(36 * metrics.density).toInt(),
+                    (metrics.heightPixels - (48 * metrics.density).toInt()).coerceAtLeast(0))
+                runCatching { windowManager.updateViewLayout(this, params) }
+            }
+        }.apply {
             orientation = LinearLayout.VERTICAL
         }
         val primary = StrokeTextView(context).apply {

@@ -286,6 +286,8 @@ private fun MorphMenuOverlay(
     val stretch = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
     var closing by remember { mutableStateOf(false) }
     var sub by remember { mutableStateOf<MorphMenuItem?>(null) }
+    val ancestors = remember { androidx.compose.runtime.mutableStateListOf<Pair<MorphMenuItem, Int>>() }
+    var restoredScroll by remember { mutableIntStateOf(0) }
     var subTop by remember { mutableFloatStateOf(0f) }
     var subRowHeight by remember { mutableFloatStateOf(0f) }
     var origin by remember { mutableStateOf<Offset?>(null) }
@@ -318,11 +320,19 @@ private fun MorphMenuOverlay(
     }
 
     fun openSub(item: MorphMenuItem, top: Float, rowHeight: Float) {
+        ancestors.clear()
+        restoredScroll = 0
         sub = item; subTop = top; subRowHeight = rowHeight
         scope.launch { subProgress.animateTo(1f, spring(dampingRatio = 0.76f, stiffness = 460f)) }
     }
 
     fun closeSub() {
+        if (ancestors.isNotEmpty()) {
+            val (parent, scroll) = ancestors.removeAt(ancestors.lastIndex)
+            restoredScroll = scroll
+            sub = parent
+            return
+        }
         scope.launch { subProgress.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 620f)); if (!closing) sub = null }
     }
 
@@ -473,7 +483,7 @@ private fun MorphMenuOverlay(
                 val subRadius = lerp(14.dp.toPx(), 22.dp.toPx(), sp.coerceIn(0f, 1f))
                 val subShape = RoundedCornerShape(subRadius.toDp())
                 val subReveal = ((sp - 0.25f) / 0.75f).coerceIn(0f, 1f)
-                val subScroll = rememberScrollState()
+                val subScroll = androidx.compose.runtime.key(parent) { rememberScrollState(restoredScroll) }
                 Box(
                     Modifier
                         .offset { IntOffset((sl + s.x).roundToInt(), (st + s.y).roundToInt()) }
@@ -507,7 +517,11 @@ private fun MorphMenuOverlay(
                             onStretch = onStretch,
                             onHeader = { closeSub() },
                         ) { item, _, _ ->
-                            if (item.keepOpen) item.onClick() else close(item.onClick)
+                            if (item.children.isNotEmpty()) {
+                                ancestors.add(parent to subScroll.value)
+                                restoredScroll = 0
+                                sub = item
+                            } else if (item.keepOpen) item.onClick() else close(item.onClick)
                         }
                     }
                 }

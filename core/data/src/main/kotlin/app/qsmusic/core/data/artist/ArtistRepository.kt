@@ -39,9 +39,9 @@ class ArtistRepository @Inject constructor(
     private val youtube: app.qsmusic.core.data.youtube.YouTubeMusicApi,
     private val spotifyAuth: SpotifyAuth,
 ) {
-    private val profiles = MemoryLru<ArtistProfile>(512)
-    private val albums = MemoryLru<List<Album>>(64, 3000) { it.size }
-    private val albumDetails = MemoryLru<Pair<Album, List<Track>>>(96, 3000) { it.second.size }
+    private val profiles = MemoryLru<ArtistProfile>(512).reclaimable()
+    private val albums = MemoryLru<List<Album>>(64, 3000) { it.size }.reclaimable()
+    private val albumDetails = MemoryLru<Pair<Album, List<Track>>>(96, 3000) { it.second.size }.reclaimable()
 
     private val records = MemoryLru<Album>(1024)
     fun source(id: String) = when {

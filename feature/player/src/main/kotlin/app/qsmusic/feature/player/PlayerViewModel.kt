@@ -36,6 +36,7 @@ import javax.inject.Inject
 
 /** Playback state and controls for the mini player and the now-playing card (activity-scoped). */
 @HiltViewModel
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class PlayerViewModel @Inject constructor(
     private val player: PlayerController,
     private val lyrics: LyricsRepository,
@@ -46,6 +47,7 @@ class PlayerViewModel @Inject constructor(
     private val spotifyAuth: SpotifyAuth,
     private val settingsRepository: SettingsRepository,
     private val unifiedSearch: UnifiedSearch,
+    private val playlistMatcher: app.qsmusic.core.data.search.TrackMatcher,
     private val saver: app.qsmusic.core.data.artwork.CoverSaver,
     private val motionArtwork: MotionArtworkRepository,
     private val appleMusic: app.qsmusic.core.data.applemusic.AppleMusicApi,
@@ -246,8 +248,10 @@ class PlayerViewModel @Inject constructor(
     val cacheVersion: StateFlow<Int> = offlineCache.version
     fun canCache(t: Track) = t.source.supportsCache
     fun cachedQuality(t: Track): AudioQuality? = offlineCache.cachedQuality(t.source, t.id)
-    fun cacheNow(t: Track) {
-        if (offlineCache.cacheNow(t)) notifyUser(NoticeKind.Offline, UiText.CachingSong())
+    fun cacheNow(t: Track, failure: String) {
+        if (offlineCache.cacheNow(t) { notifyUser(NoticeKind.Error, failure) }) {
+            notifyUser(NoticeKind.Offline, UiText.CachingSong())
+        } else if (t.key !in cacheProgress.value) notifyUser(NoticeKind.Error, failure)
     }
     fun removeFromCache(t: Track) {
         offlineCache.removeFromCache(t)
@@ -428,19 +432,6 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun syncToOtherPlaylist(track: Track, playlist: Playlist) {
-        viewModelScope.launch {
-            val match = if (track.source == playlist.source) track else findMatchingTrack(track, playlist.source)
-            if (match == null) {
-                notifyUser(NoticeKind.Error, UiText.NoMatchOn(playlist.source.label))
-            } else {
-                runCatching { library.addToPlaylist(playlist.id, match) }
-                    .onSuccess { notifyUser(NoticeKind.Playlist, UiText.SyncedTo(playlist.name)) }
-                    .onFailure { notifyUser(NoticeKind.Error, it.message ?: UiText.SyncFailed()) }
-            }
-        }
-    }
-
     private suspend fun findMatchingTrack(track: Track, target: Source): Track? {
         val q = "${track.title} ${track.artists.firstOrNull()?.name.orEmpty()}".trim()
         val result = runCatching { unifiedSearch.search(q) }.getOrNull() ?: return null
@@ -504,11 +495,16 @@ class PlayerViewModel @Inject constructor(
         likes.toggle(t)
     }
 
-    fun ownPlaylists(source: Source): List<Playlist> =
-        library.cachedPlaylists().orEmpty().filter {
-            !it.subscribed && !it.isLiked &&
-                (it.source == source || app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(it.id))
+    fun playlistDestinations(): List<Playlist> {
+        val prefs = settings.value
+        val enabled = Source.entries.filterTo(mutableSetOf()) { source ->
+            source == Source.Local || (prefs.isFeatureEnabled(source, app.qsmusic.core.model.PlatformFeature.Library)
+                && isSourceLoggedIn(source))
         }
+        return library.cachedPlaylists().orEmpty()
+            .filter { it.source in enabled && it.isWritableDestination() }
+            .distinctBy { it.source to it.id }
+    }
 
     fun removablePlaylist(track: Track): Playlist? {
         val ctx = state.value.context ?: return null
@@ -521,7 +517,30 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun addToPlaylist(playlist: Playlist, track: Track) = edit(UiText.AddedTo(playlist.name)) { library.addToPlaylist(playlist.id, track) }
+    fun addToPlaylist(playlist: Playlist, track: Track) {
+        viewModelScope.launch {
+            val match = if (playlist.source == Source.Local || playlist.source == track.source) track
+                else playlistMatcher.find(track, listOf(playlist.source))?.takeIf { it.source == playlist.source }
+            if (match == null) {
+                notifyUser(NoticeKind.Error, UiText.NoMatchOn(playlist.source.label))
+                return@launch
+            }
+            // A lookup can outlive a sign-out, removal or library refresh.
+            val target = playlistDestinations().firstOrNull { it.source == playlist.source && it.id == playlist.id }
+            if (target == null) {
+                notifyUser(NoticeKind.Error, UiText.ActionFailed())
+                return@launch
+            }
+            try {
+                library.addToPlaylist(target.id, match)
+                notifyUser(NoticeKind.Playlist, UiText.AddedTo(target.name))
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                notifyUser(NoticeKind.Error, UiText.ActionFailed())
+            }
+        }
+    }
 
     fun removeFromPlaylist(playlist: Playlist, track: Track) = edit(UiText.RemovedFrom(playlist.name)) {
         if (playlist.isLiked) likes.unlike(track) else library.removeFromPlaylist(playlist.id, track)

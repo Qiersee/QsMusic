@@ -43,6 +43,7 @@ class NativeGrant(
 }
 
 /** A single play attempt. All control and player calls run on the main thread. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class NativePlayback(
     context: Context,
     private val provider: NativeGrantProvider,

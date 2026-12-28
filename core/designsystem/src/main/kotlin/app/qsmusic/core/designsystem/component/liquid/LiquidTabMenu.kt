@@ -503,17 +503,22 @@ fun LiquidTabMenu(
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             change.consume()
                             if (!change.pressed) {
-                                // Lifting outside the visible menu cancels a drag, even over the player.
+                                // During a fast upward swipe the top edge still trails the finger.
+                                // Use the final vertical reach, but keep the live horizontal guard
+                                // so releasing over the adjacent mini player still cancels.
                                 val point = change.position
-                                released = point.x in 0f..size.width.toFloat() && point.y in 0f..size.height.toFloat()
-                                if (released && dragging) moveBubble(indexAt(size.height - point.y))
+                                val distance = size.height - point.y
+                                if (!dragging && abs(distance - startFromBottom) > touchSlop) dragging = true
+                                val reach = if (dragging && !wasOpen) heightPx(1f) else size.height.toFloat()
+                                released = point.x in 0f..size.width.toFloat() && distance in 0f..reach
+                                if (released && dragging) moveBubble(indexAt(distance))
                                 break
                             }
                             val fromBottom = size.height - change.position.y
                             if (!dragging && abs(fromBottom - startFromBottom) > touchSlop) dragging = true
                             if (dragging) moveBubble(indexAt(fromBottom))
                         }
-                        if (released && dragging && latestExpanded) {
+                        if (released && dragging && (latestExpanded || !wasOpen)) {
                             commit(gesture.target.fastRoundToInt().fastCoerceIn(0, count - 1))
                         } else {
                             if (dragging) {

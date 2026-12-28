@@ -32,4 +32,5 @@
     <string name="player_letters">Lateinische Schrift buchstabenweise animieren</string>
     <string name="player_style_gap">Zeilenabstand</string>
     <string name="reactive_info">Der Hintergrund reagiert mit Zoom und Helligkeit auf Lautstärke und Takt. Stufe 0 lässt nur die Bewegung aktiv. Die Vorschau nutzt verfügbare Audiosignale und in Pausen einen Beispielrhythmus.</string>
+    <string name="lyrics_scroll_hide_controls">Beim Scrollen im Liedtext die Wiedergabesteuerung ausblenden</string>
 </resources>

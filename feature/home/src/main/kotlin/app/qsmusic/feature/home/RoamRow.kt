@@ -68,6 +68,7 @@ internal fun RoamRow(
     loading: Boolean,
     onClick: () -> Unit,
     dark: Boolean = true,
+    lightMotion: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -75,6 +76,10 @@ internal fun RoamRow(
     val spin by animateFloatAsState(if (loading) 1f else 0f, tween(260), label = "roamLoading")
     if (!dark) {
         val accent = app.qsmusic.core.designsystem.theme.Qs.colors.accent
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        if (lightMotion && !app.qsmusic.core.designsystem.component.rememberReducedMotion()) {
+            RoamBackdrop(Modifier.fillMaxWidth().requiredHeight(100.dp).graphicsLayer { alpha = .18f })
+        }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -126,6 +131,7 @@ internal fun RoamRow(
                     }
                 }
             }
+        }
         }
         return
     }
@@ -539,6 +545,7 @@ private class LevelSmoother {
     fun at(time: Float): Float {
         if (time != lastTime) {
             lastTime = time
+            AudioLevelMeter.request()
             val target = AudioLevelMeter.level
             AudioLevelMeter.decay()
             value += (target - value) * 0.3f

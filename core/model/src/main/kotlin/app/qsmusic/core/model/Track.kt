@@ -43,7 +43,8 @@ data class Track(
     val lxId: String? = null,
 ) {
     /** Stable key that is unique across both services. */
-    val key: String get() = "${source.name.lowercase()}:$id"
+    @kotlinx.serialization.Transient
+    val key: String = "${source.name.lowercase()}:$id"
 
     val artistText: String get() = artists.joinToString(" / ") { it.name }
 

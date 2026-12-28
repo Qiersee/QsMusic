@@ -1,32 +1,11 @@
 <resources>
     <string-array name="release_highlights">
         <item>Nouveautés</item>
-        <item>Modèles de séparation vocale</item>
-        <item>Deux modèles de la communauté selon votre appareil. Réglez la voix et l’accompagnement séparément.</item>
-        <item>Effets audio</item>
-        <item>Six effets à intensité réglable, et bientôt plus. Appliquez-les séparément et mémorisez le mix de chaque titre.</item>
-        <item>Nouveaux modèles locaux</item>
-        <item>Après avoir installé le nouveau moteur et les modèles associés, vous pouvez supprimer les anciens.</item>
-        <item>Un lecteur plus fluide</item>
-        <item>Transitions douces et aucun espace vide pour les paroles pendant les intros, les fins et les longues pauses.</item>
-        <item>Nouvelles fenêtres</item>
-        <item>Plus claires et plus efficaces.</item>
-        <item>Recherche accélérée</item>
-        <item>Les premiers résultats arrivent sans attendre les autres services.</item>
-        <item>Bibliothèque plus pratique</item>
-        <item>Navigation et édition simplifiées.</item>
-        <item>Volume mieux équilibré</item>
-        <item>Toujours mieux.</item>
-        <item>Qualité automatique</item>
-        <item>La meilleure qualité pour une lecture fluide selon votre connexion.</item>
-        <item>Commandes pratiques</item>
-        <item>Certains boutons sont désormais bien visibles.</item>
-        <item>Interface revisitée</item>
-        <item>Une présentation plus harmonieuse.</item>
-        <item>Lecture améliorée</item>
-        <item>De nombreuses corrections sur plusieurs services musicaux.</item>
-        <item>Reprise simplifiée</item>
-        <item>Vos résultats restent visibles pendant un nouvel essai.</item>
+        <item>Plus d’effets audio et une intensité accrue</item>
+        <item>Réglage de la vitesse et de la hauteur du son</item>
+        <item>Ajout de titres aux playlists de plus de plateformes</item>
+        <item>Gestion du cache</item>
+        <item>Performances améliorées dans toute l’application</item>
         <item>Autres améliorations et correctifs</item>
         <item>Voir la liste complète des changements</item>
         <item>Compris</item>

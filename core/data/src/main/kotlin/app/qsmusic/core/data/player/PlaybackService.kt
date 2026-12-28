@@ -32,6 +32,7 @@ import app.qsmusic.core.model.Track
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collectLatest
 import app.qsmusic.core.data.netease.NeteaseApi
 import app.qsmusic.core.data.spotify.SpotifyEngine
@@ -42,6 +43,7 @@ import okhttp3.OkHttpClient
 
 /** Foreground media service: owns the ExoPlayer and exposes it to the UI and the system. */
 @AndroidEntryPoint
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class PlaybackService : MediaSessionService() {
 
     @Inject lateinit var netease: NeteaseApi
@@ -113,12 +115,7 @@ class PlaybackService : MediaSessionService() {
                         DefaultAudioSink.AudioTrackProvider.DEFAULT.getAudioTrack(config, attributes, sessionId, ctx)
                             .also { AudioOutputTiming.observe(it) }
                     }
-                    .setAudioProcessors(
-                        arrayOf(
-                            AudioEffectsEngine.createProcessor(),
-                            AudioLevelMeter.createProcessor(),
-                        ),
-                    )
+                    .setAudioProcessors(arrayOf(AudioEffectsEngine.createProcessor()))
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
                     .build()
@@ -152,8 +149,11 @@ class PlaybackService : MediaSessionService() {
                     settings.settings.map { it.soundScenes }.distinctUntilChanged(), settings.scenePreview,
                 ) { saved, preview ->
                     (preview?.takeIf { it.trackKey == saved.trackKey } ?: saved).forPlayback()
-                }.distinctUntilChanged().collect { scenes ->
+                }.distinctUntilChanged().combine(app.qsmusic.core.model.SceneComparison.changes) { scenes, _ ->
+                    scenes
+                }.collect { scenes ->
                     vocalSeparation.updateScenes(scenes)
+                    player.applySceneRate(scenes)
                 }
             }
             val playbackSettings = settings.settings.onEach { s ->
@@ -211,8 +211,12 @@ class PlaybackService : MediaSessionService() {
             })
             .build()
         player.addListener(object : androidx.media3.common.Player.Listener {
-            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) = refreshLikeButton()
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                offline.playingKey = mediaItem?.mediaId
+                refreshLikeButton()
+            }
         })
+        offline.playingKey = player.currentMediaItem?.mediaId
         likeJob = scope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) { likes.liked.collect { refreshLikeButton() } }
         val engines = listOf(
             ExternalEngine(
@@ -332,6 +336,7 @@ class PlaybackService : MediaSessionService() {
             release()
         }
         session = null
+        offline.playingKey = null
         app.qsmusic.core.data.log.AppLogger.i("PlaybackService", "onDestroy")
         super.onDestroy()
     }

@@ -8,6 +8,36 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VocalTimelineTest {
+    @Test fun sharedIntervalMatchesAllSingersThroughOverlapsAndSeeks() {
+        val t = timeline(LyricLine(5000, 3000, "a"), LyricLine(5000, 1000, "b"),
+            LyricLine(5400, 4000, "harmony"), LyricLine(12500, 100, "d"), harmony = setOf(2))
+        for (time in (13000L downTo 0L step 7) + t.rows.flatMap { listOf(it.atMs - 1, it.atMs, it.endMs - 1, it.endMs) }) {
+            val interval = t.intervalAt(time)
+            for (i in t.rows.indices) assertEquals(t.rows[i].singing(time), t.singingIn(i, interval))
+        }
+    }
+
+    @Test fun sharedIntervalHandlesSparseClocksAndEmptyTimeline() {
+        val empty = timeline()
+        assertEquals(-1, empty.intervalAt(Long.MAX_VALUE))
+        val t = timeline(LyricLine(500, 450, "one"), LyricLine(1000, 600, "two"))
+        assertEquals(t.intervalAt(500), t.intervalAt(949))
+        assertNotEquals(t.intervalAt(949), t.intervalAt(950))
+        assertEquals(1, t.highlightIn(t.intervalAt(1000)))
+        assertEquals(0, t.anchorIn(t.intervalAt(500)))
+    }
+
+    @Test fun denseTouchingLinesKeepExactBoundariesInBothSeekDirections() {
+        val lines = Array(2000) { i -> LyricLine(i * 500L, 500L, "Line $i") }
+        val t = timeline(*lines)
+        for (i in lines.indices.reversed()) {
+            val start = i * 500L
+            assertEquals(i - 1, t.highlightAt(start - 1))
+            assertEquals(i, t.highlightAt(start))
+            assertEquals(i, t.anchorAt(start + 499L))
+        }
+    }
+
     private fun timeline(vararg lines: LyricLine, harmony: Set<Int> = emptySet()) =
         VocalTimeline(Lyrics(lines.toList(), true, "First" to "Second", backingLines = harmony), LyricAlignment.Start)
 

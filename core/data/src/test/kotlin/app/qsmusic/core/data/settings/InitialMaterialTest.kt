@@ -26,6 +26,15 @@ class InitialMaterialTest {
         assertFalse(initial.shouldMigrate(seeded))
     }
 
+    @Test fun onlyFreshInstallsOptIntoQuietLyricScrolling() = runBlocking {
+        val fresh = InitialMaterials { true }
+        assertTrue(AppSettings().hideControlsOnLyricScroll)
+        assertEquals(true, fresh.migrate(emptyPreferences())[hideControlsOnLyricScrollKey])
+        assertFalse(fresh.shouldMigrate(preferencesOf(hideControlsOnLyricScrollKey to false)))
+        assertFalse(fresh.shouldMigrate(preferencesOf(mini to "Liquid")))
+        assertFalse(InitialMaterials { false }.shouldMigrate(emptyPreferences()))
+    }
+
     @Test fun upgradesAndRestoredSettingsKeepTheirMaterials() = runBlocking {
         assertFalse(InitialMaterials { false }.shouldMigrate(emptyPreferences()))
         val initial = InitialMaterials { true }

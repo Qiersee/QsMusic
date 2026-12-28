@@ -74,6 +74,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.qsmusic.core.data.lyrics.LyricsRepository
 import app.qsmusic.core.designsystem.R
@@ -151,7 +152,7 @@ internal fun PlayerToolsSheet(
     var importingFor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val extra = androidx.compose.ui.res.stringArrayResource(app.qsmusic.core.data.R.array.lyric_extras)
     val webAudio = track?.source in setOf(Source.Spotify, Source.AppleMusic, Source.YouTube)
-    val pickerContext = LocalContext.current
+    val pickerResources = androidx.compose.ui.platform.LocalResources.current
     var pendingLyrics by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<android.net.Uri?>(null) }
     val audioFile = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
@@ -184,7 +185,7 @@ internal fun PlayerToolsSheet(
             timedImporting = false
             when (res) {
                 is app.qsmusic.core.data.lyrics.LyricImportResult.Saved -> {
-                    player.showMessage(pickerContext.getString(app.qsmusic.core.data.R.string.timed_lyrics_saved))
+                    player.showMessage(pickerResources.getString(app.qsmusic.core.data.R.string.timed_lyrics_saved))
                     onDismiss()
                 }
                 else -> {
@@ -703,6 +704,7 @@ internal fun PlayerToolsSheet(
                                 onSurface = onSurface, onSurfaceMuted = onSurfaceMuted) { page = ToolPage.Audio }
                             if (player.canCache(track)) {
                                 SheetInsetDivider(hairline)
+                                val cacheFailure = androidx.compose.ui.res.stringResource(app.qsmusic.core.designsystem.R.string.manual_cache_failed)
                                 val cacheProgress = player.cacheProgress.collectAsStateWithLifecycle()
                                 val prog by remember(track.key, cacheProgress) {
                                     androidx.compose.runtime.derivedStateOf { cacheProgress.value[track.key] }
@@ -733,7 +735,7 @@ internal fun PlayerToolsSheet(
                                     when {
                                         prog != null || result == null -> Unit
                                         cached != null -> player.removeFromCache(track)
-                                        else -> player.cacheNow(track)
+                                        else -> player.cacheNow(track, cacheFailure)
                                     }
                                 }
                             }
@@ -908,7 +910,7 @@ private fun StreamRows(track: Track, player: PlayerViewModel, foreground: Color,
 internal fun qualityMenu(track: Track?, player: PlayerViewModel, settings: AppSettings, title: String, enabled: Boolean): Modifier {
     val anchor = app.qsmusic.core.designsystem.component.rememberMorphAnchor()
     val info by app.qsmusic.core.data.player.PlaybackDetails.format.collectAsStateWithLifecycle()
-    val context = LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val density = LocalDensity.current
     val window = androidx.compose.ui.platform.LocalWindowInfo.current
     val measure = androidx.compose.ui.text.rememberTextMeasurer()
@@ -921,7 +923,7 @@ internal fun qualityMenu(track: Track?, player: PlayerViewModel, settings: AppSe
         try {
             val options = kotlinx.coroutines.withTimeoutOrNull(8000L) { player.availableQuality(track) }
             if (options.isNullOrEmpty()) {
-                app.qsmusic.core.model.PhoneNotices.show(context.getString(if (options == null) PlayerR.string.player_failed
+                app.qsmusic.core.model.PhoneNotices.show(resources.getString(if (options == null) PlayerR.string.player_failed
                     else PlayerR.string.player_no_choices), app.qsmusic.core.model.PhoneNotices.Kind.Error)
                 return@LaunchedEffect
             }
@@ -934,7 +936,7 @@ internal fun qualityMenu(track: Track?, player: PlayerViewModel, settings: AppSe
                 role = app.qsmusic.core.designsystem.component.MenuItemRole.Radio,
             ) { if (!automatic) player.switchQuality(track, null) }
             val items = listOf(autoItem) + options.map { option ->
-                val label = if (track.source == Source.Qishui) context.getString(when (option.quality) {
+                val label = if (track.source == Source.Qishui) resources.getString(when (option.quality) {
                     AudioQuality.Standard -> PlayerR.string.player_low
                     AudioQuality.Exhigh -> PlayerR.string.player_medium
                     else -> PlayerR.string.player_highest
@@ -963,7 +965,7 @@ internal fun qualityMenu(track: Track?, player: PlayerViewModel, settings: AppSe
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {
-            app.qsmusic.core.model.PhoneNotices.show(context.getString(PlayerR.string.player_failed), app.qsmusic.core.model.PhoneNotices.Kind.Error)
+            app.qsmusic.core.model.PhoneNotices.show(resources.getString(PlayerR.string.player_failed), app.qsmusic.core.model.PhoneNotices.Kind.Error)
         } finally {
             loading = false
         }
@@ -994,12 +996,15 @@ private fun TimingPanel(
     val totalOffsetMs = songMs + deviceMs
 
     var livePosMs by remember { androidx.compose.runtime.mutableLongStateOf(playback.positionNow()) }
-    LaunchedEffect(playback.isPlaying, playback.positionMs, playback.sampledAt, playback.track?.key) {
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(owner, playback.isPlaying, playback.positionMs, playback.sampledAt, playback.track?.key, playback.playbackSpeed) {
         livePosMs = playback.positionNow()
         if (!playback.isPlaying) return@LaunchedEffect
-        while (true) {
-            kotlinx.coroutines.delay(33L)
-            livePosMs = playback.positionNow()
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                livePosMs = playback.positionNow()
+                kotlinx.coroutines.delay(33L)
+            }
         }
     }
     val effectiveMs = (livePosMs + totalOffsetMs).coerceAtLeast(0L)

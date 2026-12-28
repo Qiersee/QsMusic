@@ -8,4 +8,15 @@
     <string name="download_cancel_already_done">《%1$s》已完成，已保留檔案</string>
     <string name="download_cancel_failed">無法取消《%1$s》</string>
     <string name="download_retry_for">重試下載《%1$s》</string>
+    <string name="cache_manage">快取管理</string>
+    <string name="cache_auto">自動清理</string>
+    <string-array name="cache_groups"><item>音訊</item><item>圖片</item><item>自動對齊歌詞</item><item>線上資料庫快照</item><item>暫存檔</item></string-array>
+    <string-array name="cache_ages"><item>7 天</item><item>15 天</item><item>30 天</item><item>關閉</item></string-array>
+    <string name="cache_clear_all">清除全部快取</string>
+    <string name="cache_working">統計中…</string>
+    <string name="cache_unavailable">部分無法使用</string>
+    <string name="cache_confirm">清除 %1$s 快取？使用中的內容會保留。不會刪除已下載歌曲、歌單、模型、自訂封面或匯入的歌詞。</string>
+    <string name="cache_freed">已清理 %1$s 快取</string>
+    <string name="cache_remaining">已清理 %1$s，還有 %2$s 正在使用或無法清理</string>
+    <string name="cache_failed">部分快取無法處理，請重試</string>
 </resources>

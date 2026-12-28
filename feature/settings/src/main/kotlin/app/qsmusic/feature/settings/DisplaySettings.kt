@@ -217,6 +217,9 @@ fun LyricsSettings(
                     SettingsDivider(false)
                     SettingsSwitchRow(UiText.OpenPlayerWithLyrics(), settings.showLyricsByDefault, vm::setShowLyricsByDefault)
                     SettingsDivider(false)
+                    SettingsSwitchRow(stringResource(R.string.lyrics_scroll_hide_controls),
+                        settings.hideControlsOnLyricScroll, vm::setHideControlsOnLyricScroll)
+                    SettingsDivider(false)
                     SettingsSwitchRow(UiText.ShowTranslation(), settings.showTranslation, vm::setShowTranslation)
                     SettingsDivider(false)
                     SettingsSwitchRow(UiText.ShowLyricsUnderSongTitle(), settings.inlineLyric, vm::setInlineLyric)

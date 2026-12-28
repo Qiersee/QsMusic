@@ -8,4 +8,15 @@
     <string name="download_cancel_already_done">„%1$s“ ist bereits fertig; Datei behalten</string>
     <string name="download_cancel_failed">„%1$s“ konnte nicht abgebrochen werden</string>
     <string name="download_retry_for">Download „%1$s“ wiederholen</string>
+    <string name="cache_manage">Cache verwalten</string>
+    <string name="cache_auto">Automatisch leeren</string>
+    <string-array name="cache_groups"><item>Audio</item><item>Bilder</item><item>Automatisch synchronisierte Texte</item><item>Online-Mediathek</item><item>Temporäre Dateien</item></string-array>
+    <string-array name="cache_ages"><item>7 Tage</item><item>15 Tage</item><item>30 Tage</item><item>Aus</item></string-array>
+    <string name="cache_clear_all">Alle Caches leeren</string>
+    <string name="cache_working">Prüfung…</string>
+    <string name="cache_unavailable">Teils nicht verfügbar</string>
+    <string name="cache_confirm">%1$s Cache leeren? Aktive Inhalte, Downloads, Playlists, Modelle, eigene Cover und importierte Texte bleiben erhalten.</string>
+    <string name="cache_freed">%1$s Cache geleert</string>
+    <string name="cache_remaining">%1$s entfernt. %2$s sind in Verwendung oder konnten nicht gelöscht werden.</string>
+    <string name="cache_failed">Einige Caches konnten nicht verarbeitet werden. Erneut versuchen.</string>
 </resources>

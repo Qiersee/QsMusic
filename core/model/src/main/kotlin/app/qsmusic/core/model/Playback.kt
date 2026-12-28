@@ -25,6 +25,7 @@ data class PlaybackState(
     val failure: PlaybackFailure? = null,
     val notice: PlaybackNotice? = null,
     val context: PlayContext? = null,
+    val playbackSpeed: Float = 1f,
 ) {
     fun singleTrackLocked(settings: AppSettings) = settings.dimSingleTrack && queue.size == 1
 
@@ -37,7 +38,8 @@ data class PlaybackState(
     /** Best estimate of the current position, advancing between samples while playing. */
     fun positionNow(now: Long = monotonicMs()): Long {
         if (!isPlaying) return positionMs
-        val p = positionMs + (now - sampledAt)
+        val elapsed = (now - sampledAt).coerceAtLeast(0)
+        val p = positionMs + Math.round(elapsed * playbackSpeed.toDouble())
         return if (durationMs > 0) p.coerceAtMost(durationMs) else p
     }
 }

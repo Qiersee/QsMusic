@@ -24,7 +24,7 @@ import kotlinx.serialization.json.Json
 ) {
     fun render() = LyricLine(at, length, text, parts.map { LyricWord(it.at, it.length, it.text) }, translation, speaker)
 }
-@Serializable internal data class Timings(val signature: String, val rows: List<TimedRow>)
+@Serializable internal data class Timings(val generated: Boolean = false, val signature: String, val rows: List<TimedRow>)
 
 data class AlignmentStatus(val key: String? = null, val progress: Int = 0)
 
@@ -86,9 +86,15 @@ class LyricAlignment @Inject constructor(
 
     suspend fun show(track: Track, customEditedAt: Long = 0L, fetch: suspend () -> Lyrics): Lyrics = withContext(Dispatchers.IO) {
         val file = dest(track)
-        val saved = if (file.isFile) runCatching {
-            Json.decodeFromString<Timings>(file.readText())
-        }.getOrNull() else null
+        val saved = synchronized(app.qsmusic.core.data.offline.CacheFiles) {
+            if (file.isFile) runCatching {
+                Json.decodeFromString<Timings>(file.readText()).also {
+                    if (it.generated && System.currentTimeMillis() - file.lastModified() > 3_600_000L) {
+                        file.setLastModified(System.currentTimeMillis())
+                    }
+                }
+            }.getOrNull() else null
+        }
         currentCoroutineContext().ensureActive()
         val imported = saved != null && file.lastModified() >= customEditedAt &&
             saved.signature == signature(track, Lyrics.Empty)
@@ -124,7 +130,7 @@ class LyricAlignment @Inject constructor(
     fun restore(track: Track) {
         scope.launch(Dispatchers.IO) {
             val file = dest(track)
-            if (!file.exists() || file.delete()) {
+            if (synchronized(app.qsmusic.core.data.offline.CacheFiles) { !file.exists() || file.delete() }) {
                 prefs.edit().putBoolean(file.name, true).apply()
                 active.value = null
                 revision.update { it + 1 }
@@ -199,7 +205,7 @@ class LyricAlignment @Inject constructor(
                 }
                 ensureActive()
                 check(aligned.any { it.words.isNotEmpty() })
-                val result = Timings(signature(track, if (input == null) original else Lyrics.Empty), aligned.map { line ->
+                val result = Timings(input == null, signature(track, if (input == null) original else Lyrics.Empty), aligned.map { line ->
                     TimedRow(line.startMs, line.durationMs, line.text, line.words.map {
                         TimedPart(it.startMs, it.durationMs, it.text)
                     }, line.translation, line.speaker)
@@ -207,7 +213,9 @@ class LyricAlignment @Inject constructor(
                 withContext(Dispatchers.IO) {
                     root.mkdirs()
                     val file = dest(track)
-                    file.replaceTextAtomically(Json.encodeToString(result))
+                    synchronized(app.qsmusic.core.data.offline.CacheFiles) {
+                        file.replaceTextAtomically(Json.encodeToString(result))
+                    }
                     prefs.edit().remove(file.name).apply()
                 }
                 message = 16

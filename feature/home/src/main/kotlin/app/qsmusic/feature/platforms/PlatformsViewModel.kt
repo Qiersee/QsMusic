@@ -16,6 +16,7 @@ import app.qsmusic.core.model.Track
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -125,7 +126,7 @@ class PlatformsViewModel @Inject constructor(
 
     fun loadMoreRecommendations(source: Source) {
         val s = _state.value
-        if (source in s.loadingMoreSources || source in s.endedMoreSources) return
+        if (source in s.loadingSources || source in s.loadingMoreSources || source in s.endedMoreSources) return
         val provider = registry.provider(source) ?: return
         val snap = s.snapshots[source] ?: return
         val shelf = snap.sections.filterIsInstance<PlatformSection.PlaylistShelf>().firstOrNull() ?: return
@@ -133,7 +134,22 @@ class PlatformsViewModel @Inject constructor(
         moreJobs[source]?.cancel()
         _state.update { it.copy(loadingMoreSources = it.loadingMoreSources + source) }
         moreJobs[source] = viewModelScope.launch {
-            val added = provider.loadMoreRecommendations(nextPage, shelf.playlists)
+            val added = try {
+                provider.loadMoreRecommendations(nextPage, shelf.playlists)
+            } catch (error: Exception) {
+                coroutineContext.ensureActive()
+                val detail = app.qsmusic.core.data.classifyDataError(error, source)
+                _state.update { cur ->
+                    val current = cur.snapshots[source]
+                    cur.copy(
+                        loadingMoreSources = cur.loadingMoreSources - source,
+                        snapshots = if (current == null) cur.snapshots
+                            else cur.snapshots + (source to current.copy(errorDetail = detail)),
+                    )
+                }
+                return@launch
+            }
+            coroutineContext.ensureActive()
             if (added.isEmpty()) {
                 _state.update {
                     it.copy(
@@ -168,19 +184,21 @@ class PlatformsViewModel @Inject constructor(
 
     private fun ensureLoaded(source: Source, refresh: Boolean) {
         val existing = _state.value.snapshots[source]
-        if (!refresh && existing != null) return
+        if (!refresh && (existing != null || loadJobs[source]?.isActive == true)) return
         val provider = registry.provider(source) ?: return
         loadJobs[source]?.cancel()
+        moreJobs.remove(source)?.cancel()
         if (refresh) pages[source] = 0
         _state.update {
             it.copy(
                 loadingSources = it.loadingSources + source,
+                loadingMoreSources = it.loadingMoreSources - source,
                 refreshingSources = if (refresh) it.refreshingSources + source else it.refreshingSources,
                 endedMoreSources = if (refresh) it.endedMoreSources - source else it.endedMoreSources,
             )
         }
         loadJobs[source] = viewModelScope.launch {
-            val snap = runCatching { provider.loadHome(refresh) }.fold(
+            val snap = runCatching { provider.loadHome(refresh) }.also { coroutineContext.ensureActive() }.fold(
                 onSuccess = { loaded ->
                     if (loaded.error != null && loaded.errorDetail == null) {
                         val detail = app.qsmusic.core.model.DiagnosticDetail(source, app.qsmusic.core.model.FailureKind.Unknown)

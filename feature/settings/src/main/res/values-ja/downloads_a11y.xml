@@ -8,4 +8,15 @@
     <string name="download_cancel_already_done">「%1$s」は完了済みのためファイルを保持しました</string>
     <string name="download_cancel_failed">「%1$s」をキャンセルできませんでした</string>
     <string name="download_retry_for">「%1$s」のダウンロードを再試行</string>
+    <string name="cache_manage">キャッシュ管理</string>
+    <string name="cache_auto">自動削除</string>
+    <string-array name="cache_groups"><item>音声</item><item>画像</item><item>自動同期した歌詞</item><item>オンラインライブラリの一時データ</item><item>一時ファイル</item></string-array>
+    <string-array name="cache_ages"><item>7 日</item><item>15 日</item><item>30 日</item><item>オフ</item></string-array>
+    <string name="cache_clear_all">すべてのキャッシュを削除</string>
+    <string name="cache_working">計算中…</string>
+    <string name="cache_unavailable">一部取得不可</string>
+    <string name="cache_confirm">%1$s のキャッシュを削除しますか？使用中のデータ、ダウンロード済みの曲、プレイリスト、モデル、自作のカバーと読み込んだ歌詞は残ります。</string>
+    <string name="cache_freed">キャッシュを %1$s 削除しました</string>
+    <string name="cache_remaining">%1$s 削除しました。%2$s は使用中または削除できません。</string>
+    <string name="cache_failed">一部のキャッシュを処理できません。再試行してください。</string>
 </resources>

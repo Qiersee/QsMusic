@@ -14,4 +14,5 @@
     <string name="help_unsupported">当前音源或格式无法播放。请更换音源或降低音质。</string>
     <string name="help_parse">无法解析音频。重新加载歌曲，或改用其他音质。</string>
     <string name="help_unknown">重新加载歌曲。若仍然失败，请查看日志并在反馈中说明操作步骤。</string>
+    <string name="playlist_other_platforms">其他平台</string>
 </resources>

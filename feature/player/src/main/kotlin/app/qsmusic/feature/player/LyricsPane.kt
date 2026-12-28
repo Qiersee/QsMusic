@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -132,14 +133,33 @@ internal fun AppleLyrics(
         }
         return
     }
+    if (activeLyrics.untimed) {
+        val align = when (alignment) {
+            LyricAlignment.Start -> TextAlign.Start
+            LyricAlignment.Center -> TextAlign.Center
+            LyricAlignment.End -> TextAlign.End
+        }
+        key(activeLyrics) {
+            LazyColumn(Modifier.fillMaxSize(), userScrollEnabled = interactive,
+                contentPadding = PaddingValues(start = 26.dp, end = 26.dp, top = 24.dp, bottom = bottomInset + 32.dp),
+                verticalArrangement = Arrangement.spacedBy(lineGap.coerceAtLeast(6).dp)) {
+                itemsIndexed(activeLyrics.lines) { _, line ->
+                    Text(line.text, scope = "lyrics", color = Color.White, fontSize = 23.sp,
+                        textAlign = align, modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+        return
+    }
     val timeline = remember(activeLyrics, alignment) { VocalTimeline(activeLyrics, alignment) }
     val rows = timeline.rows
-    val current by remember(timeline, positionProvider) {
-        derivedStateOf { timeline.anchorAt(positionProvider()) }
+    // Only the active glyph painters need the precise per-frame clock. Share one edge
+    // lookup across the list, including overlapping harmonies and interludes.
+    val interval by remember(timeline, positionProvider) {
+        derivedStateOf(structuralEqualityPolicy()) { timeline.intervalAt(positionProvider()) }
     }
-    val preferred by remember(timeline, positionProvider) {
-        derivedStateOf { timeline.highlightAt(positionProvider()) }
-    }
+    val current = timeline.anchorIn(interval)
+    val preferred = timeline.highlightIn(interval)
     val list = rememberLazyListState(initialFirstVisibleItemIndex = current.coerceAtLeast(0))
     val dragging by list.interactionSource.collectIsDraggedAsState()
     var browsing by remember(timeline) { mutableStateOf(false) }
@@ -202,7 +222,11 @@ internal fun AppleLyrics(
             val gap = rows.getOrNull(target + 1)?.atMs?.minus(rows[target].atMs) ?: 2500L
             val visible = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
             val shift = (visible?.offset ?: 0) + within
-            if (!motion || previous == null || current < 0 || abs(current - previous) > 5) {
+            if (scrubbing && motionAllowed && !powerSaving && previous != null &&
+                current >= 0 && abs(current - previous) in 1..3 && visible != null && shift != 0) {
+                // Follow nearby cues without queuing a long scroll behind the seek thumb.
+                list.animateScrollBy(shift.toFloat(), tween(105))
+            } else if (!motion || previous == null || current < 0 || abs(current - previous) > 5) {
                 travel.snapTo(600f)
                 list.scrollToItem(target, within)
             } else coroutineScope {
@@ -255,10 +279,7 @@ internal fun AppleLyrics(
             contentPadding = PaddingValues(top = anchor, bottom = (viewport - anchor).coerceAtLeast(0.dp)),
         ) {
             itemsIndexed(rows) { i, cue ->
-                val singing by remember(cue, positionProvider) {
-                    derivedStateOf { cue.singing(positionProvider()) }
-                }
-                val active = i == preferred || singing
+                val active = i == preferred || timeline.singingIn(i, interval)
                 val distance = if (current < 0) 0 else abs(i - current)
                 val after = i > current
                 val alpha by animateFloatAsState(
@@ -453,9 +474,14 @@ private fun Modifier.fadeEdges() = drawWithCache {
     val mask = Brush.verticalGradient(
         0f to Color.Transparent, .06f to Color.Black, .88f to Color.Black, 1f to Color.Transparent,
     )
+    // DstIn with alpha=1 is a no-op. Keep the original shader coordinates but only
+    // touch the two fading strips. Round outwards to avoid seams on fractional edges.
+    val top = kotlin.math.ceil(size.height * .06f)
+    val bottom = kotlin.math.floor(size.height * .88f).coerceAtLeast(top)
     onDrawWithContent {
         drawContent()
-        drawRect(mask, blendMode = BlendMode.DstIn)
+        clipRect(bottom = top) { drawRect(mask, blendMode = BlendMode.DstIn) }
+        clipRect(top = bottom) { drawRect(mask, blendMode = BlendMode.DstIn) }
     }
 }
 

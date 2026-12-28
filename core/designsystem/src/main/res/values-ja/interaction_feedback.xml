@@ -14,4 +14,5 @@
     <string name="help_unsupported">別の音源または低い音質をお試しください。</string>
     <string name="help_parse">再読み込みするか音質を変更してください。</string>
     <string name="help_unknown">再読み込み後も失敗する場合はログを確認し、操作手順を報告してください。</string>
+    <string name="playlist_other_platforms">ほかのサービス</string>
 </resources>

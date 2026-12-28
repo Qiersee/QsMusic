@@ -32,4 +32,5 @@
     <string name="player_letters">Animate Latin lyrics letter by letter</string>
     <string name="player_style_gap">Line spacing</string>
     <string name="reactive_info">The flowing background zooms and brightens with volume and beats. Level 0 turns off beat response but keeps the flow. The preview uses available audio during playback and sample beats when paused.</string>
+    <string name="lyrics_scroll_hide_controls">Keep playback controls hidden while scrolling lyrics</string>
 </resources>

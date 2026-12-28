@@ -176,8 +176,9 @@ class AppViewModel @Inject constructor(
     override fun ownPlaylists(source: Source): List<Playlist> =
         library.cachedPlaylists().orEmpty().filter {
             !it.subscribed && !it.isLiked &&
-                (it.source == source || app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(it.id))
-        }
+                ((source != Source.Local && it.source == source) ||
+                    app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(it.id))
+        }.sortedBy { it.source != Source.Local }
 
     override fun likeAll(tracks: List<Track>, target: Source) {
         if (tracks.isEmpty()) return

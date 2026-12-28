@@ -36,8 +36,18 @@ internal class VocalTimeline(lyrics: Lyrics, alignment: LyricAlignment) {
             if (longest < 0 || row.endMs > rows[longest].endMs) longest = i
         }
         // Precompute focus changes once. A long harmony cannot pin subsequent lead vocals offscreen.
-        val times = rows.flatMap { listOf(it.atMs, it.endMs) }.distinct().sorted()
-        edges = times.toLongArray()
+        // Avoid two boxed timestamps and a temporary list per row on long lyrics.
+        val times = LongArray(rows.size * 2)
+        rows.forEachIndexed { i, row ->
+            times[2 * i] = row.atMs
+            times[2 * i + 1] = row.endMs
+        }
+        times.sort()
+        var unique = 0
+        for (time in times) {
+            if (unique == 0 || times[unique - 1] != time) times[unique++] = time
+        }
+        edges = if (unique == times.size) times else times.copyOf(unique)
         anchors = IntArray(edges.size)
         highlights = IntArray(edges.size)
         val ends = rows.indices.sortedBy { rows[it].endMs }
@@ -74,9 +84,15 @@ internal class VocalTimeline(lyrics: Lyrics, alignment: LyricAlignment) {
         }
     }
 
-    fun anchorAt(time: Long): Int = anchors.getOrElse(edges.lyricIndexAt(time)) { -1 }
+    // Every cue starts and ends on an edge. Between two edges all active flags are constant.
+    fun intervalAt(time: Long): Int = edges.lyricIndexAt(time)
+    fun anchorIn(interval: Int): Int = anchors.getOrElse(interval) { -1 }
+    fun highlightIn(interval: Int): Int = highlights.getOrElse(interval) { -1 }
+    fun singingIn(row: Int, interval: Int): Boolean =
+        interval in edges.indices && rows[row].singing(edges[interval])
 
-    fun highlightAt(time: Long): Int = highlights.getOrElse(edges.lyricIndexAt(time)) { -1 }
+    fun anchorAt(time: Long): Int = anchorIn(intervalAt(time))
+    fun highlightAt(time: Long): Int = highlightIn(intervalAt(time))
 }
 
 private val unnamedAgent = Regex("v[0-9]+", RegexOption.IGNORE_CASE)

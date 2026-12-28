@@ -14,4 +14,5 @@
     <string name="help_unsupported">Cambia de fuente o reduce la calidad.</string>
     <string name="help_parse">Vuelve a cargar la canción o usa otra calidad.</string>
     <string name="help_unknown">Reintenta. Si falla, revisa el registro y describe los pasos en Comentarios.</string>
+    <string name="playlist_other_platforms">Otras plataformas</string>
 </resources>

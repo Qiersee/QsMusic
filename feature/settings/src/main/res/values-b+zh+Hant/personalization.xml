@@ -32,4 +32,5 @@
     <string name="player_letters">西文歌詞逐字滾動</string>
     <string name="player_style_gap">歌詞間距</string>
     <string name="reactive_info">流動背景會隨音樂的音量和節拍輕微縮放、變亮。強度 0 關閉跟拍，保留流動。播放時使用可用的音訊訊號，暫停時用範例節拍預覽。</string>
+    <string name="lyrics_scroll_hide_controls">瀏覽歌詞時不顯示播放選單</string>
 </resources>

@@ -47,6 +47,7 @@ import kotlinx.coroutines.*
 internal fun SoloistRow(account: String?) {
     if ("arm64-v8a" !in Build.SUPPORTED_64_BIT_ABIS) return
     val context = LocalContext.current
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     val links = LocalUriHandler.current
     var open by remember { mutableStateOf(false) }
     var installed by remember { mutableStateOf(SoloistManager.installed(context)) }
@@ -607,7 +608,7 @@ internal fun SoloistRow(account: String?) {
                     if (installed && info != null && (info.newer || info.damaged)) {
                         SettingsRow(
                             title = if (info.damaged) UiText.SoloRepair() else UiText.SoloUpdate(),
-                            value = if (progress >= 0) java.text.NumberFormat.getPercentInstance(context.resources.configuration.locales[0]).format(progress / 100.0) else info.label,
+                            value = if (progress >= 0) java.text.NumberFormat.getPercentInstance(locale).format(progress / 100.0) else info.label,
                             showChevron = false,
                             onClick = if (locked) null else ({ install() }),
                         )

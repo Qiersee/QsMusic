@@ -8,4 +8,15 @@
     <string name="download_cancel_already_done">« %1$s » est déjà terminé ; fichier conservé</string>
     <string name="download_cancel_failed">Impossible d’annuler « %1$s »</string>
     <string name="download_retry_for">Réessayer le téléchargement « %1$s »</string>
+    <string name="cache_manage">Gestion du cache</string>
+    <string name="cache_auto">Nettoyage auto</string>
+    <string-array name="cache_groups"><item>Audio</item><item>Images</item><item>Paroles synchronisées automatiquement</item><item>Copies de la bibliothèque en ligne</item><item>Fichiers temporaires</item></string-array>
+    <string-array name="cache_ages"><item>7 jours</item><item>15 jours</item><item>30 jours</item><item>Désactivé</item></string-array>
+    <string name="cache_clear_all">Vider tous les caches</string>
+    <string name="cache_working">Calcul…</string>
+    <string name="cache_unavailable">Données partielles</string>
+    <string name="cache_confirm">Vider %1$s de cache ? Les données en cours d’utilisation, téléchargements, playlists, modèles, pochettes personnalisées et paroles importées seront conservés.</string>
+    <string name="cache_freed">%1$s de cache supprimés</string>
+    <string name="cache_remaining">%1$s supprimés. %2$s sont utilisés ou n’ont pas pu être supprimés.</string>
+    <string name="cache_failed">Impossible de traiter certains caches. Réessayez.</string>
 </resources>

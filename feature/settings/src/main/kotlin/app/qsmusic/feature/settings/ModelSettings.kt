@@ -20,6 +20,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 
 @HiltViewModel
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class AlignmentSettingsViewModel @Inject constructor(
     val models: AlignmentModels,
     val engine: LyricAlignment,
@@ -27,6 +28,7 @@ class AlignmentSettingsViewModel @Inject constructor(
 ) : ViewModel()
 
 @Composable
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 fun ModelSettings(padding: PaddingValues, back: () -> Unit) {
     val vm = hiltViewModel<AlignmentSettingsViewModel>()
     val labels = stringArrayResource(app.qsmusic.core.data.R.array.alignment_labels)

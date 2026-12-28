@@ -299,9 +299,9 @@ fun TintedSectionTitle(
 }
 
 @Composable
-fun TintedAlbumCard(palette: TintPalette, coverUrl: String?, title: String, caption: String, onClick: () -> Unit, width: Dp = 160.dp) {
+fun TintedAlbumCard(palette: TintPalette, coverUrl: String?, title: String, caption: String, onClick: () -> Unit, width: Dp = 160.dp, shareArtwork: Boolean = true) {
     Column(Modifier.width(width).clickable(interactionSource = null, indication = null, onClick = onClick)) {
-        FadeInCover(coverUrl, width, palette, Modifier.sharedCover(coverUrl), corner = 8.dp)
+        FadeInCover(coverUrl, width, palette, Modifier.sharedCover(coverUrl.takeIf { shareArtwork }), corner = 8.dp)
         Spacer(Modifier.height(6.dp))
         Text(title, color = palette.label, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (caption.isNotBlank()) Text(caption, color = palette.secondary, fontSize = 13.sp, maxLines = 1)

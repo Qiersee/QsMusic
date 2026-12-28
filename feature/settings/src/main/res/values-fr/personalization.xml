@@ -32,4 +32,5 @@
     <string name="player_letters">Animer les lettres latines une à une</string>
     <string name="player_style_gap">Interligne</string>
     <string name="reactive_info">Le fond change de taille et de luminosité selon le volume et le rythme. Au niveau 0, seul le mouvement reste actif. L’aperçu utilise le son disponible ou un rythme de démonstration en pause.</string>
+    <string name="lyrics_scroll_hide_controls">Masquer les commandes pendant le défilement des paroles</string>
 </resources>

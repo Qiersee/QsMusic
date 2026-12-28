@@ -431,7 +431,7 @@ internal fun AppleQueue(p: PlaybackState, player: PlayerViewModel, compact: Bool
     val queue = p.queue
     val queueVersion by player.queueVersion.collectAsStateWithLifecycle()
     val canEditQueue by player.canEditQueue.collectAsStateWithLifecycle()
-    val context = LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     var pendingClear by remember { mutableStateOf<QueueClearSnapshot?>(null) }
     var clearing by remember { mutableStateOf(false) }
     var focusTargetAfterClear by remember { mutableStateOf<String?>(null) }
@@ -454,7 +454,7 @@ internal fun AppleQueue(p: PlaybackState, player: PlayerViewModel, compact: Bool
             when (outcome) {
                 is QueueClearOutcome.Cleared -> {
                     player.showMessage(
-                        context.resources.getQuantityString(
+                        resources.getQuantityString(
                             PlayerR.plurals.queue_clear_done,
                             outcome.removedCount,
                             outcome.removedCount,
@@ -463,15 +463,15 @@ internal fun AppleQueue(p: PlaybackState, player: PlayerViewModel, compact: Bool
                     focusTargetAfterClear = "current"
                 }
                 QueueClearOutcome.Stale -> {
-                    player.showMessage(context.getString(PlayerR.string.queue_clear_changed))
+                    player.showMessage(resources.getString(PlayerR.string.queue_clear_changed))
                     focusTargetAfterClear = "clear"
                 }
                 QueueClearOutcome.Unavailable -> {
-                    player.showMessage(context.getString(PlayerR.string.queue_clear_unavailable))
+                    player.showMessage(resources.getString(PlayerR.string.queue_clear_unavailable))
                     focusTargetAfterClear = "clear"
                 }
                 is QueueClearOutcome.Failed -> {
-                    player.showMessage(context.getString(PlayerR.string.queue_clear_failed))
+                    player.showMessage(resources.getString(PlayerR.string.queue_clear_failed))
                     focusTargetAfterClear = "clear"
                 }
                 QueueClearOutcome.AlreadyInFlight,
@@ -492,7 +492,7 @@ internal fun AppleQueue(p: PlaybackState, player: PlayerViewModel, compact: Bool
         if (!canEditQueue) {
             clearAnchor.invalidate()
             pendingClear = null
-            player.showMessage(context.getString(PlayerR.string.queue_clear_unavailable))
+            player.showMessage(resources.getString(PlayerR.string.queue_clear_unavailable))
             focusTargetAfterClear = "clear"
             return@LaunchedEffect
         }
@@ -500,7 +500,7 @@ internal fun AppleQueue(p: PlaybackState, player: PlayerViewModel, compact: Bool
         if (!snap.isStillValid(liveKeys, p.index, queueVersion)) {
             clearAnchor.invalidate()
             pendingClear = null
-            player.showMessage(context.getString(PlayerR.string.queue_clear_changed))
+            player.showMessage(resources.getString(PlayerR.string.queue_clear_changed))
             focusTargetAfterClear = "clear"
         }
     }

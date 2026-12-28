@@ -14,4 +14,5 @@
     <string name="help_unsupported">Changez de source ou réduisez la qualité.</string>
     <string name="help_parse">Rechargez le titre ou changez la qualité.</string>
     <string name="help_unknown">Rechargez le titre. Si le problème persiste, consultez le journal et signalez les étapes.</string>
+    <string name="playlist_other_platforms">Autres plateformes</string>
 </resources>

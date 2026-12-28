@@ -26,8 +26,14 @@ class MainActivity : ComponentActivity() {
         app.qsmusic.core.data.player.WebPlaybackWake.foreground()
     }
 
+    @javax.inject.Inject lateinit var cacheCare: dagger.Lazy<app.qsmusic.core.data.offline.CacheCare>
+
     override fun onStart() {
         super.onStart()
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            kotlinx.coroutines.delay(5000L)
+            cacheCare.get().automatic()
+        }
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val api = kugou.get()
             val uid = api.profile.value?.userId ?: return@launch

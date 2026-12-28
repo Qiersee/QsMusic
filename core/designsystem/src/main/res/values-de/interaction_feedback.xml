@@ -14,4 +14,5 @@
     <string name="help_unsupported">Quelle wechseln oder Qualität reduzieren.</string>
     <string name="help_parse">Titel neu laden oder andere Qualität wählen.</string>
     <string name="help_unknown">Erneut laden. Bei weiteren Fehlern Protokoll prüfen und Schritte melden.</string>
+    <string name="playlist_other_platforms">Andere Plattformen</string>
 </resources>

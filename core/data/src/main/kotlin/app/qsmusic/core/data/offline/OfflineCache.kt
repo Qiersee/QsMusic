@@ -1,22 +1,23 @@
 package app.qsmusic.core.data.offline
 
-import android.content.Context
-import android.net.Uri
-import androidx.annotation.OptIn
 import androidx.media3.common.C
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.database.StandaloneDatabaseProvider
-import androidx.media3.datasource.DataSource
-import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.FileDataSource
-import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSink
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheEvictor
 import androidx.media3.datasource.cache.CacheSpan
-import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.ContentMetadata
+import java.util.TreeSet
+import android.content.Context
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
+import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.SimpleCache
 import app.qsmusic.core.data.di.AppScope
 import app.qsmusic.core.data.player.StreamResolver
@@ -40,7 +41,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.TreeSet
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -51,15 +51,15 @@ class OfflineCache @Inject constructor(
     private val settings: SettingsRepository,
     @AppScope private val scope: CoroutineScope,
 ) {
-    @Volatile private var current = AppSettings()
+    @Volatile private var current = AppSettings(
+        // Do not shrink an existing large cache before DataStore returns the user's actual limit.
+        cacheLimit = app.qsmusic.core.model.CacheLimit.Gb16,
+    )
     private val evictor = AdjustableLruEvictor(current.cacheLimit.bytes)
 
     val cache: SimpleCache by lazy {
         SimpleCache(File(context.cacheDir, "media"), evictor, StandaloneDatabaseProvider(context))
     }
-
-    private val _usage = MutableStateFlow(0L)
-    val usage: StateFlow<Long> = _usage.asStateFlow()
 
     private val _caching = MutableStateFlow<Map<String, Float>>(emptyMap())
     val caching: StateFlow<Map<String, Float>> = _caching.asStateFlow()
@@ -68,28 +68,37 @@ class OfflineCache @Inject constructor(
     val version: StateFlow<Int> = _version.asStateFlow()
 
     private val jobs = mutableMapOf<String, Job>()
+    @Volatile internal var playingKey: String? = null
+    private val readers = mutableMapOf<String, Int>()
+    private val manualFlag = "custom_qs_manual"
+
+    internal fun retain(track: String) = synchronized(readers) {
+        readers[track] = readers.getOrDefault(track, 0) + 1
+    }
+
+    internal fun release(track: String) = synchronized(readers) {
+        val count = readers.getOrDefault(track, 0)
+        if (count > 1) readers[track] = count - 1 else readers.remove(track)
+        Unit
+    }
 
     init {
         scope.launch {
             settings.settings.collect { s ->
                 val limitChanged = s.cacheLimit != current.cacheLimit
                 current = s
-                evictor.maxBytes = s.cacheLimit.bytes
                 if (limitChanged) withContext(Dispatchers.IO) { trim() }
             }
         }
     }
 
     private fun trim() {
-        synchronized(cache) { evictor.evict(cache, 0) }
+        evictor.resize(cache, current.cacheLimit.bytes)
         refresh()
     }
 
     fun refresh() {
-        scope.launch(Dispatchers.IO) {
-            _usage.value = cache.cacheSpace
-            _version.update { it + 1 }
-        }
+        _version.update { it + 1 }
     }
 
     private fun key(source: Source, id: String, q: AudioQuality) = "${source.name.lowercase()}/$id@${q.name}"
@@ -98,8 +107,7 @@ class OfflineCache @Inject constructor(
         if (!source.supportsCache) return null
         for (q in AudioQuality.entries.reversed()) {
             val k = key(source, id, q)
-            val length = ContentMetadata.getContentLength(cache.getContentMetadata(k))
-            if (length > 0 && cache.isCached(k, 0, length)) return q
+            if (cache.containsCompleteAudio(k)) return q
         }
         return null
     }
@@ -131,13 +139,6 @@ class OfflineCache @Inject constructor(
 
     private fun sourceOf(uri: Uri): Source? =
         if (uri.scheme != StreamResolver.SCHEME) null else Source.entries.firstOrNull { it.name.lowercase() == uri.host }
-
-    private fun newCacheSource(upstream: DataSource): CacheDataSource =
-        CacheDataSource(
-            cache, upstream, FileDataSource(),
-            CacheDataSink(cache, CacheDataSink.DEFAULT_FRAGMENT_SIZE),
-            CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR, null,
-        )
 
     inner class Factory(private val upstream: DataSource.Factory) : DataSource.Factory {
         override fun createDataSource(): DataSource = TaggingDataSource(upstream)
@@ -174,6 +175,7 @@ class OfflineCache @Inject constructor(
     private inner class TaggingDataSource(private val upstream: DataSource.Factory) : DataSource {
         private val listeners = mutableListOf<TransferListener>(PlaybackSpeed())
         private var active: DataSource? = null
+        private var lease: String? = null
         private var selected: Pair<Uri, AudioQuality>? = null
         private var external: Pair<Uri, String>? = null
 
@@ -223,6 +225,9 @@ class OfflineCache @Inject constructor(
                 }
             }
             external = null
+            val leased = "${source.name.lowercase()}:$id"
+            lease = leased
+            retain(leased)
             val have = cachedQuality(source, id)
             val initial = if (manual == null && have != null && (have.ordinal >= want.ordinal || !s.cacheEnabled)) have else want
             val previous = selected?.takeIf { it.first == uri }?.second
@@ -238,7 +243,7 @@ class OfflineCache @Inject constructor(
                 val candidate = if (!s.cacheEnabled && q != have) {
                     plain
                 } else {
-                    val cached = newCacheSource(upstream.createDataSource())
+                    val cached = cache.audioSource(upstream.createDataSource(), allowWrites = s.cacheEnabled)
                     listeners.forEach(cached::addTransferListener)
                     cached
                 }
@@ -264,6 +269,8 @@ class OfflineCache @Inject constructor(
         override fun close() {
             try { active?.close() } finally {
                 active = null
+                lease?.let(::release)
+                lease = null
                 if (current.cacheEnabled) refresh()
             }
         }
@@ -273,25 +280,57 @@ class OfflineCache @Inject constructor(
 
     fun attach(upstream: DataSource.Factory) { resolverFactory = upstream }
 
-    private var clearing = false
     private val removing = mutableSetOf<String>()
 
     @Synchronized
-    fun cacheNow(track: Track): Boolean {
-        if (clearing || track.key in removing) return false
+    fun cacheNow(track: Track, onFailure: () -> Unit = {}): Boolean {
+        if (track.key in removing) return false
         val upstream = resolverFactory ?: return false
         if (!track.source.supportsCache || track.key in jobs) return false
         val q = wanted(current)
         val uri = StreamResolver.uriFor(track).buildUpon().appendQueryParameter("q", q.name).build()
         val spec = DataSpec.Builder().setUri(uri).setKey(key(track.source, track.id, q)).build()
-        _caching.update { it + (track.key to 0f) }
+        synchronized(readers) { _caching.update { it + (track.key to 0f) } }
         val task = scope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
-            runCatching {
-                val writer = CacheWriter(newCacheSource(upstream.createDataSource()), spec, null) { length, cached, _ ->
-                    if (isActive && length > 0) _caching.update { it + (track.key to cached.toFloat() / length) }
+            val resource = requireNotNull(spec.key)
+            // A streaming reader may own an open span. A non-blocking source can read past
+            // that hole without writing it. Never report success based on transferred bytes.
+            var progress = 0f
+            val complete = kotlinx.coroutines.withTimeoutOrNull(300_000L) {
+                repeat(2) { attempt ->
+                    if (attempt > 0) kotlinx.coroutines.delay(850)
+                    try {
+                        if (cache.containsCompleteAudio(resource)) return@withTimeoutOrNull true
+                        val source = androidx.media3.datasource.cache.CacheDataSource.Factory()
+                            .setCache(cache).setUpstreamDataSourceFactory(upstream).createDataSourceForDownloading()
+                        val writer = CacheWriter(source, spec, null) { length, cached, _ ->
+                            if (isActive && length > 0) {
+                                val next = (cached.toFloat() / length).coerceIn(0f, .99f)
+                                if (next > progress) {
+                                    progress = next
+                                    _caching.update { it + (track.key to next) }
+                                }
+                            }
+                        }
+                        kotlinx.coroutines.runInterruptible { writer.cache() }
+                        if (cache.containsCompleteAudio(resource)) return@withTimeoutOrNull true
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // A retry reuses existing spans and a fresh resolver.
+                    }
                 }
-                kotlinx.coroutines.runInterruptible { writer.cache() }
+                false
             }
+            if (complete == true) {
+                // Automatic expiry must not turn "Cache now" into a short-lived stream.
+                try {
+                    cache.applyContentMetadataMutations(resource,
+                        androidx.media3.datasource.cache.ContentMetadataMutations().set(manualFlag, 1L))
+                } catch (_: java.io.IOException) {
+                    if (isActive) onFailure()
+                }
+            } else if (isActive) onFailure()
         }
         jobs[track.key] = task
         task.invokeOnCompletion {
@@ -306,7 +345,7 @@ class OfflineCache @Inject constructor(
 
     @Synchronized
     fun removeFromCache(track: Track) {
-        if (clearing || !removing.add(track.key)) return
+        if (!removing.add(track.key)) return
         val job = jobs[track.key]
         job?.cancel()
         scope.launch(Dispatchers.IO) {
@@ -320,27 +359,47 @@ class OfflineCache @Inject constructor(
         }
     }
 
-    @Synchronized
-    fun clear() {
-        if (clearing) return
-        clearing = true
-        val pending = jobs.values.toList()
-        pending.forEach { it.cancel() }
-        _caching.value = emptyMap()
-        scope.launch(Dispatchers.IO) {
-            try {
-                pending.forEach { it.join() }
-                cache.keys.toList().forEach(cache::removeResource)
-            } finally {
-                synchronized(this@OfflineCache) { clearing = false }
-                refresh()
+    // Never delete media files behind SimpleCache's index. Let an active read or
+    // cache job finish; the result reports bytes actually left, including busy items.
+    internal fun maintain(cutoff: Long?): Long {
+        if (cutoff != null && cutoff > 0) {
+            for (resource in cache.keys.toList()) {
+                val track = audioTrackKey(resource)
+                synchronized(readers) {
+                    val busy = track == playingKey || track in readers || track in _caching.value
+                    val last = cache.getCachedSpans(resource).maxOfOrNull { it.lastTouchTimestamp } ?: 0L
+                    val manual = cache.getContentMetadata(resource).get(manualFlag, 0L) == 1L
+                    if (evictAudio(last, cutoff, manual, busy)) cache.removeResource(resource)
+                }
             }
+            refresh()
         }
+        return cache.cacheSpace
     }
 }
 
+/** Tests full coverage. A partial file or a resource of unknown length is not an offline copy. */
 @OptIn(UnstableApi::class)
-private class AdjustableLruEvictor(@Volatile var maxBytes: Long) : CacheEvictor {
+private fun Cache.containsCompleteAudio(key: String): Boolean {
+    val length = ContentMetadata.getContentLength(getContentMetadata(key))
+    return length > 0 && isCached(key, 0, length)
+}
+
+/** The caller supplies a stable, account-scoped and quality-specific DataSpec key. */
+@OptIn(UnstableApi::class)
+private fun Cache.audioSource(upstream: DataSource, allowWrites: Boolean = true): CacheDataSource =
+    CacheDataSource(
+        this, upstream, FileDataSource(),
+        if (allowWrites) CacheDataSink(this, CacheDataSink.DEFAULT_FRAGMENT_SIZE) else null,
+        CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR, null,
+    )
+
+/**
+ * Size-bounded LRU for one Media3 SimpleCache. Use [resize] on an IO thread to apply a new
+ * limit immediately. Span callbacks run under SimpleCache's monitor.
+ */
+@OptIn(UnstableApi::class)
+private class AdjustableLruEvictor(maxBytes: Long) : CacheEvictor {
     private val spans = TreeSet<CacheSpan> { a, b ->
         when {
             a.lastTouchTimestamp != b.lastTouchTimestamp -> a.lastTouchTimestamp.compareTo(b.lastTouchTimestamp)
@@ -348,26 +407,40 @@ private class AdjustableLruEvictor(@Volatile var maxBytes: Long) : CacheEvictor 
         }
     }
     private var size = 0L
+    private var limit = maxBytes
 
-    override fun requiresCacheSpanTouches() = true
+    init { require(maxBytes >= 0) }
+
+    fun resize(cache: Cache, maxBytes: Long) {
+        require(maxBytes >= 0)
+        synchronized(cache) {
+            limit = maxBytes
+            evict(cache, 0)
+        }
+    }
+
+    override fun requiresCacheSpanTouches(): Boolean = true
     override fun onCacheInitialized() {}
     override fun onStartFile(cache: Cache, key: String, position: Long, length: Long) {
         if (length != C.LENGTH_UNSET.toLong()) evict(cache, length)
     }
+
     override fun onSpanAdded(cache: Cache, span: CacheSpan) {
-        spans.add(span); size += span.length
+        if (spans.add(span)) size += span.length
         evict(cache, 0)
     }
+
     override fun onSpanRemoved(cache: Cache, span: CacheSpan) {
         if (spans.remove(span)) size -= span.length
     }
+
     override fun onSpanTouched(cache: Cache, oldSpan: CacheSpan, newSpan: CacheSpan) {
         onSpanRemoved(cache, oldSpan)
         onSpanAdded(cache, newSpan)
     }
 
-    fun evict(cache: Cache, required: Long) {
-        while (size + required > maxBytes && spans.isNotEmpty()) {
+    private fun evict(cache: Cache, required: Long) {
+        while (required > limit - size && spans.isNotEmpty()) {
             val span = spans.first()
             cache.removeSpan(span)
             if (spans.remove(span)) size -= span.length

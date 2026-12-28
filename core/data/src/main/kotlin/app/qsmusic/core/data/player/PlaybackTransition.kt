@@ -22,6 +22,7 @@ object PlaybackDetails {
     val format = current.asStateFlow()
     internal var stopAfterTrack = false
     internal var mixing = false
+    internal var retryOutput: ((String, Int, Int) -> Boolean)? = null
 
 }
 
@@ -81,10 +82,44 @@ internal class PlaybackTransition(
     private var preloadUs = 0L
     private var transitionLength = 0L
     private var ticker: Job? = null
+    private val wake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
     private var closed = false
     var bandwidth: () -> Long = { 0L }
+    private var rateOwner = false
+    private var currentScenes = app.qsmusic.core.model.SoundScenes()
+
+    fun applySceneRate(scenes: app.qsmusic.core.model.SoundScenes) {
+        if (closed) return
+        currentScenes = scenes
+        val key = active.currentMediaItem?.mediaId
+        val rate = scenes.rateFor(key, app.qsmusic.core.model.SceneComparison.active(key))
+        if (rate == 1f && !rateOwner) return
+        val params = androidx.media3.common.PlaybackParameters(rate, scenes.pitchFor(rate))
+        rateOwner = rate != 1f
+        if (active.playbackParameters == params) return
+        cancelQuality()
+        discardPending()
+        attempted = false
+        active.playbackParameters = params
+    }
+
     private var offload = false
+    private var offloadFailed = false
+    private val retryOutput: (String, Int, Int) -> Boolean = { key, index, code ->
+        // Both the local controller and the service run on the main looper. Ignore late
+        // errors, unrelated tracks and explicit pauses. Never retry a missing stream here.
+        if (!closed && offload && !offloadFailed && active.playWhenReady &&
+            active.currentMediaItem?.mediaId == key && active.currentMediaItemIndex == index &&
+            active.playerError?.errorCode == code && isOutputFailure(code)) {
+            offloadFailed = true
+            powerSaving(false)
+            active.prepare()
+            true
+        } else false
+    }
+
     fun powerSaving(enabled: Boolean) {
+        if (enabled && offloadFailed) return
         if (enabled == offload) return
         cancelQuality()
         offload = enabled
@@ -106,9 +141,11 @@ internal class PlaybackTransition(
     }
 
     fun start(scope: CoroutineScope) {
+        PlaybackDetails.retryOutput = retryOutput
         val playing = MutableStateFlow(active.isPlaying)
         addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                applySceneRate(currentScenes)
                 SoloistTimeline.transitioned(mediaItem?.mediaId, reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
             }
             override fun onPositionDiscontinuity(
@@ -128,6 +165,8 @@ internal class PlaybackTransition(
                     discardPending()
                     attempted = false
                 }
+                if (events.containsAny(Player.EVENT_POSITION_DISCONTINUITY, Player.EVENT_IS_PLAYING_CHANGED,
+                        Player.EVENT_PLAYBACK_PARAMETERS_CHANGED, Player.EVENT_TIMELINE_CHANGED)) wake.trySend(Unit)
                 playing.value = active.isPlaying
                 if (!active.playWhenReady || active.playerError != null) {
                     cancelQuality()
@@ -147,13 +186,12 @@ internal class PlaybackTransition(
                 if (now - lastRoute >= 750L) {
                     lastRoute = now
                     AudioOutputTiming.updateRoute()
-                    if (active.isPlaying) update()
+                    if (active.isPlaying) update(refreshFormat = false)
                 }
-                delay(when {
-                    outgoing != null || pending != null -> 30L
-                    duration > 0 && active.isPlaying -> 250L
-                    else -> 1000L
-                })
+                val interval = transitionPollMs(duration, active.duration, active.currentPosition,
+                    pending != null, outgoing != null)
+                if (interval > 250L) withTimeoutOrNull(interval) { wake.receive() }
+                else delay(interval)
                 if (duration > 0 && !closed) tick()
             }
         }
@@ -164,8 +202,7 @@ internal class PlaybackTransition(
             active.repeatMode != Player.REPEAT_MODE_ONE
     } ?: C.INDEX_UNSET
 
-    private fun update() {
-        val id = active.currentMediaItem?.mediaId
+    private fun publishFormat(id: String?) {
         val audio = active.currentTracks.groups.firstNotNullOfOrNull { group ->
             if (group.type != C.TRACK_TYPE_AUDIO) null else
                 (0 until group.length).firstOrNull { group.isTrackSelected(it) }?.let { group.getTrackFormat(it) }
@@ -180,6 +217,11 @@ internal class PlaybackTransition(
                     else -> -1
                 }, audio.peakBitrate)
         } else null
+    }
+
+    private fun update(refreshFormat: Boolean = true) {
+        val id = active.currentMediaItem?.mediaId
+        if (refreshFormat) publishFormat(id)
         val index = nextIndex()
         val next = if (index == C.INDEX_UNSET) null else active.getMediaItemAt(index).mediaId
         SoloistTimeline.update(id, next, PlaybackDetails.stopAfterTrack || !active.playWhenReady)
@@ -394,6 +436,7 @@ internal class PlaybackTransition(
 
     fun close() {
         closed = true
+        if (PlaybackDetails.retryOutput === retryOutput) PlaybackDetails.retryOutput = null
         ticker?.cancel()
         reset()
         AudioOutputTiming.stop()

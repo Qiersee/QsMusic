@@ -96,10 +96,12 @@ object AudioEffectsEngine {
         // Media3 receives pre-mixed AI audio from VocalAudioSink. Use the same stereo
         // fallback as Soloist only if the manager has no usable separator.
         private val fallback = VocalAudioEngine.PcmProcessor()
+        private var floating = false
         private var stereo = false
         private var usedFallback = false
 
         override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+            if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) return inputAudioFormat
             if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) return AudioProcessor.AudioFormat.NOT_SET
             stereo = inputAudioFormat.channelCount == 2
             fallback.configure(inputAudioFormat.sampleRate, inputAudioFormat.channelCount)
@@ -108,6 +110,8 @@ object AudioEffectsEngine {
         }
 
         override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {
+            floating = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
+            AudioLevelMeter.flushOutput()
             processor.flush()
             fallback.flush()
             usedFallback = false
@@ -116,7 +120,11 @@ object AudioEffectsEngine {
         override fun queueInput(inputBuffer: ByteBuffer) {
             if (!inputBuffer.hasRemaining()) return
             val out = replaceOutputBuffer(inputBuffer.remaining())
-            if (stereo && VocalAudioEngine.enabled) {
+            if (floating) {
+                // Preserve float passthrough. Only the 16-bit route has the effects chain.
+                out.put(inputBuffer)
+                out.flip()
+            } else if (stereo && VocalAudioEngine.enabled) {
                 fallback.process(inputBuffer, out, false)
                 out.flip()
                 processor.inPlace(out, false)
@@ -127,6 +135,7 @@ object AudioEffectsEngine {
                 processor.process(inputBuffer, out, false)
                 out.flip()
             }
+            AudioLevelMeter.observeOutput(out, floating)
         }
     }
 
@@ -267,7 +276,8 @@ object AudioEffectsEngine {
             val fadeStep = 50f / sampleRate
             val cfg = config
             val track = activeTrack
-            val useScene = scene.prepare(SceneControls.scenes.mix, track.key)
+            val scenes = SceneControls.scenes
+            val useScene = scene.prepare(scenes.mix, track.key, if (scenes.combined) scenes.recipe else null)
             if (track.key != lastMeasuredKey) {
                 lastMeasuredKey = track.key
                 resetMeter()

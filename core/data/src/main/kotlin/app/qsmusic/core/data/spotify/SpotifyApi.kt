@@ -155,8 +155,8 @@ class SpotifyApi @Inject constructor(private val auth: SpotifyAuth) {
         return album to tracks
     }
 
-    private val artistSnapshots = app.qsmusic.core.data.MemoryLru<SpotifyOpenWeb.ArtistSnapshot>(64)
-    private val artistPopularSearch = app.qsmusic.core.data.MemoryLru<List<Track>>(64)
+    private val artistSnapshots = app.qsmusic.core.data.MemoryLru<SpotifyOpenWeb.ArtistSnapshot>(64).reclaimable()
+    private val artistPopularSearch = app.qsmusic.core.data.MemoryLru<List<Track>>(64).reclaimable()
 
     private suspend fun artistSnapshot(id: String): SpotifyOpenWeb.ArtistSnapshot {
         artistSnapshots[id]?.let { return it }
@@ -325,7 +325,7 @@ class SpotifyApi @Inject constructor(private val auth: SpotifyAuth) {
         }
     }
 
-    private val details = app.qsmusic.core.data.MemoryLru<Track>(600)
+    private val details = app.qsmusic.core.data.MemoryLru<Track>(600).reclaimable()
     @Volatile private var retryAfter = 0L
     internal suspend fun relink(track: Track): Track? {
         if (!auth.loggedIn.value || !track.id.matches(Regex("[a-zA-Z0-9]{22}")) || System.currentTimeMillis() < retryAfter) return null

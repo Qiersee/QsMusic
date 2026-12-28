@@ -33,7 +33,12 @@ class CoverSaver @Inject constructor(@ApplicationContext private val context: Co
         try {
             for (candidate in listOf(original, url).distinct()) {
                 val info = runCatching {
-                    http.newCall(Request.Builder().url(candidate).build()).execute().use { res ->
+                    if (source == Source.Local && candidate.startsWith("content://media/external/audio/")) {
+                        val bytes = app.qsmusic.core.data.local.embeddedArtwork(context, candidate)
+                        if (bytes != null) file.writeBytes(bytes)
+                        else requireNotNull(context.contentResolver.openInputStream(android.net.Uri.parse(candidate.substringBefore("?qsTrack="))))
+                            .use { input -> file.outputStream().use { input.copyTo(it) } }
+                    } else http.newCall(Request.Builder().url(candidate).build()).execute().use { res ->
                         check(res.isSuccessful)
                         res.body.byteStream().use { input -> file.outputStream().use { input.copyTo(it) } }
                     }

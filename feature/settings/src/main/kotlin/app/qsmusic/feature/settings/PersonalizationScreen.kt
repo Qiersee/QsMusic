@@ -197,6 +197,10 @@ fun PersonalizationScreen(
                     })
                 }
             }
+            if (home) SettingsGroup {
+                SettingsSwitchRow(stringResource(Icons.string.light_roam_motion), prefs.lightRoamMotion,
+                    { enabled -> viewModel.customize { it.copy(lightRoamMotion = enabled) } })
+            }
             if (home) SettingsGroup(title = stringResource(R.string.personalize_layout)) {
                 SectionEditor(prefs, viewModel::customize)
                 SettingsDivider(false)

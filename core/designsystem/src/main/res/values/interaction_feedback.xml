@@ -14,4 +14,5 @@
     <string name="help_unsupported">Try another source or a lower audio quality.</string>
     <string name="help_parse">Reload the track or try another quality to get a readable stream.</string>
     <string name="help_unknown">Reload the track. If it fails again, check the log and describe your steps in Feedback.</string>
+    <string name="playlist_other_platforms">Other platforms</string>
 </resources>

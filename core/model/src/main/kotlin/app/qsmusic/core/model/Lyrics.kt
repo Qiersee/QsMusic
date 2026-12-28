@@ -28,9 +28,11 @@ data class Lyrics(
 
     val source: Source? = null,
     val backingLines: Set<Int> = emptySet(),
+    val untimed: Boolean = false,
 ) {
 
     fun indexAt(positionMs: Long): Int {
+        if (untimed) return -1
         var low = 0
         var high = lines.size
         while (low < high) {

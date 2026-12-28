@@ -498,8 +498,9 @@ private val noteLink = Regex("""\[([^\]]+)]\((https://[^)\s]+)\)""")
 internal fun ReleaseSheet(info: ReleaseInfo?, close: () -> Unit) {
     val context = LocalContext.current
     val copy = androidx.compose.ui.res.stringArrayResource(SR.array.release_highlights)
-    val notes = info?.notes ?: remember(context) {
-        context.resources.openRawResource(R.raw.release_notes).bufferedReader().use { it.readText() }
+    val resources = androidx.compose.ui.platform.LocalResources.current
+    val notes = info?.notes ?: remember(resources, androidx.compose.ui.platform.LocalConfiguration.current) {
+        resources.openRawResource(R.raw.release_notes).bufferedReader().use { it.readText() }
     }
     val published = if (info == null) stringResource(SR.string.full_changelog) else stringResource(Icons.string.release_published, info.tag)
     val empty = stringResource(Icons.string.release_empty)

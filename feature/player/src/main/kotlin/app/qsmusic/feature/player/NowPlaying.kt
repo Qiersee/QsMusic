@@ -72,7 +72,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -126,6 +125,7 @@ import app.qsmusic.core.designsystem.component.PlatformLogo
 import app.qsmusic.core.model.Artist
 import app.qsmusic.core.model.Lyrics
 import app.qsmusic.core.model.Track
+import app.qsmusic.core.model.Source
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -218,7 +218,7 @@ fun NowPlayingHost(
     val preload: PlayerViewModel = hiltViewModel()
     val preloadState = preload.state.collectAsStateWithLifecycle()
     val preloadCover by remember { derivedStateOf { preloadState.value.track?.coverUrl } }
-    PreloadAlbumBackdrop(preloadCover)
+    val albumScene = rememberAlbumScene(preloadCover)
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val height = constraints.maxHeight.toFloat().coerceAtLeast(1f)
         val p = controller.progress.value.coerceIn(0f, 1f)
@@ -245,7 +245,7 @@ fun NowPlayingHost(
             CompositionLocalProvider(LocalMusicMotionActive provides (p < .999f)) { content() }
             if (behind > 0.001f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f * behind)))
         }
-        if (controller.shown) NowPlayingSheet(controller, onOpenArtist, onOpenAlbum, onOpenModels, onSignInSource)
+        if (controller.shown) NowPlayingSheet(controller, albumScene, onOpenArtist, onOpenAlbum, onOpenModels, onSignInSource)
     }
 }
 
@@ -261,6 +261,7 @@ private fun lerpF(a: Float, b: Float, t: Float) = a + (b - a) * t
 @Composable
 private fun NowPlayingSheet(
     controller: NowPlayingController,
+    albumScene: ArtworkScene,
     onOpenArtist: (Artist) -> Unit,
     onOpenAlbum: (String) -> Unit,
     onOpenModels: () -> Unit,
@@ -348,20 +349,26 @@ private fun NowPlayingSheet(
     var motion by remember { mutableStateOf<MotionArtworkRepository.MotionArt?>(null) }
     var motionReady by remember { mutableStateOf(false) }
     val motionFade = remember { Animatable(0f) }
+    val videoFadedIn by remember(motionFade) {
+        derivedStateOf { motionFade.value == 1f }
+    }
     LaunchedEffect(track?.album, track?.artists?.firstOrNull()?.name, settings.animatedArtwork) {
         val t = track
         motionTarget = if (t != null && settings.animatedArtwork) player.motionArtFor(t) else null
     }
-    LaunchedEffect(motionTarget) {
-        if (motionTarget == motion) return@LaunchedEffect
-        if (motionFade.value > 0f) motionFade.animateTo(0f, tween(320, easing = FastOutSlowInEasing))
-        motionReady = false
-        motion = motionTarget
+    // One animation owner: a late first frame must not interrupt the previous cover's exit.
+    LaunchedEffect(motionTarget, motionReady, motion) {
+        if (motionTarget != motion) {
+            if (motionReady && motionFade.value > 0f) motionFade.animateTo(0f, tween(320, easing = FastOutSlowInEasing))
+            motionFade.snapTo(0f)
+            motionReady = false
+            motion = motionTarget
+        } else if (motionReady && motion != null) {
+            motionFade.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
+        } else {
+            motionFade.snapTo(0f)
+        }
     }
-    LaunchedEffect(motionReady, motion) {
-        if (motionReady && motion != null) motionFade.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
-    }
-    val motionShown = motionFade.value
 
     val positionState = remember(player) { mutableLongStateOf(player.state.value.positionNow()) }
     val lyricMotion = rememberMotionEnabled()
@@ -416,12 +423,15 @@ private fun NowPlayingSheet(
     val inlineTimeline = remember(lyrics, settings.inlineLyric) {
         if (settings.inlineLyric) lyrics?.let(::InlineTimeline) else null
     }
-    val inlineText by remember(inlineTimeline, lyricPositionProvider) {
-        derivedStateOf {
+    val inlineText = remember(inlineTimeline, lyricPositionProvider) {
+        derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) {
             inlineTimeline?.at(lyricPositionProvider()).orEmpty()
         }
     }
-    val inlineOn = inlineText.isNotBlank()
+    // A new line changes the leaf text. Only an occupied/empty change affects the cover geometry.
+    val inlineOn by remember(inlineText) {
+        derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) { inlineText.value.isNotBlank() }
+    }
     val trackBlur = style.trackBlur && lyricMotion && !settings.powerSaving
     val inlineSlot by animateFloatAsState(if (inlineOn) 1f else 0f, if (lyricMotion && !previewing) spring(dampingRatio = 0.9f, stiffness = 300f) else androidx.compose.animation.core.snap(), label = "inlineSlot")
     val pausedShrink by animateFloatAsState(if (!style.shrink || p.isPlaying) 1f else 0.84f, spring(dampingRatio = 0.62f, stiffness = 220f), label = "shrink")
@@ -523,8 +533,26 @@ private fun NowPlayingSheet(
         val miniTint = if (android.os.Build.VERSION.SDK_INT < 31) Qs.colors.background.copy(alpha = 0.92f) else Qs.colors.glassTint
         val motionInCover = split || style.compactCover || motion?.inCover == true || style.shape != ArtworkShape.Rounded ||
             style.background == PlayerBackground.Black || style.background == PlayerBackground.Accent
-        val motionA = if (motionInCover) 0f else motionShown * (1f - m) * smooth01((prog - 0.8f) / 0.2f)
-        val coverMotionA = if (motionInCover) motionShown * smooth01((prog - 0.8f) / 0.2f) else 0f
+        // Keep the decoded frame during quick page toggles, but never prepare a new hidden video.
+        val hidden = !motionInCover && m >= 1f
+        var retainVideo by remember(motion, motionInCover) { mutableStateOf(!hidden) }
+        LaunchedEffect(hidden, motion, motionInCover) {
+            // Allow a quick reversal, then give the decoder back to the system.
+            if (hidden) delay(1000)
+            retainVideo = !hidden
+        }
+        val videoFactor = smooth01((prog - 0.8f) / 0.2f)
+        fun motionAlpha(): Float = if (motionInCover || !motionReady) 0f else motionFade.value * (1f - m) * videoFactor
+        val videoBase = motion?.bgColor?.let { Color(it) } ?: Color.Black
+        val coveredByVideo = videoCoversBackdrop(
+            expanded = prog == 1f && !controller.dragging && controller.closeFrom == null &&
+                mode == Mode.Art && motion != null && motion == motionTarget,
+            inCover = motionInCover,
+            ready = motionReady,
+            fadedIn = videoFadedIn,
+            pageOffset = m,
+            baseAlpha = videoBase.alpha,
+        )
         val contentAlpha = ((prog - 0.55f) / 0.45f).coerceIn(0f, 1f)
         var controlsHeight by remember(constraints, density, bottomInset) { mutableIntStateOf(0) }
         var titleHeight by remember(constraints, density) { mutableIntStateOf(with(density) { 56.sp.roundToPx() }) }
@@ -600,30 +628,43 @@ private fun NowPlayingSheet(
                 .graphicsLayer { alpha = smooth01(prog / 0.32f) }
                 .clip(RoundedCornerShape(with(density) { sheetRadius.toDp() }))
                 .background(Color(0xFF1C1C1E))
-                .pointerInput(Unit) {
+                .pointerInput(settings.hideControlsOnLyricScroll, split, smallRect.bottom) {
                     awaitEachGesture {
                         val initial = androidx.compose.ui.input.pointer.PointerEventPass.Initial
                         val down = awaitFirstDown(requireUnconsumed = false, pass = initial)
                         val revealOnly = mode == Mode.Lyrics && (controlsHidden || controlsAlpha < .98f) &&
-                            down.position.y >= size.height - controlsHeight
-                        lastTouch = android.os.SystemClock.uptimeMillis()
+                            (down.position.y >= size.height - controlsHeight || (!split && down.position.y >= smallRect.bottom))
+                        // The lyric viewport covers the old transport area too. Do not wake
+                        // controls on DOWN: let the list own the drag and its fling entirely.
+                        val waitForTap = revealOnly && settings.hideControlsOnLyricScroll && !split
+                        if (!waitForTap) lastTouch = android.os.SystemClock.uptimeMillis()
                         if (revealOnly) {
-                            // Keep vertical scrolling available, but never pass this tap to a lyric.
+                            val slop = viewConfiguration.touchSlop
+                            var tap = true
                             do {
                                 val event = awaitPointerEvent(initial)
-                                event.changes.forEach { if (!it.pressed) it.consume() }
+                                val change = event.changes.singleOrNull()
+                                if (change == null || change.id != down.id ||
+                                    (change.position - down.position).getDistance() > slop) tap = false
+                                if (!waitForTap || tap) {
+                                    // The first tap reveals the controls without seeking to a lyric.
+                                    event.changes.forEach { if (!it.pressed) it.consume() }
+                                }
                             } while (event.changes.any { it.pressed })
+                            if (waitForTap && tap) lastTouch = android.os.SystemClock.uptimeMillis()
                         }
                     }
                 },
         ) {
-            when (style.background) {
+            // Keep the shared scene loaded but dispose its blur and audio-reactive draw loop
+            // while every pixel is covered. It is recreated before the first translucent frame.
+            if (!coveredByVideo) when (style.background) {
                 PlayerBackground.Black -> Box(Modifier.fillMaxSize().background(Color.Black))
                 PlayerBackground.Accent -> Box(Modifier.fillMaxSize().background(
                     Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(Color.Black, Qs.colors.accent, .52f), Color.Black))
                 ))
                 else -> AlbumBackdrop(
-                    track?.coverUrl,
+                    albumScene,
                     isPlaying = p.isPlaying,
                     animated = style.background == PlayerBackground.Flow,
                     modifier = Modifier
@@ -638,7 +679,7 @@ private fun NowPlayingSheet(
             }
             Box(Modifier.fillMaxSize().background(miniTint.copy(alpha = miniTint.alpha * (1f - smooth01(prog / 0.45f)))))
             val mo = motion
-            if (mo != null && !motionInCover && prog > 0.01f) {
+            if (mo != null && !motionInCover && (!hidden || retainVideo) && prog > 0.01f) {
                 val url = mo.tallUrl ?: mo.squareUrl
                 val baseH = if (url == mo.tallUrl) w * 4f / 3f else w
                 val subjectTop = if (url == mo.tallUrl) 0.155f else 0f
@@ -652,7 +693,7 @@ private fun NowPlayingSheet(
                 val subjectH = (subjectBottom - subjectTop) * vidH
                 val vidTop = (bandTop + ((bandBottom - bandTop) - subjectH).coerceAtLeast(0f) / 2f - subjectTop * vidH)
                     .coerceAtMost(bandBottom - subjectBottom * vidH)
-                val base = mo.bgColor?.let { Color(it) } ?: Color.Black
+                val base = videoBase
                 Box(
                     Modifier
                         .wrapContentSize(Alignment.TopStart, unbounded = true)
@@ -661,16 +702,16 @@ private fun NowPlayingSheet(
                             val k = (sheet.width / w).coerceIn(0.3f, 1f)
                             scaleX = k; scaleY = k
                             transformOrigin = TransformOrigin(0f, 0f)
-                            alpha = motionA
+                            alpha = motionAlpha()
                             clip = true
                         },
                 ) {
                     Box(Modifier.fillMaxSize().background(base))
-                    if (url != null) key(url) {
+                    if (url != null) key(url, mo) {
                         MotionArtworkVideo(
                             url,
                             active = p.isPlaying && m < 0.5f && prog > 0.98f,
-                            onFirstFrame = { motionReady = true },
+                            onReadyChanged = { motionReady = it },
                             modifier = Modifier
                                 .offset { IntOffset(((w - vidW) / 2f).roundToInt(), vidTop.roundToInt()) }
                                 .wrapContentSize(Alignment.TopStart, unbounded = true)
@@ -878,6 +919,7 @@ private fun NowPlayingSheet(
                             },
                         ) { player.toggleLike(t) }
                     }
+                    val otherPlatforms = androidx.compose.ui.res.stringResource(R.string.playlist_other_platforms)
                     GlassCircle(
                         R.drawable.ic_more,
                         UiText.More(),
@@ -887,8 +929,9 @@ private fun NowPlayingSheet(
                         val t = track ?: return@GlassCircle
                         moreAnchor.open(
                             buildList {
-                                val own = player.ownPlaylists(t.source)
-                                if (own.isNotEmpty()) add(MorphMenuItem(UiText.AddToPlaylist(), R.drawable.ic_plus, children = own.take(12).map { pl -> MorphMenuItem(pl.name) { player.addToPlaylist(pl, t) } }))
+                                app.qsmusic.core.designsystem.component.playlistDestinationMenu(
+                                    t.source, player.playlistDestinations(), otherPlatforms,
+                                ) { playlist -> player.addToPlaylist(playlist, t) }?.let { add(it) }
                                 player.removablePlaylist(t)?.let { pl -> add(MorphMenuItem(UiText.RemoveFromPlaylist(), R.drawable.ic_trash, destructive = true) { player.removeFromPlaylist(pl, t) }) }
                                 add(MorphMenuItem(UiText.PlayNext(), R.drawable.ic_play_next) { player.playNext(t) })
                                 add(MorphMenuItem(UiText.AddToQueue(), R.drawable.ic_queue) { player.enqueue(t) })
@@ -904,9 +947,9 @@ private fun NowPlayingSheet(
                     }
                 }
 
-                if (!split && inlineSlot > 0.01f) {
+                if (showInlineLyric(split, inlineSlot, m)) {
                     LiveInlineLyric(
-                        textProvider = { inlineText },
+                        textProvider = { inlineText.value },
                         instant = previewing || !lyricMotion,
                         enabled = m < 0.5f,
                         onOpenLyrics = { mode = Mode.Lyrics },
@@ -1133,7 +1176,7 @@ private fun NowPlayingSheet(
             Box(
                 Modifier
                     .offset { IntOffset(art.left.roundToInt(), art.top.roundToInt()) }
-                    .graphicsLayer { alpha = 1f - motionA }
+                    .graphicsLayer { alpha = 1f - motionAlpha() }
                     .size(with(density) { art.width.coerceAtLeast(0f).toDp() }, with(density) { art.height.coerceAtLeast(0f).toDp() })
                     .shadow(
                         with(density) { lerpF(2f, 26f, prog * (1f - m) * (if (pausedShrink < 0.95f) 0.45f else 1f)).toDp() },
@@ -1160,11 +1203,11 @@ private fun NowPlayingSheet(
                 } else Modifier)
                 val cm = motion
                 if (cm != null && motionInCover) (cm.squareUrl ?: cm.tallUrl)?.let { u ->
-                    key(u) {
+                    key(u, cm) {
                         MotionArtworkVideo(
                             u,
                             active = p.isPlaying && m < 0.5f && prog > 0.98f,
-                            onFirstFrame = { motionReady = true },
+                            onReadyChanged = { motionReady = it },
                             modifier = Modifier
                                 .wrapContentSize(Alignment.TopStart, unbounded = true)
                                 .requiredSize(with(density) { bigSize.toDp() })
@@ -1172,7 +1215,7 @@ private fun NowPlayingSheet(
                                     val k = if (bigSize > 0f) art.width / bigSize else 1f
                                     scaleX = k; scaleY = k
                                     transformOrigin = TransformOrigin(0f, 0f)
-                                    alpha = coverMotionA
+                                    alpha = if (motionReady) motionFade.value * videoFactor else 0f
                                 },
                         )
                     }
@@ -1233,7 +1276,8 @@ private fun PlaybackClock(
         val heard = (audible?.now(now) ?: raw).let { if (state.durationMs > 0) minOf(it, state.durationMs) else it }
         position.longValue = heard
         visualTime.longValue = clock.update(now, audible?.at ?: state.sampledAt,
-            heard, state.isPlaying, state.durationMs, audible?.position ?: state.positionMs)
+            heard, state.isPlaying, state.durationMs, audible?.position ?: state.positionMs,
+            speed = if (audible != null) 1f else state.playbackSpeed)
     }
     if (!sample.isPlaying) SideEffect { tick(app.qsmusic.core.model.monotonicMs()) }
     LaunchedEffect(owner, playback, clock, sample.isPlaying, lyrics, followFrames) {
@@ -1585,10 +1629,13 @@ private fun GoToArtistRow(name: String, subtitle: String, onClick: () -> Unit) {
 
 private val InlineLyricHeight = 44.dp
 
+internal fun showInlineLyric(split: Boolean, slot: Float, pageOffset: Float): Boolean =
+    !split && slot > .01f && pageOffset < .5f
+
 @Composable
 private fun InlineLyric(text: String, instant: Boolean, modifier: Modifier = Modifier) {
     if (instant) {
-        InlineText(text, modifier, 0f)
+        InlineText(text, modifier) { 0f }
         return
     }
     AnimatedContent(
@@ -1604,12 +1651,12 @@ private fun InlineLyric(text: String, instant: Boolean, modifier: Modifier = Mod
         val blur by transition.animateFloat(transitionSpec = { tween(380) }, label = "inlineBlur") { state ->
             if (state == EnterExitState.Visible) 0f else 12f
         }
-        InlineText(line, Modifier, blur)
+        InlineText(line, Modifier) { blur }
     }
 }
 
 @Composable
-private fun InlineText(line: String, modifier: Modifier, blur: Float) {
+private fun InlineText(line: String, modifier: Modifier, blur: () -> Float) {
     Text(
         line,
         scope = "lyrics",
@@ -1622,7 +1669,7 @@ private fun InlineText(line: String, modifier: Modifier, blur: Float) {
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
-                val r = blur.dp.toPx()
+                val r = blur().dp.toPx()
                 renderEffect = if (r > 0.1f) BlurEffect(r, r, TileMode.Decal) else null
             },
     )
@@ -1668,10 +1715,10 @@ private fun LoadingStar() {
 
 @Composable
 private fun LikeStar(player: PlayerViewModel, source: app.qsmusic.core.model.Source) {
-    val targets by player.likeTargets.collectAsState()
-    val liked by player.liked.collectAsState()
+    val targets by player.likeTargets.collectAsStateWithLifecycle()
+    val liked by player.liked.collectAsStateWithLifecycle()
     val t = targets[source]
-    val reading by player.readingLikes.collectAsState()
+    val reading by player.readingLikes.collectAsStateWithLifecycle()
     val known = source in targets && source !in reading
     val ready by animateFloatAsState(if (known) 1f else 0f, tween(260, easing = FastOutSlowInEasing), label = "likeStarReady")
     val on = known && t != null && t.key in liked
@@ -1725,7 +1772,7 @@ private fun LyricOffsetBadge(player: PlayerViewModel, trackKey: String) {
 internal fun formatLyricOffset(ms: Long): String {
     val tenths = ms / 100L
     val sign = if (tenths > 0L) "+" else ""
-    return String.format("%s%.1fs", sign, tenths / 10.0)
+    return String.format(java.util.Locale.getDefault(), "%s%.1fs", sign, tenths / 10.0)
 }
 
 @Composable

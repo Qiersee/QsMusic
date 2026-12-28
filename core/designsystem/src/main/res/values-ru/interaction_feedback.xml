@@ -14,4 +14,5 @@
     <string name="help_unsupported">Смените источник или уменьшите качество.</string>
     <string name="help_parse">Загрузите трек заново или выберите другое качество.</string>
     <string name="help_unknown">Повторите загрузку. Если ошибка повторится, проверьте журнал и опишите действия в отзыве.</string>
+    <string name="playlist_other_platforms">Другие платформы</string>
 </resources>
