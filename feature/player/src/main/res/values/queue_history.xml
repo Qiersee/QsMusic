@@ -1,0 +1,5 @@
+<resources>
+    <string name="queue_history">Previous queues</string>
+    <string name="queue_history_empty">No previous queues</string>
+    <string name="queue_history_unavailable">Could not restore this queue. Reopen the menu and try again.</string>
+</resources>

@@ -6,17 +6,17 @@ import java.util.concurrent.atomic.AtomicInteger
 internal enum class Engine { Spotify, AppleMusic, Media3, Resolver, YouTube,
     SpotifyApi, SpotifyAuth, AppleMusicApi, YouTubeMusicApi, YouTubeStreams, QqMusicApi,
     NeteaseApi, QishuiApi, KugouApi, BilibiliApi, BilibiliSponsorBlock, LastFmClient,
-    SongRecognizer, OfflineDownloads, LyricsRepository, PlaybackService, FeedbackClient, TidalArtwork }
+    SongRecognizer, OfflineDownloads, LyricsRepository, PlaybackService, FeedbackClient, TidalArtwork, LyricAlignment }
 internal enum class Step {
     START, AUTH, WEBVIEW, BRIDGE, PAGE, SCRIPT, SDK, MEDIA_PERMISSION, CONNECT, CREDENTIAL,
     READY, DEVICE, COMMAND, FIRST_STATE, POSITION, PAUSE, RESUME, SEEK, STOP, RELEASE,
-    RENDERER, WATCHDOG, RETRY, MATCH, CALL_GUARD, BUFFERING, IDLE, ENDED, PLAYING, TRACK, RESOLVE, HTTP, STREAM, LOOKUP, SOCKET, HANDSHAKE, RESPONSE, KG_CONCEPT, KG_PLAY, KG_PRIV, KG_MOBILE
+    RENDERER, WATCHDOG, RETRY, MATCH, CALL_GUARD, BUFFERING, IDLE, ENDED, PLAYING, TRACK, RESOLVE, HTTP, STREAM, LOOKUP, SOCKET, HANDSHAKE, RESPONSE, KG_CONCEPT, KG_PLAY, KG_PRIV, KG_MOBILE, QS_PC, QS_ACCOUNT, QS_WEB
 }
 internal enum class ResultCode {
     BEGIN, OK, WAIT, CANCELLED, TIMEOUT, ERROR, SLOW, RATE_LIMIT, BLOCKED, DENIED, UNSUPPORTED,
     SCRIPT_FAILED, JS_FAILED, RENDERER_GONE, CONNECT_FAILED, ACCOUNT, AUTH_FAILED,
     INSUFFICIENT_SCOPE, SUBSCRIPTION, MARKET, INVALID_TOKEN,
-    PLAYBACK_FAILED, AUTOPLAY, NETWORK, DNS, TLS, SERVER, IO, DECODER, DRM, NOT_READY, UNAVAILABLE
+    PLAYBACK_FAILED, AUTOPLAY, NETWORK, DNS, TLS, SERVER, IO, DECODER, DRM, NOT_READY, UNAVAILABLE, PREVIEW, MISMATCH
 }
 
 internal class PlaybackTrace(private val engine: Engine) {

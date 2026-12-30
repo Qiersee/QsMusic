@@ -1,0 +1,8 @@
+<resources>
+    <string name="align_wifi">Wi-Fi 下临时缓存</string>
+    <string name="align_metered">计费网络下临时缓存</string>
+    <string name="align_temporary_hint">对于支持的平台，会临时缓存歌曲来生成逐字歌词，生成完成时候会自动删除歌曲缓存。</string>
+    <string name="align_incomplete">未能取到完整音频，请检查网络和可用空间</string>
+    <string name="align_network">暂无完整音频，请在端侧模型中检查临时缓存的网络设置</string>
+    <string name="align_decode">音频无法完整解码，请换个音质或使用本地音频</string>
+</resources>

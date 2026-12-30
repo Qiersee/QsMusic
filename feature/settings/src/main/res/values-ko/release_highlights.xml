@@ -1,15 +1,5 @@
 <resources>
-    <string-array name="release_highlights">
-        <item>주요 업데이트</item>
-        <item>더 다양하고 강력해진 음향 효과</item>
-        <item>재생 속도와 음높이 조절 지원</item>
-        <item>더 많은 플랫폼의 재생목록에 곡 추가</item>
-        <item>캐시 관리</item>
-        <item>앱 전반의 성능 개선</item>
-        <item>기타 개선 및 수정</item>
-        <item>전체 변경 사항 보기</item>
-        <item>확인</item>
-    </string-array>
+    <string name="close_changelog">확인</string>
     <string name="dim_single_track">대기열에 한 곡만 있으면 이전 및 다음 곡 버튼 비활성화</string>
     <string name="full_changelog">전체 변경 사항</string>
     <string name="about_changelog">업데이트 내역</string>

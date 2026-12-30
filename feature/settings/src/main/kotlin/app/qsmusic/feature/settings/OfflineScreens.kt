@@ -101,7 +101,7 @@ internal fun formatBytes(bytes: Long): String = when {
     else -> "0 MB"
 }
 
-private fun formatCacheSize(bytes: Long): String =
+internal fun formatCacheSize(bytes: Long): String =
     if (bytes in 1..1023) "$bytes B" else formatBytes(bytes)
 
 private fun folderName(uri: String?): String {
@@ -122,6 +122,7 @@ fun OfflineSettingsScreen(
     contentPadding: PaddingValues,
     onBack: () -> Unit,
     onOpenDownloads: () -> Unit,
+    onOpenMemories: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -173,7 +174,9 @@ fun OfflineSettingsScreen(
     }
     SettingsPage(UiText.CacheAndDownloads(), contentPadding, onBack) {
         SettingsGroup(title = UiText.ListenAndCache()) {
-            SettingsSwitchRow(UiText.CacheWhilePlaying(), settings.cacheEnabled, viewModel::setCacheEnabled, icon = R.drawable.ic_cache)
+            SettingAnchor("cache") {
+                SettingsSwitchRow(UiText.CacheWhilePlaying(), settings.cacheEnabled, viewModel::setCacheEnabled, icon = R.drawable.ic_cache)
+            }
             AnimatedVisibility(
                 settings.cacheEnabled,
                 enter = expandVertically(spring(dampingRatio = 0.9f, stiffness = 500f)) + fadeIn(tween(220, delayMillis = 60)),
@@ -192,21 +195,30 @@ fun OfflineSettingsScreen(
         }
         SettingsGroup(title = stringResource(SettingsR.string.cache_manage)) {
             val policy = CacheAge.entries.firstOrNull { it.days == settings.cacheRetentionDays } ?: CacheAge.Month
-            SettingsMenuRow(stringResource(SettingsR.string.cache_auto), policy, CacheAge.entries,
-                { ages[it.ordinal] }, viewModel::setCacheAge)
+            SettingAnchor("autoCache") {
+                SettingsMenuRow(stringResource(SettingsR.string.cache_auto), policy, CacheAge.entries,
+                    { ages[it.ordinal] }, viewModel::setCacheAge)
+            }
             SettingsDivider(false)
-            SettingsRow(UiText.CacheUsed(), value = when {
-                usage.busy || (usage.sizes.isEmpty() && !usage.failed) -> pending
-                usage.failed -> unavailable
-                else -> formatCacheSize(usage.total)
-            })
+            SettingAnchor("used") {
+                SettingsRow(UiText.CacheUsed(), value = when {
+                    usage.busy || (usage.sizes.isEmpty() && !usage.failed) -> pending
+                    usage.failed -> unavailable
+                    else -> formatCacheSize(usage.total)
+                })
+            }
             CacheGroup.entries.forEach { group ->
                 val bytes = usage.sizes[group]
                 val size = bytes?.let(::formatCacheSize) ?: "—"
                 SettingsDivider(false)
-                SettingsRow(categories[group.ordinal],
+                SettingsRow(if (group == CacheGroup.Lyrics) stringResource(SettingsR.string.lyric_memories)
+                    else categories[group.ordinal],
                     value = if (group == CacheGroup.Audio && settings.cacheEnabled) "$size / " + settings.cacheLimit.label else size,
-                    onClick = if (!usage.busy && bytes != null && bytes > 0L) ({ confirm = group.name }) else null,
+                    onClick = when {
+                        group == CacheGroup.Lyrics -> onOpenMemories
+                        !usage.busy && bytes != null && bytes > 0L -> ({ confirm = group.name })
+                        else -> null
+                    },
                 )
             }
             if (usage.failed) {
@@ -219,9 +231,13 @@ fun OfflineSettingsScreen(
             }
         }
         SettingsGroup(title = UiText.Downloads()) {
-            SettingsMenuRow(UiText.DownloadFormat(), settings.downloadFormat, DownloadFormat.entries, { it.label }, viewModel::setDownloadFormat, icon = R.drawable.ic_music_note, showCheck = false)
+            SettingAnchor("format") {
+                SettingsMenuRow(UiText.DownloadFormat(), settings.downloadFormat, DownloadFormat.entries, { it.label }, viewModel::setDownloadFormat, icon = R.drawable.ic_music_note, showCheck = false)
+            }
             SettingsDivider()
-            SettingsMenuRow(UiText.DownloadQuality(), settings.downloadQuality, AudioQuality.entries, { it.label }, viewModel::setDownloadQuality, icon = R.drawable.ic_stats)
+            SettingAnchor("download") {
+                SettingsMenuRow(UiText.DownloadQuality(), settings.downloadQuality, AudioQuality.entries, { it.label }, viewModel::setDownloadQuality, icon = R.drawable.ic_stats)
+            }
             SettingsDivider()
             val current: Location = settings.downloadDir?.let { Location.Current(it) } ?: Location.Default
             SettingsMenuRow(

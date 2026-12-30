@@ -1,0 +1,8 @@
+<resources>
+    <string name="align_wifi">Wi-Fi 下暫存</string>
+    <string name="align_metered">計量付費網路下暫存</string>
+    <string name="align_temporary_hint">對於支援的平台，會暫存歌曲來產生逐字歌詞，完成後會自動刪除暫存的歌曲。</string>
+    <string name="align_incomplete">未能取得完整音訊，請檢查網路和可用空間</string>
+    <string name="align_network">沒有完整音訊，請在裝置端模型中檢查暫存網路設定</string>
+    <string name="align_decode">無法完整解碼，請更換音質或使用本機音訊</string>
+</resources>

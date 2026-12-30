@@ -1,15 +1,5 @@
 <resources>
-    <string-array name="release_highlights">
-        <item>主要更新內容速覽</item>
-        <item>更多音效可供選擇，音效強度提升</item>
-        <item>支援倍速播放與變調</item>
-        <item>將音樂加入歌單時可選擇更多平台</item>
-        <item>快取管理</item>
-        <item>全方位效能最佳化</item>
-        <item>更多細節與修正</item>
-        <item>點按查看完整更新記錄</item>
-        <item>知道了</item>
-    </string-array>
+    <string name="close_changelog">知道了</string>
     <string name="dim_single_track">佇列僅一首歌時停用上一首與下一首</string>
     <string name="full_changelog">完整更新記錄</string>
     <string name="about_changelog">更新日誌</string>

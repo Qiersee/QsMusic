@@ -1,0 +1,8 @@
+<resources>
+    <string name="align_wifi">Wi-Fi で一時保存</string>
+    <string name="align_metered">従量制回線で一時保存</string>
+    <string name="align_temporary_hint">対応サービスでは、一時保存した音声を単語ごとの同期処理後に自動削除します。</string>
+    <string name="align_incomplete">曲全体を取得できません。通信と空き容量を確認してください</string>
+    <string name="align_network">端末内モデルで一時保存の通信設定を確認してください</string>
+    <string name="align_decode">音声をデコードできません。別の音質かローカル音源をお試しください</string>
+</resources>

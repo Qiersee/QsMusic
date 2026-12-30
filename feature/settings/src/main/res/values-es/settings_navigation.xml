@@ -1,0 +1,11 @@
+<resources>
+    <string name="search_options">Ajustes</string>
+    <string name="search_related">Páginas relacionadas</string>
+    <string name="search_player">Letras y reproductor</string>
+    <string name="lyrics_motion_group">Animación de letras</string>
+    <string name="lyrics_content_group">Contenido de letras</string>
+    <string name="lyrics_controls_group">Controles de reproducción</string>
+    <string name="volume_transitions">Volumen y transiciones</string>
+    <string name="queue_group">Cola de reproducción</string>
+    <string name="manual_gap_hint">Arrastra para ajustar el interlineado manualmente</string>
+</resources>

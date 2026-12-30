@@ -4,6 +4,10 @@ import app.qsmusic.core.model.*
 
 internal data class Boundary(val text: String, val start: Long, val end: Long)
 
+/** Use original lyrics only. A Japanese translation does not make the song Japanese. */
+fun Lyrics.supportsKanaReadings(): Boolean = lines.any { Timing.hasKana(it.text) } &&
+    (lines.size <= 800 || lines.asSequence().map { it.text }.distinct().take(801).count() <= 800)
+
 internal object Timing {
     private val han = Regex("""\p{sc=Han}""")
     private val latin = Regex("""[A-Za-z]+(?:['’][A-Za-z]+)*""")

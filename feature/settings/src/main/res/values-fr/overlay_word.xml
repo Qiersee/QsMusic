@@ -1,0 +1,6 @@
+<resources>
+    <string name="overlay_word_glow">Lueur par mot</string>
+    <string name="overlay_invert_text">Inverser le texte en mode clair</string>
+    <string name="overlay_invert_shadow">Inverser l’ombre en mode clair</string>
+    <string name="overlay_hide_in_app">Masquer les paroles flottantes dans QsMusic</string>
+</resources>

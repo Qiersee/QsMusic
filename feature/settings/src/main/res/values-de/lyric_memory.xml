@@ -1,0 +1,16 @@
+<resources>
+    <string name="lyric_remember">Wortzeiten speichern</string>
+    <string name="lyric_memories">Gespeicherte Wortzeiten</string>
+    <string name="lyric_hint">Bei automatischer Ausrichtung empfohlen. Gespeicherte Zeitangaben vermeiden erneute Downloads.</string>
+    <string name="lyric_search">Titel, Künstler oder Album</string>
+    <string name="lyric_total">Titel · %1$d · %2$s</string>
+    <string name="lyric_manage">Titel auswählen</string>
+    <string name="lyric_delete">Auswahl (%1$d) löschen und %2$s freigeben? Musik und Originaltexte bleiben erhalten.</string>
+    <string name="lyric_partial">Einige Einträge wurden geändert oder nicht gelöscht. Liste prüfen.</string>
+    <string name="lyric_empty">Keine Wortzeiten gespeichert</string>
+    <string name="lyric_legacy">Älterer Eintrag</string>
+    <string name="lyric_data">Zeitdaten</string>
+    <string name="lyric_counts">Zeilen %1$d · Zeitmarken %2$d · Übersetzungen %3$d</string>
+    <string name="lyric_saved">Gespeichert</string>
+    <string name="lyric_used">Zuletzt genutzt</string>
+</resources>

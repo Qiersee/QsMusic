@@ -57,6 +57,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -71,11 +73,12 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.qsmusic.core.designsystem.component.SettingsDivider
 import app.qsmusic.core.designsystem.component.SettingsGroup
-import app.qsmusic.core.designsystem.component.SettingsMenuRow
+import app.qsmusic.core.designsystem.component.QsSegmentedControl
 import app.qsmusic.core.designsystem.component.SettingsRow
 import app.qsmusic.core.designsystem.component.SettingsSwitchRow
 import app.qsmusic.core.designsystem.theme.Qs
 import app.qsmusic.core.model.LyricAlignment
+import app.qsmusic.core.model.floatingColors
 import kotlin.math.roundToInt
 
 private val FLOATING_LYRIC_COLORS = listOf(
@@ -98,18 +101,29 @@ fun FloatingLyricsScreen(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val overlay = rememberOverlayControl(settings.desktopLyrics) { viewModel.setDesktopLyrics(it) }
+    val liveRows = viewModel.floatingLyricsRows.collectAsStateWithLifecycle()
+    var sampleRows by remember { mutableStateOf<IntRange?>(null) }
+    val covered by remember(liveRows) {
+        androidx.compose.runtime.derivedStateOf {
+            val live = liveRows.value
+            val sample = sampleRows
+            live != null && sample != null && live.first <= sample.last && sample.first <= live.last
+        }
+    }
 
-    val isPresetColor = settings.floatingLyricColor in FLOATING_LYRIC_COLORS
+    val palette = settings.floatingColors(androidx.compose.foundation.isSystemInDarkTheme())
+    val isPresetColor = palette.text in FLOATING_LYRIC_COLORS
     var customPickerOpen by rememberSaveable { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
     if (customPickerOpen) {
-        ColorPickerSheet(UiText.OverlayTextColor(), settings.floatingLyricColor, true, { customPickerOpen = false }) {
-            viewModel.setFloatingLyricColor(it)
+        ColorPickerSheet(UiText.OverlayTextColor(), palette.text, true, { customPickerOpen = false }) {
+            viewModel.setFloatingLyricColor(palette.storeText(it))
             customPickerOpen = false
         }
     }
 
-    val textColor by animateColorAsState(Color(settings.floatingLyricColor), tween(180), label = "flColor")
+    val textColor by animateColorAsState(Color(palette.text), tween(180), label = "flColor")
+    val shadowColor by animateColorAsState(Color(palette.shadow), tween(180), label = "flShadow")
     val bgAlpha by animateFloatAsState(settings.floatingLyricBgAlpha, tween(160), label = "flAlpha")
     val widthFrac by animateFloatAsState(settings.floatingLyricWidthFrac, spring(dampingRatio = 0.85f, stiffness = 420f), label = "flWidth")
     val fontSp by animateFloatAsState(settings.floatingLyricFontSp, tween(140), label = "flFont")
@@ -124,6 +138,8 @@ fun FloatingLyricsScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                // Preserve the control positions when the real window covers the sample.
+                .then(if (covered) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier)
                 .clip(RoundedCornerShape(18.dp))
                 .background(if (Qs.colors.isDark) Color(0xFF1F2430) else Color(0xFFD6DCE8))
                 .padding(vertical = 22.dp, horizontal = 12.dp),
@@ -132,11 +148,15 @@ fun FloatingLyricsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth(widthFrac)
+                    .onGloballyPositioned { coordinates ->
+                        val y = coordinates.localToScreen(androidx.compose.ui.geometry.Offset.Zero).y
+                        if (y.isFinite()) sampleRows = y.roundToInt() until y.roundToInt() + coordinates.size.height
+                    }
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xFF121216).copy(alpha = bgAlpha))
+                    .background(Color(palette.background).copy(alpha = bgAlpha))
                     .border(
                         width = 0.8.dp,
-                        color = Color.White.copy(alpha = bgAlpha * 0.28f),
+                        color = Color(palette.edge).copy(alpha = bgAlpha * 0.28f),
                         shape = RoundedCornerShape(18.dp),
                     )
                     .padding(horizontal = 16.dp, vertical = padV),
@@ -152,7 +172,7 @@ fun FloatingLyricsScreen(
                     style = MaterialTheme.typography.bodyLarge.copy(
                         shadow = if (settings.floatingLyricShadow) {
                             androidx.compose.ui.graphics.Shadow(
-                                color = Color(settings.floatingLyricShadowColor),
+                                color = shadowColor,
                                 offset = androidx.compose.ui.geometry.Offset(0f, 3f),
                                 blurRadius = 8f,
                             )
@@ -164,7 +184,12 @@ fun FloatingLyricsScreen(
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = UiText.OverlayTranslationPreview(),
-                        color = textColor.copy(alpha = 0.8f),
+                        color = textColor.copy(alpha = textColor.alpha * 0.8f),
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            shadow = if (settings.floatingLyricShadow) androidx.compose.ui.graphics.Shadow(
+                                color = shadowColor, offset = androidx.compose.ui.geometry.Offset(0f, 1f), blurRadius = 3.5f
+                            ) else null
+                        ),
                         fontSize = (fontSp * 0.78f).coerceAtLeast(10f).sp,
                         textAlign = align,
                         maxLines = 1,
@@ -176,14 +201,26 @@ fun FloatingLyricsScreen(
         }
 
         SettingsGroup {
-            SettingsSwitchRow(
-                title = UiText.OverlayEnable(),
-                checked = overlay.enabled,
-                subtitle = if (overlay.needsPermission) UiText.OverlayPermission() else null,
-                onCheckedChange = overlay.change,
-            )
+            SettingAnchor("floating") {
+                SettingsSwitchRow(
+                    title = UiText.OverlayEnable(),
+                    checked = overlay.enabled,
+                    subtitle = if (overlay.needsPermission) UiText.OverlayPermission() else null,
+                    onCheckedChange = overlay.change,
+                )
+            }
             SettingsDivider(withIcon = false)
-            SettingsSwitchRow(UiText.OverlayLock(), settings.desktopLyricsLocked, viewModel::setDesktopLyricsLocked)
+            SettingAnchor("lock") {
+                SettingsSwitchRow(UiText.OverlayLock(), settings.desktopLyricsLocked, viewModel::setDesktopLyricsLocked)
+            }
+            SettingsDivider(withIcon = false)
+            SettingAnchor("hideInApp") {
+                SettingsSwitchRow(
+                    androidx.compose.ui.res.stringResource(R.string.overlay_hide_in_app),
+                    settings.hideLyricsInApp,
+                    viewModel::setHideLyricsInApp,
+                )
+            }
         }
 
         SettingsGroup(title = UiText.Appearance()) {
@@ -200,7 +237,7 @@ fun FloatingLyricsScreen(
                 ) {
                     Text(UiText.OverlayTextColor(), style = MaterialTheme.typography.bodyLarge, color = Qs.colors.label)
                     Text(
-                        String.format("#%06X", 0xFFFFFF and settings.floatingLyricColor),
+                        String.format("#%06X", 0xFFFFFF and palette.text),
                         style = MaterialTheme.typography.labelMedium,
                         color = Qs.colors.secondaryLabel,
                     )
@@ -208,11 +245,11 @@ fun FloatingLyricsScreen(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup()) {
                         FLOATING_LYRIC_COLORS.forEach { argb ->
-                            val selected = settings.floatingLyricColor == argb
+                            val selected = palette.text == argb
                             Box(Modifier.size(48.dp).qsFocusRing(CircleShape)
                                 .semantics { contentDescription = String.format("#%06X", argb and 0xffffff) }
                                 .selectable(selected, role = Role.RadioButton) {
-                                    if (!selected) { haptic.qsTap(); viewModel.setFloatingLyricColor(argb) }
+                                    if (!selected) { haptic.qsTap(); viewModel.setFloatingLyricColor(palette.storeText(argb)) }
                                 }, contentAlignment = Alignment.Center) {
                                 Box(Modifier.size(24.dp).clip(CircleShape).background(Color(argb))
                                     .border(if (selected) 2.dp else .8.dp,
@@ -227,33 +264,57 @@ fun FloatingLyricsScreen(
                         Box(Modifier.size(28.dp).background(Brush.sweepGradient(listOf(Color.Red, Color.Yellow,
                             Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)), CircleShape)
                             .padding(4.dp).background(if (isPresetColor) Qs.colors.secondaryBackground
-                                else Color(settings.floatingLyricColor), CircleShape))
+                                else Color(palette.text), CircleShape))
                     }
                 }
             }
+            SettingAnchor("invert") {
+                SettingsSwitchRow(androidx.compose.ui.res.stringResource(R.string.overlay_invert_text),
+                    settings.floatingInvertText, viewModel::setFloatingInvertText)
+            }
             SettingsDivider(withIcon = false)
-            SettingsMenuRow(
-                UiText.OverlayAlign(),
-                settings.floatingLyricAlign,
-                LyricAlignment.entries,
-                { it.label },
-                viewModel::setFloatingLyricAlign,
-            )
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                val alignments = LyricAlignment.entries
+                Text(UiText.OverlayAlign(), style = MaterialTheme.typography.bodyLarge, color = Qs.colors.label)
+                QsSegmentedControl(alignments.map { it.label }, alignments.indexOf(settings.floatingLyricAlign)) {
+                    viewModel.setFloatingLyricAlign(alignments[it])
+                }
+            }
             SettingsDivider(withIcon = false)
-            SettingsSwitchRow(UiText.OverlayShadow(), settings.floatingLyricShadow, viewModel::setFloatingLyricShadow)
+            SettingAnchor("sync") {
+                SettingsSwitchRow(UiText.WordLyrics(), settings.floatingWordSync, viewModel::setFloatingWordSync)
+            }
+            if (settings.floatingWordSync) {
+                SettingsDivider(withIcon = false)
+                SettingsSwitchRow(androidx.compose.ui.res.stringResource(R.string.overlay_word_glow),
+                    settings.floatingWordGlow, viewModel::setFloatingWordGlow)
+            }
+            SettingsDivider(withIcon = false)
+            SettingAnchor("shadow") {
+                SettingsSwitchRow(UiText.OverlayShadow(), settings.floatingLyricShadow, viewModel::setFloatingLyricShadow)
+            }
             AnimatedVisibility(
                 visible = settings.floatingLyricShadow,
                 enter = fadeIn(tween(160)) + expandVertically(spring(dampingRatio = 0.85f, stiffness = 420f)),
                 exit = fadeOut(tween(120)) + shrinkVertically(spring(dampingRatio = 0.95f, stiffness = 500f)),
             ) {
-                EffectColorRow(
-                    label = UiText.OverlayShadowColor(),
-                    selectedArgb = settings.floatingLyricShadowColor,
-                    onSelect = viewModel::setFloatingLyricShadowColor,
-                )
+                Column {
+                    EffectColorRow(
+                        label = UiText.OverlayShadowColor(),
+                        selectedArgb = palette.shadow,
+                        onSelect = { viewModel.setFloatingLyricShadowColor(palette.storeShadow(it)) },
+                    )
+                    SettingsSwitchRow(androidx.compose.ui.res.stringResource(R.string.overlay_invert_shadow),
+                        settings.floatingInvertShadow, viewModel::setFloatingInvertShadow)
+                }
             }
             SettingsDivider(withIcon = false)
-            SettingsSwitchRow(UiText.OverlayStroke(), settings.floatingLyricStroke, viewModel::setFloatingLyricStroke)
+            SettingAnchor("stroke") {
+                SettingsSwitchRow(UiText.OverlayStroke(), settings.floatingLyricStroke, viewModel::setFloatingLyricStroke)
+            }
             AnimatedVisibility(
                 visible = settings.floatingLyricStroke,
                 enter = fadeIn(tween(160)) + expandVertically(spring(dampingRatio = 0.85f, stiffness = 420f)),

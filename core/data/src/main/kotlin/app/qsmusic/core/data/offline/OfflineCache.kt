@@ -10,6 +10,12 @@ import androidx.media3.datasource.cache.CacheSpan
 import androidx.media3.datasource.cache.ContentMetadata
 import java.util.TreeSet
 import android.content.Context
+import app.qsmusic.core.data.alignment.TemporaryAudio
+import app.qsmusic.core.data.alignment.AlignmentNetworkDenied
+import app.qsmusic.core.data.log.ResultCode
+import app.qsmusic.core.data.log.Step
+import app.qsmusic.core.data.log.failureKind
+import kotlinx.coroutines.ensureActive
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
@@ -103,39 +109,70 @@ class OfflineCache @Inject constructor(
 
     private fun key(source: Source, id: String, q: AudioQuality) = "${source.name.lowercase()}/$id@${q.name}"
 
+    // CacheWriter blocks on a hole owned by the player, including while paused. Give the
+    // explicit fill its own slot. Only complete slots may be selected by a player/decoder.
+    private fun completeResource(source: Source, id: String, quality: AudioQuality): String? {
+        val base = key(source, id, quality)
+        val fill = fillResource(base)
+        return when {
+            cache.containsCompleteAudio(fill) -> fill
+            cache.containsCompleteAudio(base) -> base
+            else -> null
+        }
+    }
+
     fun cachedQuality(source: Source, id: String): AudioQuality? {
         if (!source.supportsCache) return null
         for (q in AudioQuality.entries.reversed()) {
-            val k = key(source, id, q)
-            if (cache.containsCompleteAudio(k)) return q
+            if (completeResource(source, id, q) != null) return q
         }
         return null
     }
 
-    internal fun alignmentInput(track: Track): android.media.MediaDataSource? {
-        val quality = cachedQuality(track.source, track.id) ?: return null
-        val spans = cache.getCachedSpans(key(track.source, track.id, quality)).toList()
-        val last = spans.lastOrNull() ?: return null
+    internal fun alignmentCopies(track: Track): List<String> {
+        if (!track.source.supportsCache) return emptyList()
+        return AudioQuality.entries.reversed().flatMap { quality ->
+            val base = key(track.source, track.id, quality)
+            listOf(fillResource(base), base).filter { cache.containsCompleteAudio(it) }
+        }
+    }
+
+    internal fun alignmentInput(resource: String): android.media.MediaDataSource? {
+        if (!cache.containsCompleteAudio(resource)) return null
+        val spans = cache.getCachedSpans(resource).toList()
+        val length = androidx.media3.datasource.cache.ContentMetadata.getContentLength(cache.getContentMetadata(resource))
+        if (length <= 0 || spans.isEmpty()) return null
         return object : android.media.MediaDataSource() {
-            override fun getSize(): Long = last.position + last.length
+            override fun getSize(): Long = length
             override fun close() = Unit
             override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
                 if (size == 0) return 0
-                val span = spans.lastOrNull { it.position <= position } ?: return -1
-                val start = position - span.position
-                if (start >= span.length) return -1
-                return java.io.RandomAccessFile(requireNotNull(span.file), "r").use { file ->
-                    file.seek(start)
-                    file.read(buffer, offset, minOf(size.toLong(), span.length - start).toInt())
+                if (position !in 0 until length) return -1
+                val wanted = minOf(size.toLong(), length - position).toInt()
+                var copied = 0
+                while (copied < wanted) {
+                    val at = position + copied
+                    val span = spans.lastOrNull { it.position <= at } ?: throw java.io.EOFException()
+                    val start = at - span.position
+                    if (start >= span.length) throw java.io.EOFException()
+                    val take = minOf((wanted - copied).toLong(), span.length - start).toInt()
+                    java.io.RandomAccessFile(requireNotNull(span.file), "r").use { file ->
+                        file.seek(start)
+                        file.readFully(buffer, offset + copied, take)
+                    }
+                    copied += take
                 }
+                return copied
             }
         }
     }
 
     fun isCached(track: Track): Boolean = cachedQuality(track.source, track.id) != null
 
-    private fun wanted(s: AppSettings): AudioQuality =
-        (if (s.cacheEnabled) s.cacheQuality else null) ?: settings.effectiveQuality(s)
+    private fun wanted(s: AppSettings, source: Source): AudioQuality {
+        val decision = settings.playbackQuality(s, source)
+        return cacheTier(decision.tier, decision.automatic || decision.manual, s.cacheEnabled, s.cacheQuality)
+    }
 
     private fun sourceOf(uri: Uri): Source? =
         if (uri.scheme != StreamResolver.SCHEME) null else Source.entries.firstOrNull { it.name.lowercase() == uri.host }
@@ -193,8 +230,7 @@ class OfflineCache @Inject constructor(
             }
             val decision = settings.playbackQuality(s, source)
             val manual = decision.tier.takeIf { decision.manual }
-            val want = if (decision.automatic || decision.manual || !s.cacheEnabled) decision.tier
-                else s.cacheQuality ?: decision.tier
+            val want = cacheTier(decision.tier, decision.automatic || decision.manual, s.cacheEnabled, s.cacheQuality)
             val lx = app.qsmusic.core.data.lx.LxSources
             lx.init(context)
             val continuing = dataSpec.position > 0 && external?.first == uri
@@ -238,7 +274,7 @@ class OfflineCache @Inject constructor(
             for ((index, q) in options.withIndex()) {
                 val tagged = dataSpec.buildUpon()
                     .setUri(uri.buildUpon().clearQuery().appendQueryParameter("q", q.name).appendQueryParameter("playback", "1").build())
-                    .setKey(key(source, id, q))
+                    .setKey(completeResource(source, id, q) ?: key(source, id, q))
                     .build()
                 val candidate = if (!s.cacheEnabled && q != have) {
                     plain
@@ -276,61 +312,65 @@ class OfflineCache @Inject constructor(
         }
     }
 
-    private var resolverFactory: DataSource.Factory? = null
+    @Volatile private var resolverFactory: DataSource.Factory? = null
 
     fun attach(upstream: DataSource.Factory) { resolverFactory = upstream }
 
     private val removing = mutableSetOf<String>()
 
+    fun cacheNow(track: Track, onFailure: () -> Unit = {}): Boolean =
+        beginFill(track, manual = true, onFailure = onFailure) != null
+
+    internal suspend fun awaitAlignmentCopy(track: Track) {
+        if (!isCached(track)) synchronized(this) { jobs[track.key] }?.join()
+    }
+
+    /** Use the normal resolver without writing to SimpleCache or changing the manual flag. */
+    internal suspend fun temporaryAlignmentCopy(
+        track: Track, file: java.io.RandomAccessFile, allowed: () -> Boolean, progress: (Int) -> Unit,
+    ) {
+        require(track.source.supportsCache)
+        val upstream = resolverFactory ?: throw CacheFillFailed()
+        val uri = StreamResolver.uriFor(track).buildUpon()
+            .appendQueryParameter("q", AudioQuality.Standard.name).appendQueryParameter("playback", "1")
+            .appendQueryParameter("alignment", "1").build()
+        val spec = DataSpec.Builder().setUri(uri).build()
+        val job = kotlinx.coroutines.currentCoroutineContext()
+        kotlinx.coroutines.runInterruptible(Dispatchers.IO) {
+            val source = upstream.createDataSource()
+            try {
+                if (!allowed()) throw AlignmentNetworkDenied()
+                val length = source.open(spec)
+                TemporaryAudio.copy(file, length, {
+                    job.ensureActive()
+                    allowed()
+                }, progress) { source.read(it, 0, it.size) }
+            } finally {
+                source.close()
+            }
+        }
+    }
+
     @Synchronized
-    fun cacheNow(track: Track, onFailure: () -> Unit = {}): Boolean {
-        if (track.key in removing) return false
-        val upstream = resolverFactory ?: return false
-        if (!track.source.supportsCache || track.key in jobs) return false
-        val q = wanted(current)
-        val uri = StreamResolver.uriFor(track).buildUpon().appendQueryParameter("q", q.name).build()
-        val spec = DataSpec.Builder().setUri(uri).setKey(key(track.source, track.id, q)).build()
+    private fun beginFill(track: Track, manual: Boolean, onFailure: () -> Unit): Job? {
+        if (track.key in removing || !track.source.supportsCache || track.key in jobs) return null
+        val upstream = resolverFactory ?: return null
+        val requested = wanted(current, track.source)
         synchronized(readers) { _caching.update { it + (track.key to 0f) } }
         val task = scope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
-            val resource = requireNotNull(spec.key)
-            // A streaming reader may own an open span. A non-blocking source can read past
-            // that hole without writing it. Never report success based on transferred bytes.
-            var progress = 0f
             val complete = kotlinx.coroutines.withTimeoutOrNull(300_000L) {
-                repeat(2) { attempt ->
-                    if (attempt > 0) kotlinx.coroutines.delay(850)
-                    try {
-                        if (cache.containsCompleteAudio(resource)) return@withTimeoutOrNull true
-                        val source = androidx.media3.datasource.cache.CacheDataSource.Factory()
-                            .setCache(cache).setUpstreamDataSourceFactory(upstream).createDataSourceForDownloading()
-                        val writer = CacheWriter(source, spec, null) { length, cached, _ ->
-                            if (isActive && length > 0) {
-                                val next = (cached.toFloat() / length).coerceIn(0f, .99f)
-                                if (next > progress) {
-                                    progress = next
-                                    _caching.update { it + (track.key to next) }
-                                }
-                            }
-                        }
-                        kotlinx.coroutines.runInterruptible { writer.cache() }
-                        if (cache.containsCompleteAudio(resource)) return@withTimeoutOrNull true
-                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        // A retry reuses existing spans and a fresh resolver.
-                    }
-                }
-                false
+                fill(track, requested, upstream)
             }
-            if (complete == true) {
-                // Automatic expiry must not turn "Cache now" into a short-lived stream.
+            if (complete == null) {
+                if (isActive) onFailure()
+            } else if (manual) {
                 try {
-                    cache.applyContentMetadataMutations(resource,
+                    cache.applyContentMetadataMutations(complete,
                         androidx.media3.datasource.cache.ContentMetadataMutations().set(manualFlag, 1L))
                 } catch (_: java.io.IOException) {
                     if (isActive) onFailure()
                 }
-            } else if (isActive) onFailure()
+            }
         }
         jobs[track.key] = task
         task.invokeOnCompletion {
@@ -340,7 +380,52 @@ class OfflineCache @Inject constructor(
             refresh()
         }
         task.start()
-        return true
+        return task
+    }
+
+    private suspend fun fill(track: Track, requested: AudioQuality, upstream: DataSource.Factory): String? {
+        val context = kotlinx.coroutines.currentCoroutineContext()
+        val trace = app.qsmusic.core.data.log.PlaybackTrace(app.qsmusic.core.data.log.Engine.OfflineDownloads)
+        val uri = StreamResolver.uriFor(track)
+        for (quality in playbackOptions(track.source, requested, 0L)) {
+            val resource = fillResource(key(track.source, track.id, quality))
+            val tagged = uri.buildUpon().appendQueryParameter("q", quality.name)
+                .appendQueryParameter("playback", "1").build()
+            val spec = DataSpec.Builder().setUri(tagged).setKey(resource).build()
+            for (attempt in 0..1) {
+                context.ensureActive()
+                if (attempt > 0) kotlinx.coroutines.delay(850)
+                try {
+                    completeResource(track.source, track.id, quality)?.let { return it }
+                    trace.mark(Step.STREAM, ResultCode.BEGIN, quality.ordinal)
+                    val source = androidx.media3.datasource.cache.CacheDataSource.Factory()
+                        .setCache(cache).setUpstreamDataSourceFactory(upstream).createDataSourceForDownloading()
+                    val writer = CacheWriter(source, spec, null) { length, cached, _ ->
+                        if (context.isActive && length > 0L) {
+                            val percent = (100 * cached.toDouble() / length).toInt().coerceIn(0, 99)
+                            val progress = percent / 100f
+                            if (_caching.value[track.key] != progress) {
+                                _caching.update { it + (track.key to progress) }
+                            }
+                        }
+                    }
+                    kotlinx.coroutines.runInterruptible { writer.cache() }
+                    if (cache.containsCompleteAudio(resource)) {
+                        trace.mark(Step.STREAM, ResultCode.OK, quality.ordinal)
+                        return resource
+                    }
+                    trace.mark(Step.STREAM, ResultCode.UNAVAILABLE, quality.ordinal)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    val empty = generateSequence<Throwable>(failure) { it.cause }.take(8).any { it is EmptyStream }
+                    trace.mark(Step.STREAM, if (empty) ResultCode.UNAVAILABLE else failureKind(failure), quality.ordinal)
+                    if (empty) break
+                    if (failure is app.qsmusic.core.data.player.StreamStatus && failure.status in 400..499) return null
+                }
+            }
+        }
+        return null
     }
 
     @Synchronized
@@ -351,7 +436,11 @@ class OfflineCache @Inject constructor(
         scope.launch(Dispatchers.IO) {
             try {
                 job?.join()
-                AudioQuality.entries.forEach { q -> cache.removeResource(key(track.source, track.id, q)) }
+                AudioQuality.entries.forEach { q ->
+                    val base = key(track.source, track.id, q)
+                    cache.removeResource(base)
+                    cache.removeResource(fillResource(base))
+                }
             } finally {
                 synchronized(this@OfflineCache) { removing.remove(track.key) }
                 refresh()
@@ -447,3 +536,5 @@ private class AdjustableLruEvictor(maxBytes: Long) : CacheEvictor {
         }
     }
 }
+
+internal class CacheFillFailed : java.io.IOException("Audio cache incomplete")

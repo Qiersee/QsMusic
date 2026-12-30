@@ -1,15 +1,5 @@
 <resources>
-    <string-array name="release_highlights">
-        <item>Neu in dieser Version</item>
-        <item>Mehr und intensivere Klangeffekte</item>
-        <item>Wiedergabetempo und Tonhöhe anpassen</item>
-        <item>Titel auf weiteren Plattformen zu Playlists hinzufügen</item>
-        <item>Cache verwalten</item>
-        <item>Bessere Leistung in der gesamten App</item>
-        <item>Weitere Verbesserungen und Korrekturen</item>
-        <item>Alle Änderungen ansehen</item>
-        <item>Verstanden</item>
-    </string-array>
+    <string name="close_changelog">Verstanden</string>
     <string name="dim_single_track">Bei nur einem Titel Vor und Zurück deaktivieren</string>
     <string name="full_changelog">Alle Änderungen</string>
     <string name="about_changelog">Änderungsprotokoll</string>

@@ -1,0 +1,11 @@
+<resources>
+    <string name="search_options">Настройки</string>
+    <string name="search_related">Связанные страницы</string>
+    <string name="search_player">Текст и плеер</string>
+    <string name="lyrics_motion_group">Анимация текста</string>
+    <string name="lyrics_content_group">Содержимое текста</string>
+    <string name="lyrics_controls_group">Управление воспроизведением</string>
+    <string name="volume_transitions">Громкость и переходы</string>
+    <string name="queue_group">Очередь воспроизведения</string>
+    <string name="manual_gap_hint">Перетащите для ручной настройки интервала</string>
+</resources>

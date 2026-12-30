@@ -1,0 +1,5 @@
+<resources>
+    <string name="queue_history">播放列表回退</string>
+    <string name="queue_history_empty">暂无可回退的列表</string>
+    <string name="queue_history_unavailable">暂时无法恢复此列表，请重新打开菜单后再试</string>
+</resources>

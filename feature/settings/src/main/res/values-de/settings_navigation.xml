@@ -1,0 +1,11 @@
+<resources>
+    <string name="search_options">Einstellungen</string>
+    <string name="search_related">Zugehörige Seiten</string>
+    <string name="search_player">Songtexte und Player</string>
+    <string name="lyrics_motion_group">Textanimation</string>
+    <string name="lyrics_content_group">Textinhalt</string>
+    <string name="lyrics_controls_group">Wiedergabesteuerung</string>
+    <string name="volume_transitions">Lautstärke und Übergänge</string>
+    <string name="queue_group">Warteschlange</string>
+    <string name="manual_gap_hint">Zum manuellen Anpassen des Zeilenabstands ziehen</string>
+</resources>

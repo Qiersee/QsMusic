@@ -45,7 +45,12 @@ data class PlaybackState(
 }
 
 @kotlinx.serialization.Serializable
-data class PlayContext(val label: String, val kind: PlayContextKind = PlayContextKind.Other, val sourceId: String? = null)
+data class PlayContext(
+    val label: String,
+    val kind: PlayContextKind = PlayContextKind.Other,
+    val sourceId: String? = null,
+    val albumOrder: Boolean = false,
+)
 
 @kotlinx.serialization.Serializable
 enum class PlayContextKind { Search, Playlist, Album, Artist, Daily, Recent, Liked, HeartMode, SmartDaily, SeaShuffle, PlatformDaily, PlatformQueue, Other }

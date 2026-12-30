@@ -1,0 +1,16 @@
+<resources>
+    <string name="lyric_remember">Remember word timing</string>
+    <string name="lyric_memories">Saved word timing</string>
+    <string name="lyric_hint">Recommended for automatic word timing. Reuse saved timings to avoid downloading the same audio again.</string>
+    <string name="lyric_search">Song, artist or album</string>
+    <string name="lyric_total">Tracks · %1$d · %2$s</string>
+    <string name="lyric_manage">Select tracks</string>
+    <string name="lyric_delete">Delete the selected timing data (%1$d)? This frees %2$s. Music and original lyrics will be kept.</string>
+    <string name="lyric_partial">Some entries changed or could not be deleted. Review the list.</string>
+    <string name="lyric_empty">No saved word timing yet</string>
+    <string name="lyric_legacy">Earlier recording</string>
+    <string name="lyric_data">Timing data</string>
+    <string name="lyric_counts">Lines %1$d · Time marks %2$d · Translations %3$d</string>
+    <string name="lyric_saved">Saved</string>
+    <string name="lyric_used">Last used</string>
+</resources>

@@ -329,8 +329,22 @@ private fun NowPlayingSheet(
         )
     }
     val lyrics = lyricsPane.lyrics
+    val lyricAnchor = rememberMorphAnchor()
+    val script = app.qsmusic.core.data.lyrics.lyricScript(
+        androidx.compose.ui.platform.LocalConfiguration.current.locales[0], settings.lyricScriptTarget,
+    )
+    val converting = settings.convertLyricScript
+    val displayLyrics = rememberLyricScript(lyrics, script.takeIf { converting }) {
+        app.qsmusic.core.model.PhoneNotices.show(UiText.ActionFailed(), app.qsmusic.core.model.PhoneNotices.Kind.Error)
+    }
+    val translated = remember(lyrics) { lyrics?.hasTranslation() == true }
+    val japanese = app.qsmusic.core.data.alignment.AlignmentModel.Japanese in modelState.installed
+    val kanaAvailable = remember(lyrics, japanese) { lyrics.kanaAvailable(japanese) }
+    androidx.compose.runtime.DisposableEffect(track?.key, currentLyricProvider, mode, translated, kanaAvailable, script, settings.showLyricOptions) {
+        onDispose { lyricAnchor.invalidate() }
+    }
     val showKana by player.alignment.showKana.collectAsStateWithLifecycle()
-    val kanaEnabled = showKana && app.qsmusic.core.data.alignment.AlignmentModel.Japanese in modelState.installed
+    val kanaEnabled = showKana && kanaAvailable
     var readings by remember(lyrics, kanaEnabled) { mutableStateOf(emptyMap<String, String>()) }
     LaunchedEffect(lyrics, kanaEnabled) {
         if (kanaEnabled) lyrics?.let { readings = player.alignment.readings(it) }
@@ -420,8 +434,8 @@ private fun NowPlayingSheet(
 
     val mRaw by animateFloatAsState(if (mode == Mode.Art) 0f else 1f, spring(dampingRatio = 0.94f, stiffness = 260f), label = "mode")
     val m = mRaw.coerceIn(0f, 1f)
-    val inlineTimeline = remember(lyrics, settings.inlineLyric) {
-        if (settings.inlineLyric) lyrics?.let(::InlineTimeline) else null
+    val inlineTimeline = remember(displayLyrics, settings.inlineLyric) {
+        if (settings.inlineLyric) displayLyrics?.let(::InlineTimeline) else null
     }
     val inlineText = remember(inlineTimeline, lyricPositionProvider) {
         derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) {
@@ -445,9 +459,13 @@ private fun NowPlayingSheet(
     // Drag down to dismiss. In lyrics / queue mode only the header drags; when tools/lyrics sheets are open, let them handle gestures.
     var lastTouch by remember { mutableLongStateOf(0L) }
     var controlsHidden by remember { mutableStateOf(false) }
-    LaunchedEffect(mode, split, p.isPlaying, lastTouch, overlayOpen, previewing) {
+    val lyricMenuOpen = lyricAnchor.isShowing
+    val hideWhenPaused = style.hidePausedLyricControls && track != null && !p.isBuffering && p.failure == null
+    LaunchedEffect(mode, split, p.isPlaying, hideWhenPaused, track?.key, lastTouch, overlayOpen, previewing, lyricMenuOpen) {
         controlsHidden = false
-        if (mode == Mode.Lyrics && !split && p.isPlaying && !overlayOpen && !previewing) {
+        if (mode == Mode.Lyrics && !split && (p.isPlaying || hideWhenPaused) &&
+            !overlayOpen && !previewing && !lyricMenuOpen
+        ) {
             delay(5000L)
             controlsHidden = true
         }
@@ -656,111 +674,121 @@ private fun NowPlayingSheet(
                     }
                 },
         ) {
-            // Keep the shared scene loaded but dispose its blur and audio-reactive draw loop
-            // while every pixel is covered. It is recreated before the first translucent frame.
-            if (!coveredByVideo) when (style.background) {
-                PlayerBackground.Black -> Box(Modifier.fillMaxSize().background(Color.Black))
-                PlayerBackground.Accent -> Box(Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(Color.Black, Qs.colors.accent, .52f), Color.Black))
-                ))
-                else -> AlbumBackdrop(
-                    albumScene,
-                    isPlaying = p.isPlaying,
-                    animated = style.background == PlayerBackground.Flow,
-                    modifier = Modifier
-                        .wrapContentSize(Alignment.TopStart, unbounded = true)
-                        .requiredSize(with(density) { w.toDp() }, with(density) { h.toDp() })
-                        .graphicsLayer {
-                            val k = (sheet.width / w).coerceIn(0.3f, 1f)
-                            scaleX = k; scaleY = k
-                            transformOrigin = TransformOrigin(0f, 0f)
-                        },
-                )
-            }
-            Box(Modifier.fillMaxSize().background(miniTint.copy(alpha = miniTint.alpha * (1f - smooth01(prog / 0.45f)))))
-            val mo = motion
-            if (mo != null && !motionInCover && (!hidden || retainVideo) && prog > 0.01f) {
-                val url = mo.tallUrl ?: mo.squareUrl
-                val baseH = if (url == mo.tallUrl) w * 4f / 3f else w
-                val subjectTop = if (url == mo.tallUrl) 0.155f else 0f
-                val subjectBottom = if (url == mo.tallUrl) 0.67f else 1f
-                val titleTopArt = bigRect.bottom + titleGap
-                val bandTop = artTopMin + with(density) { 6.dp.toPx() }
-                val bandBottom = titleTopArt - with(density) { 24.dp.toPx() }
-                val zoom = ((bandBottom - bandTop) / ((subjectBottom - subjectTop) * baseH)).coerceIn(1f, 1.3f)
-                val vidH = baseH * zoom
-                val vidW = w * zoom
-                val subjectH = (subjectBottom - subjectTop) * vidH
-                val vidTop = (bandTop + ((bandBottom - bandTop) - subjectH).coerceAtLeast(0f) / 2f - subjectTop * vidH)
-                    .coerceAtMost(bandBottom - subjectBottom * vidH)
-                val base = videoBase
-                Box(
-                    Modifier
-                        .wrapContentSize(Alignment.TopStart, unbounded = true)
-                        .requiredSize(with(density) { w.toDp() }, with(density) { h.toDp() })
-                        .graphicsLayer {
-                            val k = (sheet.width / w).coerceIn(0.3f, 1f)
-                            scaleX = k; scaleY = k
-                            transformOrigin = TransformOrigin(0f, 0f)
-                            alpha = motionAlpha()
-                            clip = true
-                        },
-                ) {
-                    Box(Modifier.fillMaxSize().background(base))
-                    if (url != null) key(url, mo) {
-                        MotionArtworkVideo(
-                            url,
-                            active = p.isPlaying && m < 0.5f && prog > 0.98f,
-                            onReadyChanged = { motionReady = it },
-                            modifier = Modifier
-                                .offset { IntOffset(((w - vidW) / 2f).roundToInt(), vidTop.roundToInt()) }
-                                .wrapContentSize(Alignment.TopStart, unbounded = true)
-                                .requiredSize(with(density) { vidW.toDp() }, with(density) { vidH.toDp() }),
-                        )
-                    }
+            // Only sample the background while the lyric button is visible. Never sample the button itself.
+            val lyricButtonAlpha by animateFloatAsState(
+                if (settings.showLyricOptions && mode == Mode.Lyrics && !controlsHidden) 1f else 0f,
+                tween(if (!lyricMotion) 0 else if (mode == Mode.Lyrics && controlsHidden) 460 else 180),
+                label = "lyricOptions",
+            )
+            val showLyricOptions = track != null && controlsHeight > 0 && lyricButtonAlpha > .01f
+            val lyricBackdrop = rememberLayerBackdrop()
+            Box(Modifier.fillMaxSize().then(if (showLyricOptions) Modifier.layerBackdrop(lyricBackdrop) else Modifier)) {
+                // Keep the shared scene loaded but dispose its blur and audio-reactive draw loop
+                // while every pixel is covered. It is recreated before the first translucent frame.
+                if (!coveredByVideo) when (style.background) {
+                    PlayerBackground.Black -> Box(Modifier.fillMaxSize().background(Color.Black))
+                    PlayerBackground.Accent -> Box(Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(Color.Black, Qs.colors.accent, .52f), Color.Black))
+                    ))
+                    else -> AlbumBackdrop(
+                        albumScene,
+                        isPlaying = p.isPlaying,
+                        animated = style.background == PlayerBackground.Flow,
+                        modifier = Modifier
+                            .wrapContentSize(Alignment.TopStart, unbounded = true)
+                            .requiredSize(with(density) { w.toDp() }, with(density) { h.toDp() })
+                            .graphicsLayer {
+                                val k = (sheet.width / w).coerceIn(0.3f, 1f)
+                                scaleX = k; scaleY = k
+                                transformOrigin = TransformOrigin(0f, 0f)
+                            },
+                    )
+                }
+                Box(Modifier.fillMaxSize().background(miniTint.copy(alpha = miniTint.alpha * (1f - smooth01(prog / 0.45f)))))
+                val mo = motion
+                if (mo != null && !motionInCover && (!hidden || retainVideo) && prog > 0.01f) {
+                    val url = mo.tallUrl ?: mo.squareUrl
+                    val baseH = if (url == mo.tallUrl) w * 4f / 3f else w
+                    val subjectTop = if (url == mo.tallUrl) 0.155f else 0f
+                    val subjectBottom = if (url == mo.tallUrl) 0.67f else 1f
+                    val titleTopArt = bigRect.bottom + titleGap
+                    val bandTop = artTopMin + with(density) { 6.dp.toPx() }
+                    val bandBottom = titleTopArt - with(density) { 24.dp.toPx() }
+                    val zoom = ((bandBottom - bandTop) / ((subjectBottom - subjectTop) * baseH)).coerceIn(1f, 1.3f)
+                    val vidH = baseH * zoom
+                    val vidW = w * zoom
+                    val subjectH = (subjectBottom - subjectTop) * vidH
+                    val vidTop = (bandTop + ((bandBottom - bandTop) - subjectH).coerceAtLeast(0f) / 2f - subjectTop * vidH)
+                        .coerceAtMost(bandBottom - subjectBottom * vidH)
+                    val base = videoBase
                     Box(
                         Modifier
-                            .offset { IntOffset(0, vidTop.roundToInt() - 1) }
-                            .fillMaxWidth()
-                            .height(56.dp)
-                            .background(Brush.verticalGradient(listOf(base, base.copy(alpha = 0f)))),
-                    )
-                    Box(
-                        Modifier
-                            .offset { IntOffset(0, (vidTop + vidH * 0.45f).roundToInt()) }
-                            .fillMaxWidth()
-                            .height(with(density) { (vidH * 0.5f).toDp() })
-                            .background(Brush.verticalGradient(listOf(Color.Transparent, base.copy(alpha = 0.7f), base))),
-                    )
-                    Box(
-                        Modifier
-                            .offset { IntOffset(0, (vidTop + vidH * 0.95f).roundToInt() - 2) }
-                            .fillMaxSize()
-                            .background(base),
-                    )
-                    val bright = base.luminance() > 0.55f
-                    if (bright) {
-                        val fadeTop = titleTopArt - with(density) { 110.dp.toPx() }
+                            .wrapContentSize(Alignment.TopStart, unbounded = true)
+                            .requiredSize(with(density) { w.toDp() }, with(density) { h.toDp() })
+                            .graphicsLayer {
+                                val k = (sheet.width / w).coerceIn(0.3f, 1f)
+                                scaleX = k; scaleY = k
+                                transformOrigin = TransformOrigin(0f, 0f)
+                                alpha = motionAlpha()
+                                clip = true
+                            },
+                    ) {
+                        Box(Modifier.fillMaxSize().background(base))
+                        if (url != null) key(url, mo) {
+                            MotionArtworkVideo(
+                                url,
+                                active = p.isPlaying && m < 0.5f && prog > 0.98f,
+                                onReadyChanged = { motionReady = it },
+                                modifier = Modifier
+                                    .offset { IntOffset(((w - vidW) / 2f).roundToInt(), vidTop.roundToInt()) }
+                                    .wrapContentSize(Alignment.TopStart, unbounded = true)
+                                    .requiredSize(with(density) { vidW.toDp() }, with(density) { vidH.toDp() }),
+                            )
+                        }
                         Box(
                             Modifier
-                                .offset { IntOffset(0, fadeTop.roundToInt()) }
+                                .offset { IntOffset(0, vidTop.roundToInt() - 1) }
+                                .fillMaxWidth()
+                                .height(56.dp)
+                                .background(Brush.verticalGradient(listOf(base, base.copy(alpha = 0f)))),
+                        )
+                        Box(
+                            Modifier
+                                .offset { IntOffset(0, (vidTop + vidH * 0.45f).roundToInt()) }
+                                .fillMaxWidth()
+                                .height(with(density) { (vidH * 0.5f).toDp() })
+                                .background(Brush.verticalGradient(listOf(Color.Transparent, base.copy(alpha = 0.7f), base))),
+                        )
+                        Box(
+                            Modifier
+                                .offset { IntOffset(0, (vidTop + vidH * 0.95f).roundToInt() - 2) }
                                 .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        0f to Color.Black.copy(alpha = 0f),
-                                        0.2f to Color.Black.copy(alpha = 0.26f),
-                                        0.5f to Color.Black.copy(alpha = 0.36f),
-                                        1f to Color.Black.copy(alpha = 0.42f),
+                                .background(base),
+                        )
+                        val bright = base.luminance() > 0.55f
+                        if (bright) {
+                            val fadeTop = titleTopArt - with(density) { 110.dp.toPx() }
+                            Box(
+                                Modifier
+                                    .offset { IntOffset(0, fadeTop.roundToInt()) }
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            0f to Color.Black.copy(alpha = 0f),
+                                            0.2f to Color.Black.copy(alpha = 0.26f),
+                                            0.5f to Color.Black.copy(alpha = 0.36f),
+                                            1f to Color.Black.copy(alpha = 0.42f),
+                                        ),
                                     ),
-                                ),
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(with(density) { (statusTop + 90.dp.toPx()).toDp() })
+                                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = if (bright) 0.4f else 0.32f), Color.Transparent))),
                         )
                     }
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(with(density) { (statusTop + 90.dp.toPx()).toDp() })
-                            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = if (bright) 0.4f else 0.32f), Color.Transparent))),
-                    )
                 }
             }
             // Lay out at the final size while the card is still growing, so nothing reflows.
@@ -919,6 +947,9 @@ private fun NowPlayingSheet(
                             },
                         ) { player.toggleLike(t) }
                     }
+                    val historyLabel = androidx.compose.ui.res.stringResource(app.qsmusic.feature.player.R.string.queue_history)
+                    val emptyHistory = androidx.compose.ui.res.stringResource(app.qsmusic.feature.player.R.string.queue_history_empty)
+                    val restoreFailed = androidx.compose.ui.res.stringResource(app.qsmusic.feature.player.R.string.queue_history_unavailable)
                     val otherPlatforms = androidx.compose.ui.res.stringResource(R.string.playlist_other_platforms)
                     GlassCircle(
                         R.drawable.ic_more,
@@ -935,6 +966,25 @@ private fun NowPlayingSheet(
                                 player.removablePlaylist(t)?.let { pl -> add(MorphMenuItem(UiText.RemoveFromPlaylist(), R.drawable.ic_trash, destructive = true) { player.removeFromPlaylist(pl, t) }) }
                                 add(MorphMenuItem(UiText.PlayNext(), R.drawable.ic_play_next) { player.playNext(t) })
                                 add(MorphMenuItem(UiText.AddToQueue(), R.drawable.ic_queue) { player.enqueue(t) })
+                                val version = player.queueVersion.value
+                                val history = player.previousQueues
+                                add(
+                                    MorphMenuItem(
+                                        historyLabel,
+                                        R.drawable.ic_history,
+                                        enabled = history.isNotEmpty(),
+                                        value = emptyHistory.takeIf { history.isEmpty() },
+                                        disabledReason = emptyHistory.takeIf { history.isEmpty() },
+                                        children = history.map { entry ->
+                                            val title = entry.name.ifBlank { entry.song }
+                                            val detail = listOf(UiText.SongCount(entry.count), entry.song.takeUnless { it == title })
+                                                .filterNotNull().joinToString(" · ")
+                                            MorphMenuItem(title, value = detail) {
+                                                player.restoreQueue(entry.id, version, restoreFailed)
+                                            }
+                                        },
+                                    ),
+                                )
                                 trackActions?.let { a -> if (a.canDownload(t)) add(MorphMenuItem(UiText.Download(), R.drawable.ic_download) { a.download(listOf(t)) }) }
                                 add(MorphMenuItem(UiText.Share(), R.drawable.ic_share) {
                                     val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, player.shareText(t))
@@ -982,19 +1032,18 @@ private fun NowPlayingSheet(
                             when (pane) {
                                 Mode.Lyrics -> androidx.compose.runtime.CompositionLocalProvider(
                                     app.qsmusic.core.designsystem.theme.LocalFontScope provides "lyrics",
-                                    LocalDensity provides androidx.compose.ui.unit.Density(
-                                        density.density, density.fontScale * style.lyricSize / 100f,
-                                    ),
+                                    LocalDensity provides if (lyrics?.lines.isNullOrEmpty()) density
+                                        else LyricDensity(density, style.lyricSize / 100f),
                                 ) {
                                     AppleLyrics(
-                                        lineGap = style.lineGap,
+                                        lineGap = style.lyricGapDp(settings.personalization.display.size) / 2f,
                                         letterLyrics = settings.letterLyrics,
                                         effects = settings.lyricEffects,
                                         motionAllowed = lyricMotion,
                                         sweep = settings.lyricSweep,
                                         rebound = settings.lyricRebound,
                                         powerSaving = settings.powerSaving,
-                                        lyrics = lyrics,
+                                        lyrics = displayLyrics,
                                         positionProvider = lyricPositionProvider,
                                         scrubbing = previewing,
                                         readings = readings,
@@ -1012,6 +1061,30 @@ private fun NowPlayingSheet(
                             }
                         }
                     }
+                }
+
+                if (showLyricOptions) {
+                    val available = settings.showLyricOptions && mode == Mode.Lyrics && !controlsHidden && !overlayOpen &&
+                        controlsAlpha >= .98f && lyricButtonAlpha >= .98f
+                    LyricOptionsButton(
+                        modifier = Modifier.align(Alignment.BottomEnd)
+                            .windowInsetsPadding(nav.only(WindowInsetsSides.Right))
+                            .padding(end = with(density) { pad.toDp() - 8.dp })
+                            .offset { IntOffset(0, -controlsHeight) }
+                            .graphicsLayer {
+                                alpha = lyricButtonAlpha * m
+                                translationY = size.height * (1f - controlsAlpha)
+                            }
+                            .then(if (available) Modifier else Modifier.clearAndSetSemantics { }),
+                        backdrop = lyricBackdrop, anchor = lyricAnchor, enabled = available, hasLyrics = !lyrics?.lines.isNullOrEmpty(),
+                        script = script, converting = converting, hasTranslation = translated,
+                        showTranslation = settings.showTranslation,
+                        motion = lyricMotion, kanaChecked = showKana.takeIf { kanaAvailable },
+                        toggleKana = { player.alignment.setKana(!showKana) },
+                        openVocals = { openTools(ToolPage.Vocal) },
+                        toggleScript = player::toggleLyricConversion,
+                        toggleTranslation = { player.setTranslationVisible(!settings.showTranslation) },
+                    )
                 }
 
                 // Bottom controls: progress + quality badge, transport, volume, lyrics / tools / queue.

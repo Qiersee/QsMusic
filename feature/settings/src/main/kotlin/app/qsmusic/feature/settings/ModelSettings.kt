@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringArrayResource
+import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -29,7 +30,7 @@ class AlignmentSettingsViewModel @Inject constructor(
 
 @Composable
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-fun ModelSettings(padding: PaddingValues, back: () -> Unit) {
+fun ModelSettings(padding: PaddingValues, back: () -> Unit, openMemories: () -> Unit) {
     val vm = hiltViewModel<AlignmentSettingsViewModel>()
     val labels = stringArrayResource(app.qsmusic.core.data.R.array.alignment_labels)
     val context = LocalContext.current
@@ -37,6 +38,8 @@ fun ModelSettings(padding: PaddingValues, back: () -> Unit) {
     val status by vm.models.status.collectAsStateWithLifecycle()
     val kana by vm.engine.showKana.collectAsStateWithLifecycle()
     val automatic by vm.engine.automatic.collectAsStateWithLifecycle()
+    val keep by vm.engine.rememberTimings.collectAsStateWithLifecycle()
+    val network by vm.engine.temporaryNetwork.collectAsStateWithLifecycle()
     val preferUltra by vm.vocal.preferUltra.collectAsStateWithLifecycle()
     var selected by rememberSaveable { mutableStateOf<AlignmentModel?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -47,8 +50,32 @@ fun ModelSettings(padding: PaddingValues, back: () -> Unit) {
     val runtimeLabels = stringArrayResource(app.qsmusic.core.data.R.array.engine_labels)
 
     SettingsPage(labels[0], padding, back) {
-        SettingsGroup(title = UiText.WordLyrics(), footer = labels[9]) {
-            SettingsSwitchRow(labels[8], automatic, vm.engine::setAutomatic)
+        SettingsGroup(title = UiText.WordLyrics(), footer = stringResource(app.qsmusic.core.data.R.string.align_temporary_hint)) {
+            SettingAnchor("generate") {
+                SettingsSwitchRow(labels[8], automatic, vm.engine::setAutomatic)
+            }
+            SettingsDivider(false)
+            SettingAnchor("temporaryWifi") {
+                SettingsSwitchRow(stringResource(app.qsmusic.core.data.R.string.align_wifi), network.wifi, {
+                    vm.engine.setTemporaryNetwork(network.copy(wifi = it))
+                })
+            }
+            SettingsDivider(false)
+            SettingAnchor("metered") {
+                SettingsSwitchRow(stringResource(app.qsmusic.core.data.R.string.align_metered), network.metered, {
+                    vm.engine.setTemporaryNetwork(network.copy(metered = it))
+                })
+            }
+        }
+
+        SettingsGroup(footer = stringResource(R.string.lyric_hint)) {
+            SettingAnchor("remember") {
+                SettingsSwitchRow(stringResource(R.string.lyric_remember), keep, vm.engine::setRememberTimings)
+            }
+            SettingsDivider(false)
+            SettingAnchor("memories") {
+                SettingsRow(stringResource(R.string.lyric_memories), onClick = openMemories)
+            }
         }
 
         val activeModels = AlignmentModel.entries.filter { !it.legacy }

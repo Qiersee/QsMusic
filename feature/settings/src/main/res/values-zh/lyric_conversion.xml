@@ -1,0 +1,10 @@
+<resources>
+    <string name="show_lyric_options">显示歌词设置按钮</string>
+    <string name="lyric_script_target">简繁体歌词转换</string>
+    <string-array name="lyric_script_targets">
+        <item>不转换</item>
+        <item>转换为简体</item>
+        <item>转换为繁体</item>
+        <item>转换为App语言</item>
+    </string-array>
+</resources>

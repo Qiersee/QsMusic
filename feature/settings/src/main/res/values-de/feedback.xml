@@ -22,7 +22,7 @@
     <string name="feedback_developer">Entwickler</string>
     <string name="feedback_you">Ich</string>
     <string name="feedback_limit">Limit erreicht</string>
-    <string name="core_title">QsmCore ist jetzt unabhängig von QsMusic</string>
-    <string name="core_body">Mit unserem Kern kannst du deinen eigenen Musikplayer für weitere Plattformen entwickeln.</string>
-    <string name="core_link">Auf GitHub ansehen</string>
+
+
+
 </resources>

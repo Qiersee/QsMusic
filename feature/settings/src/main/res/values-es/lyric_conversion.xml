@@ -1,0 +1,10 @@
+<resources>
+    <string name="show_lyric_options">Mostrar botón de ajustes de letras</string>
+    <string name="lyric_script_target">Conversión de letras en chino</string>
+    <string-array name="lyric_script_targets">
+        <item>No convertir</item>
+        <item>Chino simplificado</item>
+        <item>Chino tradicional</item>
+        <item>Idioma de la app</item>
+    </string-array>
+</resources>

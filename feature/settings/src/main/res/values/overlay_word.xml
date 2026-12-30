@@ -1,0 +1,6 @@
+<resources>
+    <string name="overlay_word_glow">Word glow</string>
+    <string name="overlay_invert_text">Invert text in light mode</string>
+    <string name="overlay_invert_shadow">Invert shadow in light mode</string>
+    <string name="overlay_hide_in_app">Hide floating lyrics in QsMusic</string>
+</resources>

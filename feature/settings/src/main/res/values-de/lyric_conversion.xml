@@ -1,0 +1,10 @@
+<resources>
+    <string name="show_lyric_options">Taste für Liedtexteinstellungen anzeigen</string>
+    <string name="lyric_script_target">Chinesische Liedtexte</string>
+    <string-array name="lyric_script_targets">
+        <item>Nicht umwandeln</item>
+        <item>Kurzzeichen</item>
+        <item>Langzeichen</item>
+        <item>App-Sprache</item>
+    </string-array>
+</resources>

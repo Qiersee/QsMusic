@@ -1,6 +1,13 @@
 package app.qsmusic.feature.player
 
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -58,8 +65,31 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 @Composable
+private fun Supplement(text: String?, animate: Boolean, content: @Composable (String) -> Unit) {
+    if (!animate) {
+        if (text != null) content(text)
+        return
+    }
+    // Preserve the last reading while its slot collapses, even after the model is disabled.
+    var previous by remember { mutableStateOf(text) }
+    if (text != null && text != previous) SideEffect { previous = text }
+    val visibility = remember { androidx.compose.animation.core.MutableTransitionState(text != null) }
+    visibility.targetState = text != null
+    if (previous == null && text == null) return
+    AnimatedVisibility(
+        visibleState = visibility,
+        enter = fadeIn(tween(190)) + expandVertically(tween(250), expandFrom = Alignment.Top) +
+            slideInVertically(tween(220)) { it / 5 },
+        exit = fadeOut(tween(135)) + shrinkVertically(tween(205), shrinkTowards = Alignment.Top) +
+            slideOutVertically(tween(175)) { -it / 6 },
+    ) {
+        content(text ?: previous.orEmpty())
+    }
+}
+
+@Composable
 internal fun AppleLyrics(
-    lineGap: Int,
+    lineGap: Float,
     scrubbing: Boolean,
     letterLyrics: Boolean,
     effects: Boolean,
@@ -79,7 +109,19 @@ internal fun AppleLyrics(
     paneState: LyricsPaneState? = null,
     onManualMatch: (() -> Unit)? = null,
 ) {
-    val activeLyrics = paneState?.lyrics ?: lyrics
+    // Swap the text at minimum opacity. The list, gesture state and playback clock stay alive.
+    val requested = lyrics ?: paneState?.lyrics
+    val original = paneState?.lyrics ?: requested
+    var presented by remember(original) { mutableStateOf(requested) }
+    val reveal = remember(original) { Animatable(1f) }
+    val animateText = motionAllowed && !powerSaving && !scrubbing
+    LaunchedEffect(requested, animateText) {
+        if (animateText && presented != requested) reveal.animateTo(.08f, tween(120))
+        presented = requested
+        if (!animateText) reveal.snapTo(1f)
+        else if (reveal.value < 1f) reveal.animateTo(1f, tween(215))
+    }
+    val activeLyrics = presented
     val isLoading = (paneState?.loading == true && activeLyrics?.lines.isNullOrEmpty()) ||
         (paneState == null && activeLyrics == null)
     if (isLoading) {
@@ -133,19 +175,43 @@ internal fun AppleLyrics(
         }
         return
     }
+    val displayReadings = remember(readings, original, activeLyrics) {
+        if (readings.isEmpty() || original == null || original === activeLyrics) readings
+        else buildMap {
+            activeLyrics.lines.forEachIndexed { i, line ->
+                original.lines.getOrNull(i)?.text?.let(readings::get)?.let { put(line.text, it) }
+            }
+        }
+    }
+    val textTransition = Modifier.graphicsLayer {
+        alpha = reveal.value
+        translationY = (1f - alpha) * 4.dp.toPx()
+        val radius = (1f - alpha) * 3.dp.toPx()
+        renderEffect = if (Build.VERSION.SDK_INT >= 31 && radius > .1f) BlurEffect(radius, radius) else null
+    }
     if (activeLyrics.untimed) {
         val align = when (alignment) {
             LyricAlignment.Start -> TextAlign.Start
             LyricAlignment.Center -> TextAlign.Center
             LyricAlignment.End -> TextAlign.End
         }
-        key(activeLyrics) {
-            LazyColumn(Modifier.fillMaxSize(), userScrollEnabled = interactive,
+        key(original) {
+            LazyColumn(Modifier.fillMaxSize().then(textTransition), userScrollEnabled = interactive,
                 contentPadding = PaddingValues(start = 26.dp, end = 26.dp, top = 24.dp, bottom = bottomInset + 32.dp),
-                verticalArrangement = Arrangement.spacedBy(lineGap.coerceAtLeast(6).dp)) {
+                verticalArrangement = Arrangement.spacedBy((2f * lineGap).dp)) {
                 itemsIndexed(activeLyrics.lines) { _, line ->
-                    Text(line.text, scope = "lyrics", color = Color.White, fontSize = 23.sp,
-                        textAlign = align, modifier = Modifier.fillMaxWidth())
+                    Column(Modifier.fillMaxWidth()) {
+                        Text(line.text, scope = "lyrics", color = Color.White, fontSize = 23.sp,
+                            textAlign = align, modifier = Modifier.fillMaxWidth())
+                        Supplement(displayReadings[line.text], animateText) { reading ->
+                            Text(reading, scope = "lyrics", color = Color.White.copy(.82f),
+                                fontSize = 16.sp, textAlign = align, modifier = Modifier.fillMaxWidth())
+                        }
+                        Supplement(line.translation?.takeIf { showTranslation && it.isNotBlank() }, animateText) { text ->
+                            Text(text, scope = "lyrics", color = Color.White.copy(.72f),
+                                fontSize = 16.sp, textAlign = align, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
                 }
             }
         }
@@ -162,7 +228,7 @@ internal fun AppleLyrics(
     val preferred = timeline.highlightIn(interval)
     val list = rememberLazyListState(initialFirstVisibleItemIndex = current.coerceAtLeast(0))
     val dragging by list.interactionSource.collectIsDraggedAsState()
-    var browsing by remember(timeline) { mutableStateOf(false) }
+    var browsing by remember(original) { mutableStateOf(false) }
     val scrolling by remember(list) { derivedStateOf { list.isScrollInProgress } }
     LaunchedEffect(dragging, scrubbing, scrolling) {
         if (scrubbing) browsing = false
@@ -274,6 +340,7 @@ internal fun AppleLyrics(
             state = list,
             userScrollEnabled = interactive,
             modifier = Modifier.fillMaxWidth().height(viewport)
+                .then(textTransition)
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .fadeEdges(),
             contentPadding = PaddingValues(top = anchor, bottom = (viewport - anchor).coerceAtLeast(0.dp)),
@@ -295,13 +362,15 @@ internal fun AppleLyrics(
                 )
                 val clear = scrubbing || settling || free
                 val blur by animateFloatAsState(
-                    if (depth == null || clear || active) 0f else min(distance, 5) * 1.2f,
+                    if (depth == null || clear || active) 0f else lyricDepthDp(distance, after),
                     tween(when {
                         !motionAllowed -> 0
                         clear -> 115
-                        active -> 145
+                        active -> 195
+                        after -> 465
                         else -> 420
-                    }), label = "lyricDepth",
+                    }, easing = androidx.compose.animation.core.CubicBezierEasing(.22f, .65f, .28f, 1f)),
+                    label = "lyricDepth",
                 )
                 val presence by animateFloatAsState(
                     if (active) 1f else 0f,
@@ -377,12 +446,6 @@ internal fun AppleLyrics(
                         }
                         val rolling = elastic && !free && distance <= 1
                         val waveModifier = Modifier.lyricWave(rolling, bounds, weight, { wave }, { travel.value / 600f })
-                        val secondary = if (!rolling) Modifier else Modifier.graphicsLayer {
-                            val curve = wave
-                            val t = travel.value / 600f
-                            scaleY = if (curve == null) 1f else
-                                1f + weight * curve.strain(t, .55f)
-                        }
                         Column(Modifier.fillMaxWidth()) {
                             cue.label?.takeIf { squeeze < .999f }?.let { speaker ->
                                 val labelSpace = with(LocalDensity.current) { 16.sp.toDp() + 3.dp }
@@ -399,17 +462,23 @@ internal fun AppleLyrics(
                             }
                             VocalText(cue, active, positionProvider, { presence }, letterLyrics, sweep && motionAllowed,
                                 effects, motion, powerSaving, bounds, waveModifier, onWrap)
-                            readings[line.text]?.let { reading ->
+                            Supplement(displayReadings[line.text], animateText) { reading ->
+                                val readingBounds = remember { WaveBounds() }
                                 Text(reading, color = Color.White.copy(alpha = .82f), fontSize = 16.sp,
                                     lineHeight = 21.sp, fontWeight = FontWeight.Medium, textAlign = align,
-                                    modifier = Modifier.fillMaxWidth().then(secondary).padding(top = 3.dp))
+                                    onTextLayout = readingBounds::measureText,
+                                    modifier = Modifier.fillMaxWidth().padding(top = 3.dp)
+                                        .lyricWave(rolling, readingBounds, weight, { wave }, { travel.value / 600f }))
                             }
-                            if (showTranslation) line.translation?.let { translation ->
+                            Supplement(line.translation?.takeIf { showTranslation && it.isNotBlank() }, animateText) { translation ->
+                                val translationBounds = remember { WaveBounds() }
                                 Text(translation, color = Color.White.copy(alpha = .72f),
                                     fontSize = if (cue.backing) 15.sp else 18.sp,
                                     lineHeight = if (cue.backing) 20.sp else 24.sp,
                                     fontWeight = FontWeight.SemiBold, textAlign = align,
-                                    modifier = Modifier.fillMaxWidth().then(secondary).padding(top = 4.dp))
+                                    onTextLayout = translationBounds::measureText,
+                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                                        .lyricWave(rolling, translationBounds, weight, { wave }, { travel.value / 600f }))
                             }
                         }
                     }
@@ -451,13 +520,18 @@ private fun LazyListState.relativeCenter(index: Int): Float {
         (info.viewportEndOffset - info.viewportStartOffset).coerceAtLeast(1)
 }
 
+internal fun lyricDepthDp(distance: Int, upcoming: Boolean): Float {
+    val rows = distance.coerceIn(0, 5)
+    return if (upcoming) rows * 1.45f + (if (rows > 0) .35f else 0f) else rows * 1.2f
+}
+
 private class LyricDepth(private val density: Float) {
-    private val effects = arrayOfNulls<RenderEffect>(31)
+    private val effects = arrayOfNulls<RenderEffect>(81)
 
     fun effect(dp: Float): RenderEffect? {
-        val step = (dp * 5).roundToInt().coerceIn(effects.indices)
+        val step = (dp * 10).roundToInt().coerceIn(effects.indices)
         if (step == 0) return null
-        val radius = step * .2f * density
+        val radius = step * .1f * density
         return effects[step] ?: BlurEffect(radius, radius, TileMode.Decal).also { effects[step] = it }
     }
 }

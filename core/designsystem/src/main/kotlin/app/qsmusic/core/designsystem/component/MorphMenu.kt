@@ -691,7 +691,7 @@ private fun MorphItemList(
                         Spacer(Modifier.size(8.dp))
                         Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
                             if (spec.checkedState == true) {
-                                Icon(painterResource(R.drawable.ic_check), null, Modifier.size(16.dp), tint = colors.action)
+                                Icon(painterResource(R.drawable.ic_check), null, Modifier.size(16.dp), tint = tint)
                             }
                         }
                     }

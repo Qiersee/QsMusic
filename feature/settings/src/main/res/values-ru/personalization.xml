@@ -17,7 +17,7 @@
     <string name="player_style_still">Статичный</string>
     <string name="player_style_black">Чёрный</string>
     <string name="player_style_shrink">Уменьшать при паузе</string>
-    <string name="player_style_size">Размер текста</string>
+    <string name="player_style_size">Масштаб текста</string>
     <string name="player_style_volume">Громкость</string>
     <string name="player_style_buttons">Нижние кнопки</string>
     <string name="player_style_square">Квадрат</string>
@@ -30,6 +30,8 @@
     <string name="lyric_layout">Макет</string>
     <string name="lyric_display">Показ</string>
     <string name="player_letters">Анимация латиницы по буквам</string>
+    <string name="lyric_hide_paused">Скрывать управление на паузе</string>
+    <string name="lyric_adaptive_gap">Подбирать интервал по размеру текста</string>
     <string name="player_style_gap">Интервал строк</string>
     <string name="reactive_info">Масштаб и яркость фона меняются в такт музыке и её громкости. На уровне 0 остаётся только плавное движение. Используется доступный аудиосигнал, а на паузе — пример ритма.</string>
     <string name="lyrics_scroll_hide_controls">Не показывать управление при прокрутке текста</string>

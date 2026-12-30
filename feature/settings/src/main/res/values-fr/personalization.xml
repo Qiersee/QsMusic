@@ -17,7 +17,7 @@
     <string name="player_style_still">Fixe</string>
     <string name="player_style_black">Noir</string>
     <string name="player_style_shrink">Réduire en pause</string>
-    <string name="player_style_size">Taille du texte</string>
+    <string name="player_style_size">Taille des paroles</string>
     <string name="player_style_volume">Barre de volume</string>
     <string name="player_style_buttons">Boutons du bas</string>
     <string name="player_style_square">Carré</string>
@@ -30,6 +30,8 @@
     <string name="lyric_layout">Mise en page</string>
     <string name="lyric_display">Affichage</string>
     <string name="player_letters">Animer les lettres latines une à une</string>
+    <string name="lyric_hide_paused">Masquer les commandes en pause</string>
+    <string name="lyric_adaptive_gap">Adapter l’interligne à la taille des paroles</string>
     <string name="player_style_gap">Interligne</string>
     <string name="reactive_info">Le fond change de taille et de luminosité selon le volume et le rythme. Au niveau 0, seul le mouvement reste actif. L’aperçu utilise le son disponible ou un rythme de démonstration en pause.</string>
     <string name="lyrics_scroll_hide_controls">Masquer les commandes pendant le défilement des paroles</string>

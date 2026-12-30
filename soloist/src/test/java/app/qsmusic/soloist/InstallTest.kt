@@ -35,14 +35,15 @@ class InstallTest {
     }
 
     @Test fun bundledUpdateWinsOverStaleFeedAndKeepsB18Recognizable() {
-        val old = SoloistBuild.b18
+        val old = SoloistBuild.b20
         val builds = SoloistBuild.knownBuilds
+        assertTrue(builds.contains(old))
         assertTrue(builds.any { it.revision == 20261223123435L })
         assertTrue(builds.zipWithNext().all { (newer, older) -> newer.revision > older.revision })
         assertTrue(current.revision > old.revision)
         assertEquals(current.revision, SoloistBuild.latest(null, old).revision)
         val records = File(dir, "builds").apply { mkdirs() }
-        File(records, "b18.qsm").writeText(old.signed)
+        File(records, "b20.qsm").writeText(old.signed)
         File(records, "broken.qsm").writeText("invalid")
         assertEquals(current.revision, Install.newest(target).revision)
     }

@@ -180,6 +180,7 @@ private class VocalPainter(
         var wordWidth = 0f
         var sweepAxis = axis
         var halo: Bitmap? = null
+        var glyph: Bitmap? = null
     }
 
     fun measure(width: Int): Int {
@@ -226,7 +227,7 @@ private class VocalPainter(
             .build()
         pad = ceil(spacing / 2).toInt()
         measuredWidth = width
-        haloPixels = 0
+        maskPixels = 0
         runs.clear()
         if (timed) {
             rows = Array(layout.lineCount) { row ->
@@ -345,8 +346,8 @@ private class VocalPainter(
         paint.shader = fade
     }
 
-    // Cache only the soft outline. The foreground and the moving gradient stay full resolution.
-    private var haloPixels = 0
+    // Both full-size alpha masks share the existing per-line budget.
+    private var maskPixels = 0
     private val glowPaint by lazy(LazyThreadSafetyMode.NONE) {
         Paint(Paint.FILTER_BITMAP_FLAG).apply { color = Color.WHITE }
     }
@@ -365,27 +366,61 @@ private class VocalPainter(
         val mask = r.halo ?: run {
             val w = ceil(r.width).toInt() + 2 * margin
             val h = layout.getLineBottom(r.row) - layout.getLineTop(r.row) + 2 * margin
-            if (w <= 0 || h <= 0 || w.toLong() * h > 384_000 - haloPixels) return
+            if (w <= 0 || h <= 0 || w.toLong() * h > 384_000 - maskPixels) return
             val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8)
             bitmap.density = Bitmap.DENSITY_NONE
             outlinePaint.typeface = r.face
             Canvas(bitmap).drawTextRun(displayText, r.from, r.until, rows[r.row].start,
                 rows[r.row].visibleEnd, margin.toFloat(), above.toFloat(), false, outlinePaint)
             r.halo = bitmap
-            haloPixels += w * h
+            maskPixels += w * h
             bitmap
         }
         glowPaint.alpha = (weight * 160).roundToInt()
         canvas.drawBitmap(mask, x, baseline - above, glowPaint)
     }
 
+    // A text run can snap to a whole-pixel baseline even with SUBPIXEL_TEXT_FLAG.
+    // Rasterize the held glyph once, then filter its fractional Y while the sweep
+    // stays in the original canvas coordinates. Keep the original fractional X.
+    private fun drawHeldRun(canvas: Canvas, r: Run, baseline: Float) {
+        val margin = ceil(em * .25f).toInt()
+        val above = rows[r.row].baseline - layout.getLineTop(r.row) + margin
+        val x = kotlin.math.floor(r.left) - margin
+        val mask = r.glyph ?: run {
+            val w = ceil(r.right - x).toInt() + margin
+            val h = layout.getLineBottom(r.row) - layout.getLineTop(r.row) + 2 * margin
+            if (w <= 0 || h <= 0 || w.toLong() * h > 384_000 - maskPixels) {
+                return drawRun(canvas, r, r.until, baseline)
+            }
+            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8)
+            bitmap.density = Bitmap.DENSITY_NONE
+            val ink = TextPaint(paint).apply {
+                shader = null
+                alpha = 255
+            }
+            Canvas(bitmap).drawTextRun(displayText, r.from, r.until, rows[r.row].start,
+                rows[r.row].visibleEnd, r.left - x, above.toFloat(), false, ink)
+            r.glyph = bitmap
+            maskPixels += w * h
+            bitmap
+        }
+        val filter = paint.isFilterBitmap
+        paint.isFilterBitmap = true
+        canvas.drawBitmap(mask, x, baseline - above, paint)
+        paint.isFilterBitmap = filter
+    }
+
     fun draw(canvas: Canvas, time: Long, mix: Float, active: Boolean, motion: Boolean, sweep: Boolean,
              effects: Boolean, powerSaving: Boolean) {
         val save = canvas.save()
         canvas.translate(0f, pad.toFloat())
-        if (haloPixels > 0 && (mix <= 0f || !motion || powerSaving || !effects)) {
-            for (r in runs) r.halo = null
-            haloPixels = 0
+        if (maskPixels > 0 && (mix <= 0f || !motion || powerSaving || !effects)) {
+            for (r in runs) {
+                r.halo = null
+                r.glyph = null
+            }
+            maskPixels = 0
         }
         if (runs.isEmpty() || mix <= 0f) {
             layout.draw(canvas)
@@ -431,8 +466,10 @@ private class VocalPainter(
                     val shift = if (powerSaving) 0f else em * holdDrift(age) * weight
                     val surface = canvas.save()
                     canvas.translate(0f, shift - em * .046f * weight)
-                    if (!powerSaving) glow(canvas, r, baseline, weight)
-                    drawRun(canvas, r, r.until, baseline)
+                    if (!powerSaving) {
+                        glow(canvas, r, baseline, weight)
+                        drawHeldRun(canvas, r, baseline)
+                    } else drawRun(canvas, r, r.until, baseline)
                     canvas.restoreToCount(surface)
                     i++
                 } else {

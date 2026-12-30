@@ -22,7 +22,7 @@
     <string name="feedback_developer">개발자</string>
     <string name="feedback_you">나</string>
     <string name="feedback_limit">전송 한도에 도달했습니다</string>
-    <string name="core_title">QsmCore가 QsMusic에서 독립했습니다</string>
-    <string name="core_body">더 많은 플랫폼에서 코어를 활용해 나만의 음악 플레이어를 만들어 보세요.</string>
-    <string name="core_link">GitHub에서 보기</string>
+
+
+
 </resources>

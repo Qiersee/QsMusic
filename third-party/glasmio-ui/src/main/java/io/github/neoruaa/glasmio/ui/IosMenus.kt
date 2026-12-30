@@ -1365,7 +1365,10 @@ fun GlasmioMenuItem(
         Column(Modifier.weight(1f)) {
             Text(
                 title, style = IosTypography.body.copy(fontSize = 15.sp),
-                fontWeight = fontWeight, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                // Rows with a value reserve a second title line only for explicit breaks (menuItemHeight).
+                fontWeight = fontWeight,
+                maxLines = if (subtitle != null && '\n' !in title) 1 else 2,
+                overflow = TextOverflow.Ellipsis,
                 color = if (destructive) LocalGlassColors.current.destructive else LocalGlassColors.current.content,
             )
             subtitle?.let {
@@ -1379,7 +1382,8 @@ fun GlasmioMenuItem(
         if (columns?.checks == true || checked != null) {
             Spacer(Modifier.width(8.dp))
             Box(Modifier.width(18.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-                if (checked == true) SfIcon("checkmark", null, size = 15.dp, tint = LocalGlassColors.current.accent)
+                if (checked == true) SfIcon("checkmark", null, size = 15.dp,
+                    tint = if (destructive) LocalGlassColors.current.destructive else LocalGlassColors.current.content)
             }
         }
         if (trailing != null) {

@@ -82,7 +82,13 @@ class TrackMatcher @Inject constructor(
 
     private suspend fun searchOn(src: Source, track: Track, tried: Set<String>? = null): Track? {
         val artist = track.artists.firstOrNull()?.name.orEmpty()
-        val queries = listOf("${track.title} $artist".trim(), "${cleanTitle(track.title)} $artist".trim()).distinct()
+        val queries = buildList {
+            add("${track.title} $artist".trim())
+            add("${cleanTitle(track.title)} $artist".trim())
+            // Some title-only results are absent from an artist-qualified query. Still enforce
+            // the same recording checks and exclude the IDs already attempted.
+            if (tried != null && src == Source.Qishui && track.source == src) add(track.title.trim())
+        }.filter(String::isNotBlank).distinct()
         for (q in queries) {
             val hits = when (src) {
                 Source.Netease -> if (tried != null) netease.recordingCandidates(q) else netease.searchSongs(q, limit = 10)
@@ -92,7 +98,7 @@ class TrackMatcher @Inject constructor(
                 Source.AppleMusic -> apple.searchSongs(q)
                 Source.YouTube -> youtube.searchSongs(q)
                 Source.Bilibili -> bilibili.searchSongs(q, 10)
-                Source.Qishui -> qishui.searchSongs(q, 10)
+                Source.Qishui -> if (tried != null && track.source == src) qishui.recordingCandidates(q) else qishui.searchSongs(q, 10)
                 Source.Local -> emptyList()
             }
             val hit = if (tried == null) hits.firstOrNull { it.sameSongAs(track, 6_000) }

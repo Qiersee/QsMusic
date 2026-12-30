@@ -321,7 +321,7 @@ class AlbumViewModel @Inject constructor(
     private fun ctx() = PlayContext(content.value.album?.name ?: UiText.Album(), PlayContextKind.Album, albumId)
 
     fun play(index: Int) = content.value.tracks?.let {
-        player.playTracks(it.withLx(lxId), index, ctx(), sourceOverride = it.getOrNull(index)?.source ?: artists.source(albumId))
+        player.playTracks(it.withLx(lxId), index, ctx().copy(albumOrder = true), sourceOverride = it.getOrNull(index)?.source ?: artists.source(albumId))
     }
 
     fun shuffle() = content.value.tracks?.takeIf { it.isNotEmpty() }?.let {

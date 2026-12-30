@@ -366,6 +366,7 @@ internal fun SettingsPage(
         Column(
             Modifier
                 .fillMaxSize()
+                .searchViewport(scrollState, padding.calculateTopPadding(), padding.calculateBottomPadding())
                 .verticalScroll(scrollState)
                 .padding(padding)
                 .padding(horizontal = 16.dp),
@@ -381,6 +382,7 @@ internal fun SettingsPage(
 fun SettingsScreen(
     contentPadding: PaddingValues,
     openAccounts: Boolean = false,
+    onLocate: (SearchPage, String, Int) -> Unit,
     onBack: () -> Unit,
     onPersonalize: () -> Unit,
     onFonts: () -> Unit,
@@ -451,11 +453,12 @@ fun SettingsScreen(
     val full = androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.player_style_title)
     val tabs = androidx.compose.ui.res.stringArrayResource(app.qsmusic.feature.settings.R.array.editor_sections)
     fun link(title: String, icon: Int, open: () -> Unit, value: String? = null, terms: String = "") =
-        DirectoryRow(title + " " + terms) { SettingsRow(title, icon = icon, value = value, onClick = open) }
+        DirectoryRow(title + " " + terms, title, icon, open) { SettingsRow(title, icon = icon, value = value, onClick = open) }
     val groups = listOf(
         DirectorySection(UiText.General(), listOf(
             DirectoryRow(style + " " + UiText.Appearance() + " " + UiText.DarkMode() + " " + UiText.NavigationBar() + " " + UiText.TapActiveTabAgain() + " " + tabs.take(4).joinToString(" ") + " " +
-                androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.personalize_accent)) {
+                androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.personalize_accent),
+                style, R.drawable.ic_palette, onPersonalize) {
                 SettingsRow(style, icon = R.drawable.ic_palette, value = settings.themeMode.label, onClick = onPersonalize) {
                     Box(Modifier.size(18.dp).background(Qs.colors.accent, androidx.compose.foundation.shape.CircleShape))
                 }
@@ -465,16 +468,6 @@ fun SettingsScreen(
             DirectoryRow(UiText.AppLanguage()) { AppLanguageRow() },
         )),
         DirectorySection(UiText.Play(), listOf(
-            link(androidx.compose.ui.res.stringArrayResource(app.qsmusic.core.data.R.array.alignment_labels)[0],
-                R.drawable.ic_download, onModels, terms = "ExecuTorch NeriPlayer 逐字歌词 人声分离 AI"),
-            link(UiText.Lyrics(), R.drawable.ic_lyrics, onLyrics,
-                terms = (words.slice(24..26) + listOf(UiText.LyricsAlignment(), UiText.ShowTranslation(),
-                    UiText.OpenPlayerWithLyrics(), UiText.ShowLyricsUnderSongTitle(),
-                    androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.lyrics_scroll_hide_controls),
-                    androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.player_style_gap),
-                    androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.player_letters))).joinToString(" ")),
-            link(full, R.drawable.ic_play, onPlayerStyle, terms = tabs[4] + " " + tabs[6] + " " + UiText.AnimatedArtwork()),
-            link(words[11], app.qsmusic.feature.settings.R.drawable.pref_motion, onMotion, terms = words.slice(16..23).joinToString(" ") + " Audio Reactive Background " + tabs[10]),
             link(androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.audio_settings),
                 R.drawable.ic_music_note, onOpenPlayback, terms = UiText.DefaultQuality() + " " +
                     androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.simultaneous_playback) + " " +
@@ -483,6 +476,23 @@ fun SettingsScreen(
                     androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.skip_unavailable) + " " +
                     androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.crossfade)),
             link(words[35], app.qsmusic.feature.settings.R.drawable.pref_eq, onEq, if (settings.eqEnabled) UiText.On() else UiText.Off(), "EQ"),
+            link(androidx.compose.ui.res.stringArrayResource(app.qsmusic.core.data.R.array.alignment_labels)[0],
+                R.drawable.ic_download, onModels, terms = "ExecuTorch NeriPlayer 逐字歌词 人声分离 AI " +
+                    androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.lyric_remember) + " " +
+                    androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.lyric_memories)),
+        )),
+        DirectorySection(androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.search_player), listOf(
+            link(UiText.Lyrics(), R.drawable.ic_lyrics, onLyrics,
+                terms = (words.slice(24..26) + listOf(UiText.LyricsAlignment(), UiText.ShowTranslation(),
+                    UiText.OpenPlayerWithLyrics(), UiText.ShowLyricsUnderSongTitle(),
+                    androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.lyrics_scroll_hide_controls),
+                    androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.player_style_gap),
+                    androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.player_style_size),
+                    androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.lyric_adaptive_gap),
+                    androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.lyric_hide_paused),
+                    androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.player_letters))).joinToString(" ")),
+            link(full, R.drawable.ic_play, onPlayerStyle, terms = tabs[4] + " " + tabs[6] + " " + UiText.AnimatedArtwork()),
+            link(words[11], app.qsmusic.feature.settings.R.drawable.pref_motion, onMotion, terms = words.slice(16..23).joinToString(" ") + " Audio Reactive Background " + tabs[10]),
             link(words[31], R.drawable.ic_lyrics, onOpenFloatingLyrics, if (overlayEnabled(settings.desktopLyrics)) UiText.On() else UiText.Off()),
         )),
         DirectorySection(UiText.Library(), listOf(
@@ -590,11 +600,11 @@ fun SettingsScreen(
         )),
         DirectorySection("QsMusic", buildList {
             add(link(UiText.Logs(), R.drawable.ic_list, onOpenLogs))
-            add(link(UiText.About(), R.drawable.ic_info, onOpenAbout, terms = words[32] + " GitHub QsmCore " +
+            add(link(UiText.About(), R.drawable.ic_info, onOpenAbout, terms = words[32] + " GitHub " +
                 androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.about_changelog)))
         }),
     )
-    SettingsDirectory(contentPadding, onBack, groups, openAccounts = openAccounts,
+    SettingsDirectory(contentPadding, onBack, groups, onLocate, openAccounts = openAccounts,
         extra = { BackupControls() },
         extraTerms = listOf(UiText.BackupTitle(), UiText.BackupExport(), UiText.BackupImport()).joinToString(" "),
     )
@@ -618,65 +628,95 @@ fun PlaybackSettingsScreen(
     val formatSeconds: (Int) -> String = { if (it == 0) UiText.Off() else UiText.SecondsShort(it) }
     SettingsPage(androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.audio_settings), contentPadding, onBack) {
         SettingsGroup {
-            SettingsRow(
-                title = UiText.EqTitle(),
-                value = eqValue,
-                onClick = onOpenEq,
-            )
+            SettingAnchor("eq") {
+                SettingsRow(
+                    title = UiText.EqTitle(),
+                    value = eqValue,
+                    onClick = onOpenEq,
+                )
+            }
             SettingsDivider(withIcon = false)
-            SettingsRow(title = androidx.compose.ui.res.stringResource(R.string.scene_title),
-                onClick = { showScenes = true }) { SceneMasterSwitch(settings.soundScenes, viewModel::saveScenes) }
-            SettingsDivider(withIcon = false)
-            SettingsSwitchRow(
-                androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.simultaneous_playback),
-                settings.simultaneousPlayback, viewModel::setSimultaneousPlayback,
-            )
-            SettingsDivider(withIcon = false)
-            AppVolumeControl(settings.appVolume, viewModel::previewAppVolume, viewModel::setAppVolume)
-            SettingsDivider(withIcon = false)
-            SettingsSwitchRow(
-                androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.auto_switch_source),
-                settings.autoSwitchSource, viewModel::setAutoSwitchSource,
-            )
-            SettingsDivider(withIcon = false)
-            SettingsSwitchRow(
-                androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.skip_unavailable),
-                settings.autoSkipUnavailable, viewModel::setAutoSkipUnavailable,
-            )
-            SettingsDivider(withIcon = false)
-            SettingsSwitchRow(UiText.NormalizeVolume(), settings.loudnessNormalization, viewModel::setLoudnessNormalization)
-            SettingsDivider(withIcon = false)
-            SettingsMenuRow(
-                UiText.PlaybackFade(),
-                settings.fadeDurationSec.let { cur -> fadeOptions.minByOrNull { kotlin.math.abs(it - cur) } ?: 0 },
-                fadeOptions,
-                formatSeconds,
-                viewModel::setFadeDurationSec,
-            )
-            SettingsDivider(withIcon = false)
-            SettingsMenuRow(
-                androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.crossfade),
-                settings.crossfadeSec, (0..8).toList(),
-                formatSeconds,
-                viewModel::setCrossfade,
-            )
-            val options = androidx.compose.ui.res.stringArrayResource(app.qsmusic.feature.settings.R.array.listening_options)
-            SettingsDivider(withIcon = false)
-            SettingsSwitchRow(options[1], settings.powerSaving, viewModel::setPowerSaving)
+            SettingAnchor("scenes") {
+                SettingsRow(title = androidx.compose.ui.res.stringResource(R.string.scene_title),
+                    onClick = { showScenes = true }) { SceneMasterSwitch(settings.soundScenes, viewModel::saveScenes) }
+            }
         }
-        SettingsGroup {
-            SettingsSwitchRow(androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.dim_single_track),
-                settings.dimSingleTrack, viewModel::setDimSingleTrack)
+        SettingsGroup(title = UiText.Play()) {
+            SettingAnchor("mix") {
+                SettingsSwitchRow(
+                    androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.simultaneous_playback),
+                    settings.simultaneousPlayback, viewModel::setSimultaneousPlayback,
+                )
+            }
             SettingsDivider(withIcon = false)
-            SettingsSwitchRow(androidx.compose.ui.res.stringResource(app.qsmusic.core.designsystem.R.string.shuffle_queue_once),
-                settings.shuffleQueueOnce, viewModel::setShuffleQueueOnce)
+            SettingAnchor("source") {
+                SettingsSwitchRow(
+                    androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.auto_switch_source),
+                    settings.autoSwitchSource, viewModel::setAutoSwitchSource,
+                )
+            }
+            SettingsDivider(withIcon = false)
+            SettingAnchor("skip") {
+                SettingsSwitchRow(
+                    androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.skip_unavailable),
+                    settings.autoSkipUnavailable, viewModel::setAutoSkipUnavailable,
+                )
+            }
+            SettingsDivider(withIcon = false)
+            val options = androidx.compose.ui.res.stringArrayResource(app.qsmusic.feature.settings.R.array.listening_options)
+            SettingAnchor("saving") {
+                SettingsSwitchRow(options[1], settings.powerSaving, viewModel::setPowerSaving)
+            }
+        }
+        SettingsGroup(title = androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.volume_transitions)) {
+            SettingAnchor("volume") {
+                AppVolumeControl(settings.appVolume, viewModel::previewAppVolume, viewModel::setAppVolume)
+            }
+            SettingsDivider(withIcon = false)
+            SettingAnchor("normalize") {
+                SettingsSwitchRow(UiText.NormalizeVolume(), settings.loudnessNormalization, viewModel::setLoudnessNormalization)
+            }
+            SettingsDivider(withIcon = false)
+            SettingAnchor("fade") {
+                SettingsMenuRow(
+                    UiText.PlaybackFade(),
+                    settings.fadeDurationSec.let { cur -> fadeOptions.minByOrNull { kotlin.math.abs(it - cur) } ?: 0 },
+                    fadeOptions,
+                    formatSeconds,
+                    viewModel::setFadeDurationSec,
+                )
+            }
+            SettingsDivider(withIcon = false)
+            SettingAnchor("cross") {
+                SettingsMenuRow(
+                    androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.crossfade),
+                    settings.crossfadeSec, (0..8).toList(),
+                    formatSeconds,
+                    viewModel::setCrossfade,
+                )
+            }
+        }
+        SettingsGroup(title = androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.queue_group)) {
+            SettingAnchor("dim") {
+                SettingsSwitchRow(androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.dim_single_track),
+                    settings.dimSingleTrack, viewModel::setDimSingleTrack)
+            }
+            SettingsDivider(withIcon = false)
+            SettingAnchor("shuffle") {
+                SettingsSwitchRow(androidx.compose.ui.res.stringResource(app.qsmusic.core.designsystem.R.string.shuffle_queue_once),
+                    settings.shuffleQueueOnce, viewModel::setShuffleQueueOnce)
+            }
         }
         SettingsGroup(title = UiText.DefaultQuality()) {
             val choices = listOf<AudioQuality?>(null) + AudioQuality.entries
             val name: (AudioQuality?) -> String = { it?.label ?: UiText.Automatic() }
-            SettingsMenuRow("Wi-Fi", settings.wifiQuality.takeUnless { settings.autoWifiQuality }, choices, name, viewModel::setWifiQuality)
+            SettingAnchor("wifi") {
+                SettingsMenuRow("Wi-Fi", settings.wifiQuality.takeUnless { settings.autoWifiQuality }, choices, name, viewModel::setWifiQuality)
+            }
             SettingsDivider(withIcon = false)
-            SettingsMenuRow(UiText.MobileData(), settings.cellularQuality.takeUnless { settings.autoCellularQuality }, choices, name, viewModel::setCellularQuality)
+            SettingAnchor("cell") {
+                SettingsMenuRow(UiText.MobileData(), settings.cellularQuality.takeUnless { settings.autoCellularQuality }, choices, name, viewModel::setCellularQuality)
+            }
         }
     }
 }
@@ -856,12 +896,10 @@ private fun isNewerRelease(remoteTag: String, currentVersion: String): Boolean {
 @Composable
 fun AboutScreen(
     contentPadding: PaddingValues,
-    focusHighlights: Boolean = false,
     onUpdateAvailable: (app.qsmusic.core.data.update.ReleaseInfo) -> Unit,
     onOpenChangelog: () -> Unit,
     onBack: () -> Unit,
     onOpenDisclaimer: () -> Unit = {},
-    onOpenCore: () -> Unit,
     onOpenFeedback: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
@@ -888,9 +926,9 @@ fun AboutScreen(
             }
         }
         SettingsGroup {
-            FeedbackRow(onOpenFeedback)
-            SettingsDivider()
-            SettingsRow("QsmCore", icon = R.drawable.ic_lyrics, onClick = onOpenCore)
+            SettingAnchor("feedback") {
+                FeedbackRow(onOpenFeedback)
+            }
             SettingsDivider()
             SettingsRow(
                 title = "GitHub",
@@ -906,48 +944,54 @@ fun AboutScreen(
                 },
             )
             SettingsDivider()
-            SettingsRow(
-                title = UiText.UpdateCheck(),
-                icon = R.drawable.ic_download,
-                onClick = {
-                    if (checkingUpdate) return@SettingsRow
-                    checkingUpdate = true
-                    scope.launch {
-                        val release = runCatching { app.qsmusic.core.data.update.UpdateChecker.fetchLatestRelease() }.getOrNull()
-                        checkingUpdate = false
-                        when {
-                            release == null -> app.qsmusic.core.model.PhoneNotices.show(UiText.UpdateCheckFailed(), app.qsmusic.core.model.PhoneNotices.Kind.Error)
-                            app.qsmusic.core.data.update.UpdateChecker.isNewerRelease(release.tag, version) -> onUpdateAvailable(release)
-                            else -> app.qsmusic.core.model.PhoneNotices.show(UiText.UpToDate(), app.qsmusic.core.model.PhoneNotices.Kind.Done)
+            SettingAnchor("update") {
+                SettingsRow(
+                    title = UiText.UpdateCheck(),
+                    icon = R.drawable.ic_download,
+                    onClick = {
+                        if (checkingUpdate) return@SettingsRow
+                        checkingUpdate = true
+                        scope.launch {
+                            val release = runCatching { app.qsmusic.core.data.update.UpdateChecker.fetchLatestRelease() }.getOrNull()
+                            checkingUpdate = false
+                            when {
+                                release == null -> app.qsmusic.core.model.PhoneNotices.show(UiText.UpdateCheckFailed(), app.qsmusic.core.model.PhoneNotices.Kind.Error)
+                                app.qsmusic.core.data.update.UpdateChecker.isNewerRelease(release.tag, version) -> onUpdateAvailable(release)
+                                else -> app.qsmusic.core.model.PhoneNotices.show(UiText.UpToDate(), app.qsmusic.core.model.PhoneNotices.Kind.Done)
+                            }
                         }
-                    }
-                },
-                trailing = {
-                    if (checkingUpdate) {
-                        CircularProgressIndicator(
-                            color = Qs.colors.secondaryLabel,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                },
-            )
+                    },
+                    trailing = {
+                        if (checkingUpdate) {
+                            CircularProgressIndicator(
+                                color = Qs.colors.secondaryLabel,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    },
+                )
+            }
             SettingsDivider()
-            SettingsRow(
-                title = androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.about_changelog),
-                icon = R.drawable.ic_list,
-                onClick = onOpenChangelog,
-            )
+            SettingAnchor("changes") {
+                SettingsRow(
+                    title = androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.about_changelog),
+                    icon = R.drawable.ic_list,
+                    onClick = onOpenChangelog,
+                )
+            }
             SettingsDivider()
-            SettingsSwitchRow(UiText.AutoUpdates(), settings.autoCheckUpdates, viewModel::setAutoCheckUpdates)
+            SettingAnchor("autoUpdate") {
+                SettingsSwitchRow(UiText.AutoUpdates(), settings.autoCheckUpdates, viewModel::setAutoCheckUpdates)
+            }
             SettingsDivider()
-            HighlightPreference(focusHighlights)
-            SettingsDivider()
-            SettingsRow(
-                title = UiText.Disclaimer(),
-                icon = R.drawable.ic_info,
-                onClick = onOpenDisclaimer,
-            )
+            SettingAnchor("disclaimer") {
+                SettingsRow(
+                    title = UiText.Disclaimer(),
+                    icon = R.drawable.ic_info,
+                    onClick = onOpenDisclaimer,
+                )
+            }
         }
         SettingsGroup(title = UiText.OpenSourceProjects()) {
             OpenSourceCredits.forEachIndexed { idx, item ->

@@ -1,0 +1,11 @@
+<resources>
+    <string name="search_options">설정 항목</string>
+    <string name="search_related">관련 페이지</string>
+    <string name="search_player">가사 및 플레이어</string>
+    <string name="lyrics_motion_group">가사 애니메이션</string>
+    <string name="lyrics_content_group">가사 내용</string>
+    <string name="lyrics_controls_group">재생 컨트롤</string>
+    <string name="volume_transitions">볼륨 및 전환</string>
+    <string name="queue_group">재생 대기열</string>
+    <string name="manual_gap_hint">드래그하여 줄 간격 수동 조절</string>
+</resources>

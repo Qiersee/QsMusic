@@ -57,9 +57,9 @@ android {
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
 
-        val beta = 20
+        val beta = 21
         versionCode = 57 + beta
-        versionName = "0.2.0.b$beta"
+        versionName = "0.2.1.b$beta"
     }
 
     androidResources {

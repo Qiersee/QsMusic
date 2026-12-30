@@ -1,0 +1,8 @@
+<resources>
+    <string name="align_wifi">Caché temporal con Wi-Fi</string>
+    <string name="align_metered">Caché en redes de uso medido</string>
+    <string name="align_temporary_hint">En servicios compatibles se elimina el audio temporal tras sincronizar cada palabra.</string>
+    <string name="align_incomplete">Audio incompleto. Revisa la red y el espacio disponible.</string>
+    <string name="align_network">Revisa la caché temporal en los modelos locales.</string>
+    <string name="align_decode">No se pudo decodificar la canción completa. Prueba otra calidad o un archivo local.</string>
+</resources>

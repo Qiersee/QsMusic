@@ -4,7 +4,7 @@ import app.qsmusic.core.data.log.NetworkTrace
 import app.qsmusic.core.data.log.Engine
 
 import android.content.Context
-import android.util.Base64
+import app.qsmusic.core.data.log.PlaybackTrace
 import app.qsmusic.core.model.Artist
 import app.qsmusic.core.model.AudioQuality
 import app.qsmusic.core.model.Playlist
@@ -12,6 +12,8 @@ import app.qsmusic.core.model.Source
 import app.qsmusic.core.model.Track
 import app.qsmusic.core.model.UiText
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -289,7 +291,7 @@ class QishuiApi @Inject constructor(
             val cookieStr = jar.entries.joinToString("; ") { (k, v) -> "$k=$v" }
             val reqBuilder = Request.Builder()
                 .url(current)
-                .header("User-Agent", WEB_UA)
+                .header("User-Agent", QISHUI_WEB_UA)
                 .header("Accept", "application/json, text/javascript, */*; q=0.01")
             if (cookieStr.isNotBlank()) reqBuilder.header("Cookie", cookieStr)
             val nextUrl: okhttp3.HttpUrl? = runCatching {
@@ -484,7 +486,11 @@ class QishuiApi @Inject constructor(
         out.distinctBy { it.id }
     }
 
-    suspend fun searchSongs(query: String, limit: Int = 20): List<Track> = withContext(Dispatchers.IO) {
+    suspend fun searchSongs(query: String, limit: Int = 20): List<Track> = search(query, limit, false)
+
+    internal suspend fun recordingCandidates(query: String): List<Track> = search(query, 20, true)
+
+    private suspend fun search(query: String, limit: Int, recovery: Boolean): List<Track> = withContext(Dispatchers.IO) {
         val q = query.trim()
         if (q.isBlank()) return@withContext emptyList()
         val params = mapOf(
@@ -496,92 +502,42 @@ class QishuiApi @Inject constructor(
         )
         val out = ArrayList<Track>()
         for (path in listOf("/luna/pc/search/track", "/luna/pc/search/block", "/luna/pc/search/mixed")) {
-            val res = runCatching { upstream(path, params) }.getOrNull() ?: continue
+            currentCoroutineContext().ensureActive()
+            val res = runCatching { upstream(path, params, recovery) }.getOrNull() ?: continue
             collectTracks(res, out)
             if (out.isNotEmpty()) break
         }
         out.distinctBy { it.id }.take(limit)
     }
 
-    suspend fun songUrl(trackId: String, quality: AudioQuality = AudioQuality.Lossless): String? {
-        val options = streams(trackId) ?: return null
-        val key = when (quality) {
-            AudioQuality.Standard -> AudioQuality.Standard
-            AudioQuality.Higher, AudioQuality.Exhigh -> AudioQuality.Exhigh
-            else -> AudioQuality.Lossless
-        }
-        return (options[key] ?: options[AudioQuality.Exhigh] ?: options.values.firstOrNull())?.second
+    private val tracks = QishuiTracks(
+        http, { prefs.getString(KEY_COOKIE, null).orEmpty() }, { prefs.getString(KEY_INSTALL_ID, null) },
+    ) { id, response ->
+        cacheLyrics(id, response)
     }
 
-    internal suspend fun audioOptions(id: String) = streams(id).orEmpty().entries
-        .distinctBy { it.value.second }
-        .map { (quality, stream) -> app.qsmusic.core.data.player.AudioOption(quality, stream.first) }
+    /** Existing offline downloads use the account endpoint only. */
+    suspend fun songUrl(trackId: String, quality: AudioQuality = AudioQuality.Lossless): String? =
+        withContext(Dispatchers.IO) { tracks.streams(trackId, playback = false).forQuality(quality) }
 
-    private suspend fun streams(trackId: String): Map<AudioQuality, Pair<Int, String>>? = withContext(Dispatchers.IO) {
-        val res = fetchTrackV2(trackId) ?: return@withContext null
-        cacheLyricsFromTrackV2(trackId, res)
-        val track = res.obj("track_player")?.obj("track")
-            ?: res.obj("data")?.obj("track_player")?.obj("track")
-            ?: res.obj("track")
-            ?: res.obj("data")?.obj("track")
-        val candidates = ArrayList<Pair<Int, String>>()
-        fun addCandidate(raw: String?, bitrate: Int) {
-            if (raw.isNullOrBlank()) return
-            var url = raw.trim()
-            if (!url.startsWith("http://") && !url.startsWith("https://")) {
-                url = runCatching { String(Base64.decode(url, Base64.DEFAULT), Charsets.UTF_8) }.getOrNull() ?: return
-                if (!url.startsWith("http://") && !url.startsWith("https://")) return
-            }
-            candidates += bitrate to url
+    internal suspend fun playbackUrl(trackId: String, quality: AudioQuality, trace: PlaybackTrace): String? =
+        withContext(Dispatchers.IO) {
+            tracks.streams(trackId, playback = true) { step, result -> trace.mark(step, result) }
+                .forQuality(quality)
         }
-        track?.obj("audio_info")?.arr("play_info_list").orEmpty().forEach { el ->
-            val o = el as? JsonObject ?: return@forEach
-            addCandidate(o.str("main_play_url"), o.int("bitrate") ?: 0)
-        }
-        track?.arr("play_info_list").orEmpty().forEach { el ->
-            val o = el as? JsonObject ?: return@forEach
-            addCandidate(o.str("main_play_url"), o.int("bitrate") ?: 0)
-        }
-        // Walk video_model (may be JSON string) for signed audio stream URLs
-        var model: JsonElement? = res.obj("track_player")?.get("video_model")
-            ?: res.obj("data")?.obj("track_player")?.get("video_model")
-        var depth = 0
-        while (model is JsonPrimitive && model.isString && depth < 3) {
-            model = runCatching { json.parseToJsonElement(model.content) }.getOrNull()
-            depth++
-        }
-        fun walk(el: JsonElement?) {
-            when (el) {
-                is JsonObject -> {
-                    val u = el.str("main_url") ?: el.str("main_play_url")
-                    if (!u.isNullOrBlank()) {
-                        val br = el.obj("video_meta")?.int("bitrate") ?: el.int("bitrate") ?: 0
-                        addCandidate(u, br)
-                    }
-                    el.values.forEach(::walk)
-                }
-                is JsonArray -> el.forEach(::walk)
-                else -> Unit
-            }
-        }
-        walk(model)
-        if (candidates.isEmpty()) return@withContext null
-        val sorted = candidates.distinctBy { it.second }.distinctBy { it.first }.sortedByDescending { it.first }
-        mapOf(
-            AudioQuality.Standard to sorted.last(),
-            AudioQuality.Exhigh to sorted[sorted.size / 2],
-            AudioQuality.Lossless to sorted.first(),
-        )
+
+    internal suspend fun audioOptions(id: String) = withContext(Dispatchers.IO) {
+        tracks.streams(id, playback = true).map { app.qsmusic.core.data.player.AudioOption(it.quality, it.bitrate) }
     }
 
     suspend fun lyrics(trackId: String): Pair<String?, String?> = withContext(Dispatchers.IO) {
         synchronized(lyricCache) { lyricCache[trackId] }?.let { return@withContext it }
-        val fromV2 = fetchTrackV2(trackId)?.let { cacheLyricsFromTrackV2(trackId, it) }
-        if (fromV2?.first != null) return@withContext fromV2
-        // Fallback: H5 SEO track endpoint (works without login)
-        val seo = runCatching { getLuna("/luna/h5/seo_track", mapOf("track_id" to trackId)) }.getOrNull()
-            ?: return@withContext (null to null)
-        cacheLyricsFromTrackV2(trackId, seo)
+        for (web in listOf(false, true)) {
+            val response = tracks.lyricResponse(trackId, web) ?: continue
+            val lyrics = cacheLyrics(trackId, response)
+            if (lyrics.first != null) return@withContext lyrics
+        }
+        null to null
     }
 
     private fun postLuna(path: String, jsonBody: String, sendCookie: Boolean = false): JsonObject {
@@ -590,25 +546,6 @@ class QishuiApi @Inject constructor(
             .url("$LUNA_API_BASE$path")
             .post(jsonBody.toRequestBody(JSON_MEDIA))
             .header("User-Agent", LUNA_APP_UA)
-            .header("Accept", "application/json")
-            .apply { if (cookie.isNotBlank()) header("Cookie", cookie) }
-            .build()
-        http.newCall(req).execute().use { resp ->
-            val raw = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw IOException("Qishui Luna HTTP ${resp.code}")
-            return json.parseToJsonElement(raw).jsonObject
-        }
-    }
-
-    private fun getLuna(path: String, params: Map<String, String>): JsonObject {
-        val cookie = prefs.getString(KEY_COOKIE, null).orEmpty()
-        val url = "$LUNA_API_BASE$path".toHttpUrl().newBuilder().apply {
-            params.forEach { (k, v) -> addQueryParameter(k, v) }
-        }.build()
-        val req = Request.Builder()
-            .url(url)
-            .get()
-            .header("User-Agent", WEB_UA)
             .header("Accept", "application/json")
             .apply { if (cookie.isNotBlank()) header("Cookie", cookie) }
             .build()
@@ -637,7 +574,7 @@ class QishuiApi @Inject constructor(
         )
     }
 
-    private fun cacheLyricsFromTrackV2(trackId: String, res: JsonObject): Pair<String?, String?> {
+    private fun cacheLyrics(trackId: String, res: JsonObject): Pair<String?, String?> {
         val lyricObj = res.obj("lyric")
             ?: res.obj("data")?.obj("lyric")
             ?: res.obj("track_player")?.obj("lyric")
@@ -654,32 +591,7 @@ class QishuiApi @Inject constructor(
         return pair
     }
 
-    private fun fetchTrackV2(trackId: String): JsonObject? {
-        val cookie = prefs.getString(KEY_COOKIE, null).orEmpty()
-        val url = "$API_BASE/luna/pc/track_v2".toHttpUrl().newBuilder()
-            .addQueryParameter("track_id", trackId)
-            .addQueryParameter("media_type", "track")
-            .addQueryParameter("aid", "386088")
-            .addQueryParameter("device_platform", "web")
-            .addQueryParameter("channel", "pc_web")
-            .build()
-        val req = Request.Builder()
-            .url(url)
-            .header("User-Agent", WEB_UA)
-            .header("Referer", "https://luna-web.douyin.com/")
-            .header("Accept", "application/json, text/plain, */*")
-            .apply { if (cookie.isNotBlank()) header("Cookie", cookie) }
-            .get()
-            .build()
-        return runCatching {
-            http.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) return@use null
-                json.parseToJsonElement(res.body.string()).jsonObject
-            }
-        }.getOrNull()
-    }
-
-    private fun upstream(path: String, extra: Map<String, String> = emptyMap()): JsonObject {
+    private fun upstream(path: String, extra: Map<String, String> = emptyMap(), recovery: Boolean = false): JsonObject {
         val cookie = prefs.getString(KEY_COOKIE, null).orEmpty()
         val b = "$API_BASE$path".toHttpUrl().newBuilder()
             .addQueryParameter("aid", "386088")
@@ -688,12 +600,14 @@ class QishuiApi @Inject constructor(
         extra.forEach { (k, v) -> b.setQueryParameter(k, v) }
         val req = Request.Builder()
             .url(b.build())
-            .header("User-Agent", LUNA_PC_UA)
+            .header("User-Agent", QISHUI_PC_UA)
             .header("Accept", "application/json, text/plain, */*")
             .apply { if (cookie.isNotBlank()) header("Cookie", cookie) }
             .get()
             .build()
-        http.newCall(req).execute().use { res ->
+        val call = http.newCall(req)
+        if (recovery) call.timeout().timeout(950, TimeUnit.MILLISECONDS)
+        call.execute().use { res ->
             if (!res.isSuccessful) throw IOException("Qishui HTTP ${res.code}")
             return json.parseToJsonElement(res.body.string()).jsonObject
         }
@@ -776,7 +690,6 @@ class QishuiApi @Inject constructor(
         private const val LUNA_API_BASE = "https://beta-luna.douyin.com"
         private const val SCAN_LOGIN_BASE = "https://bff-pc.qishui.com/light/invoke/scan_login"
         private const val LUNA_APP_UA = "Luna/19.1.0 Android"
-        private const val LUNA_PC_UA = "LunaPC/3.0.0(290101097)"
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
         const val DEFAULT_RADIO_ID = "676100069"
         const val RADIO_PREFIX = "qs:radio:"
@@ -791,7 +704,6 @@ class QishuiApi @Inject constructor(
             "passport_assist_user", "session_tlb_tag", "uid",
         )
         private const val MAC_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36"
-        private const val WEB_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
         private const val KEY_COOKIE = "cookie"
         private const val KEY_UID = "uid"
         private const val KEY_NAME = "name"

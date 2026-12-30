@@ -1,0 +1,16 @@
+<resources>
+    <string name="lyric_remember">単語ごとの同期を保存</string>
+    <string name="lyric_memories">保存した同期データ</string>
+    <string name="lyric_hint">自動生成を使う場合におすすめです。生成したタイミング情報を次回から再利用し、音声の再ダウンロードを減らします。</string>
+    <string name="lyric_search">曲名、アーティスト、アルバム</string>
+    <string name="lyric_total">%1$d 曲 · %2$s</string>
+    <string name="lyric_manage">複数選択</string>
+    <string name="lyric_delete">%1$d 曲の同期データ（%2$s）を削除しますか？元の歌詞と曲は残ります。</string>
+    <string name="lyric_partial">更新または削除できなかった項目があります。リストをご確認ください。</string>
+    <string name="lyric_empty">保存した同期データはありません</string>
+    <string name="lyric_legacy">以前の記録</string>
+    <string name="lyric_data">同期データ</string>
+    <string name="lyric_counts">歌詞 %1$d 行 · 同期 %2$d 件 · 翻訳 %3$d 行</string>
+    <string name="lyric_saved">保存日時</string>
+    <string name="lyric_used">最終使用</string>
+</resources>

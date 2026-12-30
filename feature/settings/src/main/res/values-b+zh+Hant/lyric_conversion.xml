@@ -1,0 +1,10 @@
+<resources>
+    <string name="show_lyric_options">顯示歌詞設定按鈕</string>
+    <string name="lyric_script_target">簡繁體歌詞轉換</string>
+    <string-array name="lyric_script_targets">
+        <item>不轉換</item>
+        <item>轉換為簡體</item>
+        <item>轉換為繁體</item>
+        <item>轉換為App語言</item>
+    </string-array>
+</resources>

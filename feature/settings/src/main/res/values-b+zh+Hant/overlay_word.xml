@@ -1,0 +1,6 @@
+<resources>
+    <string name="overlay_word_glow">逐字泛光</string>
+    <string name="overlay_invert_text">文字隨深淺色反轉</string>
+    <string name="overlay_invert_shadow">陰影隨深淺色反轉</string>
+    <string name="overlay_hide_in_app">在應用程式內隱藏懸浮歌詞</string>
+</resources>

@@ -1,0 +1,5 @@
+<resources>
+    <string name="queue_history">Colas anteriores</string>
+    <string name="queue_history_empty">No hay colas anteriores</string>
+    <string name="queue_history_unavailable">No se pudo restaurar la cola. Vuelve a abrir el menú e inténtalo de nuevo.</string>
+</resources>

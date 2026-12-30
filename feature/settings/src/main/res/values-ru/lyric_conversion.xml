@@ -1,0 +1,10 @@
+<resources>
+    <string name="show_lyric_options">Показывать кнопку настроек текста</string>
+    <string name="lyric_script_target">Преобразование китайского текста</string>
+    <string-array name="lyric_script_targets">
+        <item>Не преобразовывать</item>
+        <item>Упрощённый китайский</item>
+        <item>Традиционный китайский</item>
+        <item>Язык приложения</item>
+    </string-array>
+</resources>

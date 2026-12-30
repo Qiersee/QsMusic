@@ -23,9 +23,15 @@ object PhoneNotices {
         if (text.isNotBlank()) events.tryEmit(Message(ids.incrementAndGet(), text.toString().trim(), kind))
     }
 
-    /** Width in dp, independent of the device scale. Pause for two seconds at the tail. */
+    private const val SPEED_DP_PER_SECOND = 50.0
+
+    /** The second copy follows at a fixed distance. Expiry still depends only on the first pass. */
+    fun marqueeOffset(elapsedMs: Long, startDp: Float, cycleDp: Float): Float =
+        if (cycleDp <= 0f) startDp
+        else startDp - (elapsedMs.coerceAtLeast(0L) * SPEED_DP_PER_SECOND / 1000.0 % cycleDp).toFloat()
+
     fun travelMs(distanceDp: Float): Long =
-        kotlin.math.ceil(distanceDp.coerceAtLeast(0f) * 1000.0 / 50.0).toLong()
+        kotlin.math.ceil(distanceDp.coerceAtLeast(0f) * 1000.0 / SPEED_DP_PER_SECOND).toLong()
 
     fun readingMs(text: String, travelMs: Long): Long =
         maxOf(durationMs(text), travelMs + 2000L)

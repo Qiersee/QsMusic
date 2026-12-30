@@ -1,0 +1,11 @@
+<resources>
+    <string name="search_options">設定項目</string>
+    <string name="search_related">関連ページ</string>
+    <string name="search_player">歌詞とプレーヤー</string>
+    <string name="lyrics_motion_group">歌詞の動き</string>
+    <string name="lyrics_content_group">歌詞の内容</string>
+    <string name="lyrics_controls_group">再生コントロール</string>
+    <string name="volume_transitions">音量と曲の切り替え</string>
+    <string name="queue_group">再生キュー</string>
+    <string name="manual_gap_hint">ドラッグで行間を手動調整</string>
+</resources>

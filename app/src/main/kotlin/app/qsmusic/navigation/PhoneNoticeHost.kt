@@ -56,6 +56,11 @@ import app.qsmusic.core.model.PhoneNotices
 import app.qsmusic.core.model.UiText
 import app.qsmusic.feature.settings.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 
 private enum class Detail { Logs, Feedback }
 
@@ -73,14 +78,30 @@ internal fun PhoneNoticeHost(
     ready: Boolean, feedback: Boolean, update: ReleaseInfo?, failure: PlaybackFailure?,
     dismissFeedback: () -> Unit, dismissUpdate: () -> Unit,
     releaseSheet: ReleaseInfo?, presentRelease: (ReleaseInfo) -> Unit, closeRelease: () -> Unit,
-    openHighlight: (HighlightTarget) -> Unit,
 ) {
-    if (localNotes) ReleaseSheet(null) { onLocalNotes(false) }
+    val context = LocalContext.current.applicationContext
+    var pendingVersion by remember(context) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(context) {
+        pendingVersion = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val version = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
+            val prefs = context.getSharedPreferences("release_notes", android.content.Context.MODE_PRIVATE)
+            pendingChangelog(version, prefs.getLong("displayed", 0L))
+        }
+    }
+    if (localNotes) {
+        ReleaseSheet(null) { onLocalNotes(false) }
+        // Count a real presentation, never a background launch or a deferred request.
+        LaunchedEffect(pendingVersion) {
+            val version = pendingVersion?.takeIf { it > 0L } ?: return@LaunchedEffect
+            withFrameMillis { }
+            context.getSharedPreferences("release_notes", android.content.Context.MODE_PRIVATE)
+                .edit().putLong("displayed", version).apply()
+            pendingVersion = 0L
+        }
+    }
     val showingRelease = localNotes || releaseSheet != null
     if (!localNotes && releaseSheet != null) ReleaseSheet(releaseSheet, closeRelease)
     val decision = resolveStartupBanner(feedback, false, update?.url)
-    var overview by remember { mutableStateOf<(() -> Unit)?>(null) }
-    val pending = rememberPendingHighlights(ready)
     var resumed by remember { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) {
         resumed = true
@@ -115,12 +136,11 @@ internal fun PhoneNoticeHost(
     }
     val problem = stringResource(SR.string.notice_problem)
     // Keep the selected content stable throughout opening, nested routes and reverse motion.
-    LaunchedEffect(current, resumed, ready, showingRelease, overview, pending != null, reported, queued, feedback, update) {
-        if (!resumed || current != null || showingRelease || overview != null) return@LaunchedEffect
+    LaunchedEffect(current, resumed, ready, showingRelease, reported, queued, feedback, update, pendingVersion) {
+        if (!resumed || current != null || showingRelease) return@LaunchedEffect
         val event = queued
         val failed = reported
         when {
-            ready && pending != null -> overview = pending
             failed != null -> {
                 seen = failed.operationId
                 reported = null
@@ -136,16 +156,17 @@ internal fun PhoneNoticeHost(
                     else -> Notice(event.kind, event.text)
                 }.copy(eventId = event.id)
             }
+            pendingVersion == null -> return@LaunchedEffect
+            ready && (pendingVersion ?: 0L) > 0L -> {
+                // Let the landing screen settle before animating the sheet.
+                delay(360)
+                onLocalNotes(true)
+            }
             ready && decision?.kind == StartupBannerKind.FeedbackReply ->
                 current = Notice(Kind.Feedback, feedbackTitle, feedbackHint)
             ready && decision != null && update != null ->
                 current = Notice(Kind.Release, releaseTitle, releaseHint, release = update)
         }
-    }
-    if (!showingRelease && current == null && overview != null) WhatsNewDialog { tab ->
-        overview?.invoke()
-        overview = null
-        if (tab == HighlightTarget.Changelog) onLocalNotes(true) else tab?.let(openHighlight)
     }
     val shouldRecord = current?.kind?.actionable == true && resumed
     DisposableEffect(shouldRecord) {
@@ -329,7 +350,17 @@ private fun NoticePill(
         }
         val start = android.os.SystemClock.elapsedRealtime()
         try {
-            delay(left)
+            kotlinx.coroutines.coroutineScope {
+                val ticker = if (returned || travelMs == 0L) null else launch {
+                    var previous = withFrameMillis { it }
+                    while (true) {
+                        val now = withFrameMillis { it }
+                        elapsed += (now - previous).coerceIn(0L, 64L)
+                        previous = now
+                    }
+                }
+                try { delay(left) } finally { ticker?.cancel() }
+            }
             if (!returned && !second && notice.hint != null) second = true else exiting = true
         } finally {
             left = (left - (android.os.SystemClock.elapsedRealtime() - start)).coerceAtLeast(0L)
@@ -383,18 +414,14 @@ private fun NoticePill(
         // Measure QsText itself so custom faces, font weight and language determine overflow.
         // 46 dp precede the text (15 + 21 + 10), 20 dp follow it.
         val line = if (quiet) visible else visible.replace(Regex("[\\r\\n]+"), " ")
-        val viewport = if (quiet) Modifier else Modifier.clipToBounds().layout { measurable, constraints ->
+        var textWidth by remember(visible) { mutableIntStateOf(0) }
+        val viewport = if (quiet) Modifier else noticeMarquee({ textWidth }, { elapsed }).layout { measurable, constraints ->
             val child = measurable.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
             val width = minOf(child.width, constraints.maxWidth)
             val excess = child.width - width
-            val start = if (excess == 0) 0f else ((width + 66.dp.toPx()) * .4f - 46.dp.toPx()).coerceAtLeast(0f)
-            val distance = start + excess
-            val time = PhoneNotices.travelMs(distance / density)
-            travel = time
-            layout(width, child.height) {
-                val fraction = if (time == 0L) 0f else (elapsed.toFloat() / time).coerceIn(0f, 1f)
-                child.placeRelativeWithLayer(0, 0) { translationX = start - distance * fraction }
-            }
+            textWidth = child.width
+            travel = if (excess == 0) 0L else PhoneNotices.travelMs(noticeOrigin(width.toFloat()) + excess / density)
+            layout(width, child.height) { child.place(0, 0) }
         }
         if (quiet) SideEffect { travel = 0L }
         Text(line, Modifier.weight(1f, fill = false).padding(vertical = 12.dp).graphicsLayer {
@@ -403,6 +430,50 @@ private fun NoticePill(
             soften(1f - change.value)
         }.then(viewport), softWrap = quiet, maxLines = if (quiet) Int.MAX_VALUE else 1,
             color = palette.label, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp)
+    }
+}
+
+// Start at 40% of the pill width. This value and the reading deadline use the same dp units.
+private fun Density.noticeOrigin(width: Float) = ((width / density + 66f) * .4f - 46f).coerceAtLeast(0f)
+
+@Composable
+private fun noticeMarquee(textWidth: () -> Int, elapsed: () -> Long): Modifier {
+    val frame = rememberGraphicsLayer()
+    val soft = rememberGraphicsLayer()
+    return Modifier.clipToBounds().graphicsLayer {
+        compositingStrategy = if (textWidth() > size.width) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+    }.drawWithCache {
+        val width = textWidth().toFloat()
+        if (width <= size.width || size.width <= 0f) return@drawWithCache onDrawWithContent { drawContent() }
+        val start = noticeOrigin(size.width)
+        val cycle = width + 24.dp.toPx()
+        val edge = minOf(size.width * .18f, 13.dp.toPx())
+        val fade = edge / size.width
+        val mask = Brush.horizontalGradient(0f to Color.Transparent, fade to Color.Black,
+            1f - fade to Color.Black, 1f to Color.Transparent)
+        val radius = 1.65.dp.toPx()
+        soft.renderEffect = if (android.os.Build.VERSION.SDK_INT >= 31) BlurEffect(radius, radius) else null
+        onDrawWithContent {
+            val origin = PhoneNotices.marqueeOffset(elapsed(), start, cycle / density) * density
+            // Record the visible window only, even for an arbitrarily long message.
+            frame.record {
+                for (copy in 0..1) {
+                    val x = origin + copy * cycle
+                    if (x < size.width && x + width > 0f) {
+                        translate(if (layoutDirection == LayoutDirection.Ltr) x else size.width - width - x) {
+                            this@onDrawWithContent.drawContent()
+                        }
+                    }
+                }
+            }
+            if (soft.renderEffect != null) {
+                soft.record { drawLayer(frame) }
+                clipRect(right = edge) { drawLayer(soft) }
+                clipRect(left = edge, right = size.width - edge) { drawLayer(frame) }
+                clipRect(left = size.width - edge) { drawLayer(soft) }
+            } else drawLayer(frame)
+            drawRect(mask, blendMode = BlendMode.DstIn)
+        }
     }
 }
 
@@ -494,10 +565,12 @@ private fun NoteText(text: String, color: Color, surface: Modifier, bold: Boolea
 
 private val noteLink = Regex("""\[([^\]]+)]\((https://[^)\s]+)\)""")
 
+internal fun pendingChangelog(version: Long, displayed: Long): Long =
+    if (version > displayed) version else 0L
+
 @Composable
 internal fun ReleaseSheet(info: ReleaseInfo?, close: () -> Unit) {
     val context = LocalContext.current
-    val copy = androidx.compose.ui.res.stringArrayResource(SR.array.release_highlights)
     val resources = androidx.compose.ui.platform.LocalResources.current
     val notes = info?.notes ?: remember(resources, androidx.compose.ui.platform.LocalConfiguration.current) {
         resources.openRawResource(R.raw.release_notes).bufferedReader().use { it.readText() }
@@ -539,7 +612,7 @@ internal fun ReleaseSheet(info: ReleaseInfo?, close: () -> Unit) {
                         .onSuccess { dismissSheet() }
                         .onFailure { PhoneNotices.show(UiText.PageUnavailable(), Kind.Error) }
                 }.heightIn(min = 48.dp).padding(12.dp), contentAlignment = Alignment.Center) {
-                Text(if (info == null) copy.last() else UiText.OpenDownloads(), color = Qs.colors.onAction,
+                Text(if (info == null) stringResource(SR.string.close_changelog) else UiText.OpenDownloads(), color = Qs.colors.onAction,
                     fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
         }

@@ -641,8 +641,11 @@ internal fun PlayerToolsSheet(
 
                             SheetInsetDivider(hairline)
                             if (analysis.key != null) {
-                                ToolsRow(PlayerR.drawable.ic_lyric_wave, modelLabels[23] + " · " + modelLabels[10],
-                                    "${analysis.progress}%", false, onSurface = onSurface, onSurfaceMuted = onSurfaceMuted) {
+                                val filling by player.cacheProgress.collectAsStateWithLifecycle()
+                                val preparing = if (analysis.preparing) analysis.progress / 100f else analysis.key?.let(filling::get)
+                                val stage = if (preparing != null) UiText.CachingProgress((preparing * 100).toInt()) else modelLabels[10]
+                                ToolsRow(PlayerR.drawable.ic_lyric_wave, modelLabels[23] + " · " + stage,
+                                    if (preparing == null) "${analysis.progress}%" else "", false, onSurface = onSurface, onSurfaceMuted = onSurfaceMuted) {
                                     player.alignment.cancel()
                                 }
                                 SheetInsetDivider(hairline)
@@ -928,7 +931,7 @@ internal fun qualityMenu(track: Track?, player: PlayerViewModel, settings: AppSe
                 return@LaunchedEffect
             }
             val preferred = player.effectiveQuality(settings)
-            val chosen = options.selectedTier(preferred, info?.takeIf { it.key == track.key && track.source != Source.Qishui })
+            val chosen = options.selectedTier(preferred, info?.takeIf { it.key == track.key })
             val automatic = player.automaticQuality(settings)
             val autoItem = MorphMenuItem(
                 label = UiText.Automatic(),
@@ -936,11 +939,12 @@ internal fun qualityMenu(track: Track?, player: PlayerViewModel, settings: AppSe
                 role = app.qsmusic.core.designsystem.component.MenuItemRole.Radio,
             ) { if (!automatic) player.switchQuality(track, null) }
             val items = listOf(autoItem) + options.map { option ->
-                val label = if (track.source == Source.Qishui) resources.getString(when (option.quality) {
-                    AudioQuality.Standard -> PlayerR.string.player_low
-                    AudioQuality.Exhigh -> PlayerR.string.player_medium
-                    else -> PlayerR.string.player_highest
-                }) else option.quality.label
+                val label = if (track.source == Source.Qishui) when (option.quality) {
+                    AudioQuality.Standard -> resources.getString(PlayerR.string.player_low)
+                    AudioQuality.Higher -> resources.getString(PlayerR.string.player_medium)
+                    AudioQuality.Exhigh -> resources.getString(PlayerR.string.player_highest)
+                    else -> option.quality.label
+                } else option.quality.label
                 MorphMenuItem(
                     label = listOf(label, option.rate).filter { it.isNotBlank() }.joinToString("  ·  "),
                     checked = !automatic && option == chosen,

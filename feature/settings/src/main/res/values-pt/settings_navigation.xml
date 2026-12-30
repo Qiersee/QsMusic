@@ -1,0 +1,11 @@
+<resources>
+    <string name="search_options">Ajustes</string>
+    <string name="search_related">Páginas relacionadas</string>
+    <string name="search_player">Letras e player</string>
+    <string name="lyrics_motion_group">Animação das letras</string>
+    <string name="lyrics_content_group">Conteúdo das letras</string>
+    <string name="lyrics_controls_group">Controles de reprodução</string>
+    <string name="volume_transitions">Volume e transições</string>
+    <string name="queue_group">Fila de reprodução</string>
+    <string name="manual_gap_hint">Arraste para ajustar o espaçamento manualmente</string>
+</resources>

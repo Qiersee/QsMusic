@@ -1,15 +1,5 @@
 <resources>
-    <string-array name="release_highlights">
-        <item>主なアップデート</item>
-        <item>音響効果の種類が増え、強さもアップ</item>
-        <item>再生速度と音程の変更に対応</item>
-        <item>曲を追加できるプレイリストの対応サービスを拡大</item>
-        <item>キャッシュ管理</item>
-        <item>アプリ全体のパフォーマンスを改善</item>
-        <item>その他の改善と修正</item>
-        <item>タップして更新履歴を表示</item>
-        <item>閉じる</item>
-    </string-array>
+    <string name="close_changelog">閉じる</string>
     <string name="dim_single_track">キューが1曲のとき前後の曲への移動を無効化</string>
     <string name="full_changelog">更新履歴</string>
     <string name="about_changelog">更新履歴</string>

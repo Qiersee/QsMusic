@@ -1,0 +1,11 @@
+<resources>
+    <string name="search_options">Settings</string>
+    <string name="search_related">Related pages</string>
+    <string name="search_player">Lyrics and player</string>
+    <string name="lyrics_motion_group">Lyric motion</string>
+    <string name="lyrics_content_group">Lyric content</string>
+    <string name="lyrics_controls_group">Playback controls</string>
+    <string name="volume_transitions">Volume and transitions</string>
+    <string name="queue_group">Queue</string>
+    <string name="manual_gap_hint">Drag to set line spacing manually</string>
+</resources>

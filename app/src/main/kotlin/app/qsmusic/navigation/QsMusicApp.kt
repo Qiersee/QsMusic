@@ -161,6 +161,8 @@ import app.qsmusic.feature.settings.SpotifyAccountScreen
 import app.qsmusic.feature.settings.SpotifyLoginScreen
 import app.qsmusic.feature.settings.PlaybackSettingsScreen
 import app.qsmusic.feature.settings.SettingsScreen
+import app.qsmusic.feature.settings.SearchPage
+import app.qsmusic.feature.settings.SearchDestination
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
@@ -185,6 +187,7 @@ private object Routes {
     const val SETTINGS_PLAYBACK = "settings/playback"
     const val SETTINGS_FLOATING_LYRICS = "settings/floating_lyrics"
     const val SETTINGS_EQ = "settings/eq"
+    const val LYRIC_MEMORIES = "settings/lyric_memories"
     const val SETTINGS_OFFLINE = "settings/offline"
     const val DOWNLOADS = "downloads"
     const val SETTINGS_PRIORITY = "settings/priority"
@@ -317,6 +320,23 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
         prefs.visibleTabs.map { TopLevel.valueOf(it.name) }
     }
     val nav = rememberNavController()
+    val pagePush = remember(nav) { PagePushGate() }
+    fun openPage(
+        path: String,
+        replace: String? = null,
+        initialize: (androidx.navigation.NavBackStackEntry) -> Unit = {},
+    ) {
+        val current = nav.currentBackStackEntry?.id
+        if (pagePush.duplicate(current, path)) return
+        nav.navigate(path) {
+            if (replace != null) popUpTo(replace) { inclusive = true }
+        }
+        val opened = nav.currentBackStackEntry ?: return
+        if (opened.id == current) return
+        pagePush.committed(opened.id, path)
+        initialize(opened)
+    }
+
     val nowPlaying = rememberNowPlayingController()
     val ambientPaused = remember(nowPlaying) { androidx.compose.runtime.derivedStateOf { nowPlaying.coversApp } }
     // Activity-scoped: the same instance the now-playing card uses.
@@ -326,24 +346,6 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
     val miniState = remember(playbackState) {
         androidx.compose.runtime.derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) {
             playbackState.value.copy(positionMs = 0L, sampledAt = 0L)
-        }
-    }
-    val openHighlight: (app.qsmusic.feature.settings.HighlightTarget) -> Unit = { target ->
-        when (target) {
-            app.qsmusic.feature.settings.HighlightTarget.Models -> nav.navigate("settings/models")
-            app.qsmusic.feature.settings.HighlightTarget.Playback -> nav.navigate(Routes.SETTINGS_PLAYBACK)
-            app.qsmusic.feature.settings.HighlightTarget.Library -> {
-                if (TopLevel.Library in tabs) nav.openTab(TopLevel.Library, root)
-                else {
-                    nav.navigate(Routes.LIBRARY)
-                    nav.currentBackStackEntry?.savedStateHandle?.set("highlightLibrary", true)
-                }
-            }
-            app.qsmusic.feature.settings.HighlightTarget.Accounts -> {
-                nav.navigate(Routes.SETTINGS)
-                nav.currentBackStackEntry?.savedStateHandle?.set("openAccounts", true)
-            }
-            app.qsmusic.feature.settings.HighlightTarget.Changelog -> Unit // handled by PhoneNoticeHost
         }
     }
     val playbackError by remember { androidx.compose.runtime.derivedStateOf { playbackState.value.error } }
@@ -356,15 +358,15 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
     }
     val openSourceSignIn: (Source) -> Unit = { src ->
         when (src) {
-            Source.Netease -> nav.navigate(Routes.NETEASE_LOGIN)
-            Source.Spotify -> nav.navigate(Routes.SPOTIFY_LOGIN)
-            Source.Kugou -> nav.navigate(Routes.KUGOU_LOGIN)
-            Source.QQ -> nav.navigate(Routes.QQ_LOGIN)
-            Source.AppleMusic -> nav.navigate(Routes.APPLE_LOGIN)
-            Source.YouTube -> nav.navigate(Routes.YOUTUBE_LOGIN)
-            Source.Bilibili -> nav.navigate(Routes.BILIBILI_LOGIN)
-            Source.Qishui -> nav.navigate(Routes.QISHUI_LOGIN)
-            Source.Local -> nav.navigate(Routes.SETTINGS)
+            Source.Netease -> openPage(Routes.NETEASE_LOGIN)
+            Source.Spotify -> openPage(Routes.SPOTIFY_LOGIN)
+            Source.Kugou -> openPage(Routes.KUGOU_LOGIN)
+            Source.QQ -> openPage(Routes.QQ_LOGIN)
+            Source.AppleMusic -> openPage(Routes.APPLE_LOGIN)
+            Source.YouTube -> openPage(Routes.YOUTUBE_LOGIN)
+            Source.Bilibili -> openPage(Routes.BILIBILI_LOGIN)
+            Source.Qishui -> openPage(Routes.QISHUI_LOGIN)
+            Source.Local -> openPage(Routes.SETTINGS)
         }
     }
 
@@ -388,6 +390,15 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
     // The highlighted tab is the one the current page was opened from.
     val activeEntry by nav.currentBackStackEntryAsState()
     val route = activeEntry?.destination?.route
+    // The player can cover this route without changing the navigation back stack.
+    if (route == Routes.SETTINGS_FLOATING_LYRICS && !nowPlaying.shown) {
+        val activity = androidx.activity.compose.LocalActivity.current
+        if (activity != null) DisposableEffect(activity) {
+            val visibility = app.qsmusic.core.data.player.PhoneVisibility
+            visibility.setFloatingLyricsEditor(activity, true)
+            onDispose { visibility.setFloatingLyricsEditor(activity, false) }
+        }
+    }
     val effectiveRoute = route ?: root.route
     val homeDark = when (prefs.homeTheme) {
         app.qsmusic.core.model.HomeTheme.Dark -> true
@@ -428,8 +439,6 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
     // Keep the settings screen open while editing. Replace a hidden destination
     // only if Back or a restored stack actually exposes it.
     LaunchedEffect(activeEntry, tabs) {
-        // A direct overview link must work even when Library is hidden in the tab bar.
-        if (activeEntry?.savedStateHandle?.get<Boolean>("highlightLibrary") == true) return@LaunchedEffect
         if (ownerTab in tabs || activeEntry?.destination?.route != ownerTab.route) return@LaunchedEffect
         if (ownerTab != root && root in tabs) {
             nav.popBackStack(root.route, inclusive = false)
@@ -603,17 +612,17 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
     val openArtist: (app.qsmusic.core.model.Artist) -> Unit = artist@{ a ->
         if (a.id.removePrefix(app.qsmusic.core.data.bilibili.BilibiliApi.UP_PREFIX).isBlank()) return@artist
         if (a.id.startsWith(app.qsmusic.core.data.bilibili.BilibiliApi.UP_PREFIX)) {
-            nav.navigate(Routes.biliUp(a.id.removePrefix(app.qsmusic.core.data.bilibili.BilibiliApi.UP_PREFIX), a.name))
+            openPage(Routes.biliUp(a.id.removePrefix(app.qsmusic.core.data.bilibili.BilibiliApi.UP_PREFIX), a.name))
         } else {
-            nav.navigate(Routes.artist(a.id))
+            openPage(Routes.artist(a.id))
         }
     }
     val openArtistId: (String) -> Unit = artistById@{ id ->
         if (id.removePrefix(app.qsmusic.core.data.bilibili.BilibiliApi.UP_PREFIX).isBlank()) return@artistById
         if (id.startsWith(app.qsmusic.core.data.bilibili.BilibiliApi.UP_PREFIX)) {
-            nav.navigate(Routes.biliUp(id.removePrefix(app.qsmusic.core.data.bilibili.BilibiliApi.UP_PREFIX)))
+            openPage(Routes.biliUp(id.removePrefix(app.qsmusic.core.data.bilibili.BilibiliApi.UP_PREFIX)))
         } else {
-            nav.navigate(Routes.artist(id))
+            openPage(Routes.artist(id))
         }
     }
 
@@ -642,8 +651,8 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
         NowPlayingHost(
             nowPlaying,
             onOpenArtist = openArtist,
-            onOpenAlbum = { nav.navigate(Routes.album(it)) },
-            onOpenModels = { nav.navigate("settings/models") },
+            onOpenAlbum = { openPage(Routes.album(it)) },
+            onOpenModels = { openPage("settings/models") },
             onSignInSource = { src ->
                 nowPlaying.close()
                 openSourceSignIn(src)
@@ -719,58 +728,56 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
                                     nav.openTab(TopLevel.Me, root)
                                 },
                                 onLogin = {
-                                    nav.navigate(Routes.SETTINGS)
-                                    nav.currentBackStackEntry?.savedStateHandle?.set("openAccounts", true)
+                                    openPage(Routes.SETTINGS) { it.savedStateHandle["openAccounts"] = true }
                                 },
-                                onOpenList = { nav.navigate(Routes.tracks(it)) },
-                                onOpenPlaylist = { nav.navigate(Routes.playlist(it.id)) },
+                                onOpenList = { openPage(Routes.tracks(it)) },
+                                onOpenPlaylist = { openPage(Routes.playlist(it.id)) },
                             )
                         }
                         composable(Routes.PLATFORMS) {
                             app.qsmusic.feature.platforms.PlatformsScreen(
                                 contentPadding = contentPadding,
-                                onOpenPlatformSearch = { src -> nav.navigate(Routes.platformSearch(src)) },
+                                onOpenPlatformSearch = { src -> openPage(Routes.platformSearch(src)) },
                                 lxTitle = app.qsmusic.feature.settings.lxPlatformTitle(),
-                                onLxManage = { nav.navigate("lxSources") },
-                                onLxSearch = { nav.navigate("lxSearch/$it") },
-                                onOpenPlaylist = { id, lx -> nav.navigate(Routes.playlist(id).withLxRoute(lx)) },
-                                onOpenAlbum = { id, lx -> nav.navigate(Routes.album(id).withLxRoute(lx)) },
-                                onOpenArtist = { id, lx -> if (lx == null) openArtistId(id) else nav.navigate(Routes.artist(id).withLxRoute(lx)) },
-                                onOpenBiliUp = { uid, name -> nav.navigate(Routes.biliUp(uid.toString(), name)) },
+                                onLxManage = { openPage("lxSources") },
+                                onLxSearch = { openPage("lxSearch/$it") },
+                                onOpenPlaylist = { id, lx -> openPage(Routes.playlist(id).withLxRoute(lx)) },
+                                onOpenAlbum = { id, lx -> openPage(Routes.album(id).withLxRoute(lx)) },
+                                onOpenArtist = { id, lx -> if (lx == null) openArtistId(id) else openPage(Routes.artist(id).withLxRoute(lx)) },
+                                onOpenBiliUp = { uid, name -> openPage(Routes.biliUp(uid.toString(), name)) },
                                 onOpenSignIn = { src ->
                                     when (src) {
-                                        Source.Netease -> nav.navigate(Routes.NETEASE_LOGIN)
-                                        Source.Spotify -> nav.navigate(Routes.SPOTIFY_LOGIN)
-                                        Source.Kugou -> nav.navigate(Routes.KUGOU_LOGIN)
-                                        Source.QQ -> nav.navigate(Routes.QQ_LOGIN)
-                                        Source.AppleMusic -> nav.navigate(Routes.APPLE_LOGIN)
-                                        Source.YouTube -> nav.navigate(Routes.YOUTUBE_LOGIN)
-                                        Source.Bilibili -> nav.navigate(Routes.BILIBILI_LOGIN)
-                                        Source.Qishui -> nav.navigate(Routes.QISHUI_LOGIN)
-                                        Source.Local -> nav.navigate(Routes.SETTINGS)
+                                        Source.Netease -> openPage(Routes.NETEASE_LOGIN)
+                                        Source.Spotify -> openPage(Routes.SPOTIFY_LOGIN)
+                                        Source.Kugou -> openPage(Routes.KUGOU_LOGIN)
+                                        Source.QQ -> openPage(Routes.QQ_LOGIN)
+                                        Source.AppleMusic -> openPage(Routes.APPLE_LOGIN)
+                                        Source.YouTube -> openPage(Routes.YOUTUBE_LOGIN)
+                                        Source.Bilibili -> openPage(Routes.BILIBILI_LOGIN)
+                                        Source.Qishui -> openPage(Routes.QISHUI_LOGIN)
+                                        Source.Local -> openPage(Routes.SETTINGS)
                                     }
                                 },
-                                onOpenManagePlatforms = { nav.navigate(Routes.SETTINGS) },
+                                onOpenManagePlatforms = { openPage(Routes.SETTINGS) },
                             )
                         }
                         composable(Routes.LIBRARY) {
                             LibraryScreen(
                                 contentPadding,
-                                onOpenPlaylist = { nav.navigate(Routes.playlist(it.id)) },
+                                onOpenPlaylist = { openPage(Routes.playlist(it.id)) },
                                 onLogin = {
-                                    nav.navigate(Routes.SETTINGS)
-                                    nav.currentBackStackEntry?.savedStateHandle?.set("openAccounts", true)
+                                    openPage(Routes.SETTINGS) { it.savedStateHandle["openAccounts"] = true }
                                 },
-                                onOpenAlbum = { nav.navigate(Routes.album(it)) },
-                                onOpenRecent = { nav.navigate(Routes.tracks(app.qsmusic.feature.home.HomeList.LocalRecent)) },
-                                onOpenDailyArchives = { nav.navigate(Routes.DAILY_ARCHIVES) },
+                                onOpenAlbum = { openPage(Routes.album(it)) },
+                                onOpenRecent = { openPage(Routes.tracks(app.qsmusic.feature.home.HomeList.LocalRecent)) },
+                                onOpenDailyArchives = { openPage(Routes.DAILY_ARCHIVES) },
                             )
                         }
                         composable(Routes.SEARCH) { SearchScreen(contentPadding,
-                                onLxAlbum = { id, lx -> nav.navigate(Routes.album(id).withLxRoute(lx)) },
-                                onLxArtist = { id, lx -> nav.navigate(Routes.artist(id).withLxRoute(lx)) },
-                                onOpenAlbum = { nav.navigate(Routes.album(it)) }, onOpenArtist = { openArtistId(it.id) }, onOpenRecognize = { nav.navigate(Routes.RECOGNIZE) },
-                                onOpenPlatformsSettings = { nav.navigate(Routes.SETTINGS_PRIORITY) }) }
+                                onLxAlbum = { id, lx -> openPage(Routes.album(id).withLxRoute(lx)) },
+                                onLxArtist = { id, lx -> openPage(Routes.artist(id).withLxRoute(lx)) },
+                                onOpenAlbum = { openPage(Routes.album(it)) }, onOpenArtist = { openArtistId(it.id) }, onOpenRecognize = { openPage(Routes.RECOGNIZE) },
+                                onOpenPlatformsSettings = { openPage(Routes.SETTINGS_PRIORITY) }) }
                         composable(
                             Routes.PLATFORM_SEARCH,
                             arguments = listOf(navArgument(Routes.PLATFORM_SEARCH_ARG) { type = NavType.StringType }),
@@ -779,9 +786,9 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
                             val src = raw?.let { runCatching { Source.valueOf(it) }.getOrNull() }
                             SearchScreen(
                                 contentPadding = contentPadding,
-                                onOpenAlbum = { nav.navigate(Routes.album(it)) },
+                                onOpenAlbum = { openPage(Routes.album(it)) },
                                 onOpenArtist = { openArtistId(it.id) },
-                                onOpenRecognize = { nav.navigate(Routes.RECOGNIZE) },
+                                onOpenRecognize = { openPage(Routes.RECOGNIZE) },
                                 lockedSource = src,
                                 onBack = back,
                             )
@@ -790,15 +797,15 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
                         composable(Routes.ME) {
                             MeScreen(
                                 contentPadding,
-                                onLogin = { nav.navigate(Routes.NETEASE_LOGIN) },
-                                onOpenAccount = { nav.navigate(Routes.SETTINGS_ACCOUNT) },
-                                onOpenLiked = { nav.navigate(Routes.playlist(it.id)) },
-                                onOpenDaily = { nav.navigate(Routes.tracks(HomeList.SmartDaily)) },
-                                onOpenRecent = { nav.navigate(Routes.tracks(HomeList.Recent)) },
-                                onOpenStats = { nav.navigate(Routes.STATS) },
-                                onOpenDownloads = { nav.navigate(Routes.DOWNLOADS) },
-                                onOpenSettings = { nav.navigate(Routes.SETTINGS) },
-                                onOpenAbout = { nav.navigate(Routes.ABOUT) },
+                                onLogin = { openPage(Routes.NETEASE_LOGIN) },
+                                onOpenAccount = { openPage(Routes.SETTINGS_ACCOUNT) },
+                                onOpenLiked = { openPage(Routes.playlist(it.id)) },
+                                onOpenDaily = { openPage(Routes.tracks(HomeList.SmartDaily)) },
+                                onOpenRecent = { openPage(Routes.tracks(HomeList.Recent)) },
+                                onOpenStats = { openPage(Routes.STATS) },
+                                onOpenDownloads = { openPage(Routes.DOWNLOADS) },
+                                onOpenSettings = { openPage(Routes.SETTINGS) },
+                                onOpenAbout = { openPage(Routes.ABOUT) },
                             )
                         }
                         composable(Routes.STATS) {
@@ -810,7 +817,7 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
                             DailyArchiveListScreen(
                                 contentPadding,
                                 onBack = back,
-                                onOpenDate = { date -> nav.navigate(Routes.dailyArchiveDetail(date, autoPlay = false)) },
+                                onOpenDate = { date -> openPage(Routes.dailyArchiveDetail(date, autoPlay = false)) },
                             )
                         }
                         composable(
@@ -834,10 +841,10 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
                             ArtistScreen(
                                 contentPadding,
                                 onBack = back,
-                                onOpenSongs = { nav.navigate(Routes.artistSongs(id).withLxRoute(entry.arguments?.getString("lxId"))) },
-                                onOpenAlbum = { nav.navigate(Routes.album(it.id).withLxRoute(entry.arguments?.getString("lxId"))) },
-                                onOpenAlbumId = { nav.navigate(Routes.album(it).withLxRoute(entry.arguments?.getString("lxId"))) },
-                                onSwitchSource = { newId -> nav.navigate(Routes.artist(newId)) { popUpTo(Routes.ARTIST) { inclusive = true } } },
+                                onOpenSongs = { openPage(Routes.artistSongs(id).withLxRoute(entry.arguments?.getString("lxId"))) },
+                                onOpenAlbum = { openPage(Routes.album(it.id).withLxRoute(entry.arguments?.getString("lxId"))) },
+                                onOpenAlbumId = { openPage(Routes.album(it).withLxRoute(entry.arguments?.getString("lxId"))) },
+                                onSwitchSource = { newId -> openPage(Routes.artist(newId), replace = Routes.ARTIST) },
                             )
                         }
                         composable(
@@ -864,9 +871,9 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
                             AlbumScreen(
                                 contentPadding,
                                 onBack = back,
-                                onOpenArtist = { nav.navigate(Routes.artist(it.id).withLxRoute(entry.arguments?.getString("lxId"))) },
-                                onOpenAlbum = { nav.navigate(Routes.album(it.id).withLxRoute(entry.arguments?.getString("lxId"))) },
-                                onSwitchSource = { newId -> nav.navigate(Routes.album(newId)) { popUpTo(Routes.ALBUM) { inclusive = true } } },
+                                onOpenArtist = { openPage(Routes.artist(it.id).withLxRoute(entry.arguments?.getString("lxId"))) },
+                                onOpenAlbum = { openPage(Routes.album(it.id).withLxRoute(entry.arguments?.getString("lxId"))) },
+                                onSwitchSource = { newId -> openPage(Routes.album(newId), replace = Routes.ALBUM) },
                             )
                         }
                         composable(
@@ -880,92 +887,130 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
                                 contentPadding,
                                 openAccounts = entry.savedStateHandle.get<Boolean>("openAccounts") == true,
                                 onBack = back,
-                                onPersonalize = { nav.navigate(Routes.PERSONALIZE) },
-                                onFonts = { nav.navigate(Routes.DISPLAY) },
-                                onPlayerStyle = { nav.navigate(Routes.PLAYER_STYLE) },
-                                onMotion = { nav.navigate(Routes.EFFECTS) },
-                                onModels = { nav.navigate("settings/models") },
-                                onLx = { nav.navigate("lxSources") },
-                                onLyrics = { nav.navigate(Routes.LYRIC_EFFECTS) },
-                                onEq = { nav.navigate(Routes.SETTINGS_EQ) },
-                                onOpenPlayback = { nav.navigate(Routes.SETTINGS_PLAYBACK) },
-                                onOpenFloatingLyrics = { nav.navigate(Routes.SETTINGS_FLOATING_LYRICS) },
-                                onOpenOffline = { nav.navigate(Routes.SETTINGS_OFFLINE) },
-                                onOpenPriority = { nav.navigate(Routes.SETTINGS_PRIORITY) },
-                                onOpenHidden = { nav.navigate(Routes.SETTINGS_HIDDEN) },
-                                onOpenLogs = { nav.navigate(Routes.SETTINGS_LOGS) },
-                                onOpenAccount = { nav.navigate(Routes.SETTINGS_ACCOUNT) },
-                                onLogin = { nav.navigate(Routes.NETEASE_LOGIN) },
-                                onSpotifyLogin = { nav.navigate(Routes.SPOTIFY_LOGIN) },
-                                onOpenSpotify = { nav.navigate(Routes.SPOTIFY_ACCOUNT) },
-                                onKugouLogin = { nav.navigate(Routes.KUGOU_LOGIN) },
-                                onOpenKugou = { nav.navigate(Routes.KUGOU_ACCOUNT) },
-                                onQqLogin = { nav.navigate(Routes.QQ_LOGIN) },
-                                onOpenQq = { nav.navigate(Routes.QQ_ACCOUNT) },
-                                onAppleLogin = { nav.navigate(Routes.APPLE_LOGIN) },
-                                onOpenApple = { nav.navigate(Routes.APPLE_ACCOUNT) },
-                                onOpenYouTube = { nav.navigate(Routes.YOUTUBE_ACCOUNT) },
-                                onYouTubeLogin = { nav.navigate(Routes.YOUTUBE_LOGIN) },
-                                onOpenBilibili = { nav.navigate(Routes.BILIBILI_SETTINGS) },
-                                onQishuiLogin = { nav.navigate(Routes.QISHUI_LOGIN) },
-                                onOpenQishui = { nav.navigate(Routes.QISHUI_ACCOUNT) },
-                                onOpenAbout = { nav.navigate(Routes.ABOUT) },
+                                onLocate = { page, key, tab ->
+                                    val route = when (page) {
+                                        SearchPage.Lyrics -> Routes.LYRIC_EFFECTS
+                                        SearchPage.Font -> Routes.DISPLAY
+                                        SearchPage.Audio -> Routes.SETTINGS_PLAYBACK
+                                        SearchPage.Model -> "settings/models"
+                                        SearchPage.Style -> Routes.PERSONALIZE
+                                        SearchPage.Player -> Routes.PLAYER_STYLE
+                                        SearchPage.Motion -> Routes.EFFECTS
+                                        SearchPage.Overlay -> Routes.SETTINGS_FLOATING_LYRICS
+                                        SearchPage.Offline -> Routes.SETTINGS_OFFLINE
+                                        SearchPage.About -> Routes.ABOUT
+                                    }
+                                    openPage(route) { it.savedStateHandle["settingTarget"] = "$tab:$key" }
+                                },
+                                onPersonalize = { openPage(Routes.PERSONALIZE) },
+                                onFonts = { openPage(Routes.DISPLAY) },
+                                onPlayerStyle = { openPage(Routes.PLAYER_STYLE) },
+                                onMotion = { openPage(Routes.EFFECTS) },
+                                onModels = { openPage("settings/models") },
+                                onLx = { openPage("lxSources") },
+                                onLyrics = { openPage(Routes.LYRIC_EFFECTS) },
+                                onEq = { openPage(Routes.SETTINGS_EQ) },
+                                onOpenPlayback = { openPage(Routes.SETTINGS_PLAYBACK) },
+                                onOpenFloatingLyrics = { openPage(Routes.SETTINGS_FLOATING_LYRICS) },
+                                onOpenOffline = { openPage(Routes.SETTINGS_OFFLINE) },
+                                onOpenPriority = { openPage(Routes.SETTINGS_PRIORITY) },
+                                onOpenHidden = { openPage(Routes.SETTINGS_HIDDEN) },
+                                onOpenLogs = { openPage(Routes.SETTINGS_LOGS) },
+                                onOpenAccount = { openPage(Routes.SETTINGS_ACCOUNT) },
+                                onLogin = { openPage(Routes.NETEASE_LOGIN) },
+                                onSpotifyLogin = { openPage(Routes.SPOTIFY_LOGIN) },
+                                onOpenSpotify = { openPage(Routes.SPOTIFY_ACCOUNT) },
+                                onKugouLogin = { openPage(Routes.KUGOU_LOGIN) },
+                                onOpenKugou = { openPage(Routes.KUGOU_ACCOUNT) },
+                                onQqLogin = { openPage(Routes.QQ_LOGIN) },
+                                onOpenQq = { openPage(Routes.QQ_ACCOUNT) },
+                                onAppleLogin = { openPage(Routes.APPLE_LOGIN) },
+                                onOpenApple = { openPage(Routes.APPLE_ACCOUNT) },
+                                onOpenYouTube = { openPage(Routes.YOUTUBE_ACCOUNT) },
+                                onYouTubeLogin = { openPage(Routes.YOUTUBE_LOGIN) },
+                                onOpenBilibili = { openPage(Routes.BILIBILI_SETTINGS) },
+                                onQishuiLogin = { openPage(Routes.QISHUI_LOGIN) },
+                                onOpenQishui = { openPage(Routes.QISHUI_ACCOUNT) },
+                                onOpenAbout = { openPage(Routes.ABOUT) },
                             )
                         }
-                        composable(Routes.DISPLAY) {
-                            app.qsmusic.feature.settings.FontSettings(contentPadding, back)
+                        composable(Routes.DISPLAY) { entry ->
+                            SearchDestination(entry.savedStateHandle.get<String>("settingTarget")) {
+                                app.qsmusic.feature.settings.FontSettings(contentPadding, back)
+                            }
                         }
                         composable(
                             Routes.LYRIC_EFFECTS + "?tab={tab}",
                             arguments = listOf(navArgument("tab") { type = NavType.IntType; defaultValue = 0 }),
                         ) { entry ->
-                            val tab = entry.arguments?.getInt("tab") ?: 0
-                            app.qsmusic.feature.settings.LyricsSettings(contentPadding, back, initialTab = tab) { settings ->
-                                app.qsmusic.feature.player.LyricEffectsSample(settings)
+                            SearchDestination(entry.savedStateHandle.get<String>("settingTarget")) {
+                                val tab = entry.arguments?.getInt("tab") ?: 0
+                                app.qsmusic.feature.settings.LyricsSettings(contentPadding, back, initialTab = tab) { settings ->
+                                    app.qsmusic.feature.player.LyricEffectsSample(settings)
+                                }
                             }
                         }
-                        composable(Routes.EFFECTS) {
-                            app.qsmusic.feature.settings.MotionSettings(contentPadding, back, preview = { options, animated ->
-                                val cover by remember { androidx.compose.runtime.derivedStateOf { playbackState.value.track?.coverUrl } }
-                                val playing by remember { androidx.compose.runtime.derivedStateOf { playbackState.value.isPlaying } }
-                                app.qsmusic.feature.player.AlbumMotionPreview(cover, playing, options, animated)
-                            })
+                        composable(Routes.EFFECTS) { entry ->
+                            SearchDestination(entry.savedStateHandle.get<String>("settingTarget")) {
+                                app.qsmusic.feature.settings.MotionSettings(contentPadding, back, preview = { options, animated ->
+                                    val cover by remember { androidx.compose.runtime.derivedStateOf { playbackState.value.track?.coverUrl } }
+                                    val playing by remember { androidx.compose.runtime.derivedStateOf { playbackState.value.isPlaying } }
+                                    app.qsmusic.feature.player.AlbumMotionPreview(cover, playing, options, animated)
+                                })
+                            }
                         }
-                        composable(Routes.PLAYER_STYLE) {
-                            val cover by remember { androidx.compose.runtime.derivedStateOf { playbackState.value.track?.coverUrl } }
-                            app.qsmusic.feature.settings.PlayerStyleScreen(contentPadding, back, cover, onEffects = { lyrics ->
-                                nav.navigate(if (lyrics) Routes.LYRIC_EFFECTS else Routes.EFFECTS)
-                            })
+                        composable(Routes.PLAYER_STYLE) { entry ->
+                            SearchDestination(entry.savedStateHandle.get<String>("settingTarget")) {
+                                val cover by remember { androidx.compose.runtime.derivedStateOf { playbackState.value.track?.coverUrl } }
+                                app.qsmusic.feature.settings.PlayerStyleScreen(contentPadding, back, cover, onEffects = { lyrics ->
+                                    openPage(if (lyrics) Routes.LYRIC_EFFECTS else Routes.EFFECTS)
+                                })
+                            }
                         }
                         composable(
                             Routes.PERSONALIZE + "?tab={tab}",
                             arguments = listOf(navArgument("tab") { type = NavType.IntType; defaultValue = 0 }),
                         ) { entry ->
-                            val track by remember { androidx.compose.runtime.derivedStateOf { playbackState.value.track } }
-                            app.qsmusic.feature.settings.PersonalizationScreen(
-                                contentPadding, back, track, initialTab = entry.arguments?.getInt("tab") ?: 0,
-                            )
+                            SearchDestination(entry.savedStateHandle.get<String>("settingTarget")) {
+                                val track by remember { androidx.compose.runtime.derivedStateOf { playbackState.value.track } }
+                                app.qsmusic.feature.settings.PersonalizationScreen(
+                                    contentPadding, back, track, initialTab = entry.arguments?.getInt("tab") ?: 0,
+                                )
+                            }
                         }
-                        composable(Routes.SETTINGS_PLAYBACK) {
-                            PlaybackSettingsScreen(contentPadding, onBack = back, onOpenEq = { nav.navigate(Routes.SETTINGS_EQ) })
+                        composable(Routes.SETTINGS_PLAYBACK) { entry ->
+                            SearchDestination(entry.savedStateHandle.get<String>("settingTarget")) {
+                                PlaybackSettingsScreen(contentPadding, onBack = back, onOpenEq = { openPage(Routes.SETTINGS_EQ) })
+                            }
                         }
-                        composable(Routes.SETTINGS_FLOATING_LYRICS) {
-                            app.qsmusic.feature.settings.FloatingLyricsScreen(contentPadding, onBack = back)
+                        composable(Routes.SETTINGS_FLOATING_LYRICS) { entry ->
+                            SearchDestination(entry.savedStateHandle.get<String>("settingTarget")) {
+                                app.qsmusic.feature.settings.FloatingLyricsScreen(contentPadding, onBack = back)
+                            }
                         }
                         composable(Routes.SETTINGS_EQ) { app.qsmusic.feature.settings.EqualizerScreen(contentPadding, onBack = back) }
-                        composable(Routes.SETTINGS_OFFLINE) { app.qsmusic.feature.settings.OfflineSettingsScreen(contentPadding, onBack = back, onOpenDownloads = { nav.navigate(Routes.DOWNLOADS) }) }
+                        composable(Routes.SETTINGS_OFFLINE) { entry ->
+                            SearchDestination(entry.savedStateHandle.get<String>("settingTarget")) {
+                                app.qsmusic.feature.settings.OfflineSettingsScreen(contentPadding, onBack = back, onOpenDownloads = { openPage(Routes.DOWNLOADS) }, onOpenMemories = { openPage(Routes.LYRIC_MEMORIES) })
+                            }
+                        }
                         composable(Routes.DOWNLOADS) { app.qsmusic.feature.settings.DownloadsScreen(contentPadding, onBack = back) }
-                        composable("settings/models") {
-                            app.qsmusic.feature.settings.ModelSettings(contentPadding, back)
+                        composable("settings/models") { entry ->
+                            SearchDestination(entry.savedStateHandle.get<String>("settingTarget")) {
+                                app.qsmusic.feature.settings.ModelSettings(contentPadding, back) { openPage(Routes.LYRIC_MEMORIES) }
+                            }
+                        }
+                        composable(Routes.LYRIC_MEMORIES) {
+                            app.qsmusic.feature.settings.LyricMemoryScreen(contentPadding, back)
                         }
                         composable("lxSources") {
                             app.qsmusic.feature.settings.LxSettings(contentPadding, back)
                         }
                         composable("lxSearch/{lxId}") { entry ->
                             SearchScreen(contentPadding,
-                                onLxAlbum = { id, lx -> nav.navigate(Routes.album(id).withLxRoute(lx)) },
-                                onLxArtist = { id, lx -> nav.navigate(Routes.artist(id).withLxRoute(lx)) },
-                                onOpenAlbum = { nav.navigate(Routes.album(it)) },
+                                onLxAlbum = { id, lx -> openPage(Routes.album(id).withLxRoute(lx)) },
+                                onLxArtist = { id, lx -> openPage(Routes.artist(id).withLxRoute(lx)) },
+                                onOpenAlbum = { openPage(Routes.album(it)) },
                                 onOpenArtist = { openArtistId(it.id) }, lockedLxId = entry.arguments?.getString("lxId"), onBack = back)
                         }
                         composable(Routes.SETTINGS_PRIORITY) { app.qsmusic.feature.settings.PrioritySettingsScreen(contentPadding, onBack = back) }
@@ -973,58 +1018,54 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
                         composable(Routes.FEEDBACK) { app.qsmusic.feature.settings.FeedbackScreen(contentPadding, onBack = back) }
                         composable(Routes.SETTINGS_LOGS) { app.qsmusic.feature.settings.LogSettingsScreen(contentPadding, onBack = back) }
                         composable(Routes.SETTINGS_ACCOUNT) {
-                            NeteaseAccountScreen(contentPadding, onBack = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.Netease)) })
+                            NeteaseAccountScreen(contentPadding, onBack = back, onOpenFeatures = { openPage(Routes.platformFeatures(Source.Netease)) })
                         }
-                        composable(
-                            Routes.ABOUT + "?highlights={highlights}",
-                            arguments = listOf(navArgument("highlights") { type = NavType.BoolType; defaultValue = false }),
-                        ) { entry ->
-                            AboutScreen(
-                                contentPadding,
-                                onUpdateAvailable = appVm::presentRelease,
-                                onOpenChangelog = { localNotes = true },
-                                focusHighlights = entry.arguments?.getBoolean("highlights") == true,
-                                onBack = back,
-                                onOpenDisclaimer = { nav.navigate(Routes.DISCLAIMER) },
-                                onOpenFeedback = { nav.navigate(Routes.FEEDBACK) },
-                                onOpenCore = { nav.navigate("settings/qsmcore") },
-                            )
+                        composable(Routes.ABOUT) { entry ->
+                            SearchDestination(entry.savedStateHandle.get<String>("settingTarget")) {
+                                AboutScreen(
+                                    contentPadding,
+                                    onUpdateAvailable = appVm::presentRelease,
+                                    onOpenChangelog = { localNotes = true },
+                                    onBack = back,
+                                    onOpenDisclaimer = { openPage(Routes.DISCLAIMER) },
+                                    onOpenFeedback = { openPage(Routes.FEEDBACK) },
+                                )
+                            }
                         }
-                        composable("settings/qsmcore") { app.qsmusic.feature.settings.CorePage(contentPadding, back) }
                         composable(Routes.DISCLAIMER) { DisclaimerScreen(contentPadding, onBack = back) }
                         composable(Routes.NETEASE_LOGIN) {
-                            NeteaseLoginScreen(contentPadding, onBack = back, onLoggedIn = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.Netease)) })
+                            NeteaseLoginScreen(contentPadding, onBack = back, onLoggedIn = back, onOpenFeatures = { openPage(Routes.platformFeatures(Source.Netease)) })
                         }
                         composable(Routes.SPOTIFY_LOGIN) {
-                            SpotifyLoginScreen(contentPadding, onBack = back, onLoggedIn = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.Spotify)) })
+                            SpotifyLoginScreen(contentPadding, onBack = back, onLoggedIn = back, onOpenFeatures = { openPage(Routes.platformFeatures(Source.Spotify)) })
                         }
                         composable(Routes.SPOTIFY_ACCOUNT) {
-                            SpotifyAccountScreen(contentPadding, onBack = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.Spotify)) })
+                            SpotifyAccountScreen(contentPadding, onBack = back, onOpenFeatures = { openPage(Routes.platformFeatures(Source.Spotify)) })
                         }
                         composable(Routes.KUGOU_LOGIN) {
-                            KugouLoginScreen(contentPadding, onBack = back, onLoggedIn = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.Kugou)) })
+                            KugouLoginScreen(contentPadding, onBack = back, onLoggedIn = back, onOpenFeatures = { openPage(Routes.platformFeatures(Source.Kugou)) })
                         }
                         composable(Routes.KUGOU_ACCOUNT) {
-                            KugouAccountScreen(contentPadding, onBack = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.Kugou)) })
+                            KugouAccountScreen(contentPadding, onBack = back, onOpenFeatures = { openPage(Routes.platformFeatures(Source.Kugou)) })
                         }
                         composable(Routes.APPLE_LOGIN) {
-                            AppleMusicLoginScreen(contentPadding, onBack = back, onLoggedIn = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.AppleMusic)) })
+                            AppleMusicLoginScreen(contentPadding, onBack = back, onLoggedIn = back, onOpenFeatures = { openPage(Routes.platformFeatures(Source.AppleMusic)) })
                         }
                         composable(Routes.APPLE_ACCOUNT) {
-                            AppleMusicAccountScreen(contentPadding, onBack = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.AppleMusic)) })
+                            AppleMusicAccountScreen(contentPadding, onBack = back, onOpenFeatures = { openPage(Routes.platformFeatures(Source.AppleMusic)) })
                         }
                         composable(Routes.YOUTUBE_LOGIN) {
-                            app.qsmusic.feature.settings.YouTubeLoginScreen(contentPadding, onBack = back, onLoggedIn = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.YouTube)) })
+                            app.qsmusic.feature.settings.YouTubeLoginScreen(contentPadding, onBack = back, onLoggedIn = back, onOpenFeatures = { openPage(Routes.platformFeatures(Source.YouTube)) })
                         }
                         composable(Routes.YOUTUBE_ACCOUNT) {
-                            app.qsmusic.feature.settings.YouTubeAccountScreen(contentPadding, onBack = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.YouTube)) })
+                            app.qsmusic.feature.settings.YouTubeAccountScreen(contentPadding, onBack = back, onOpenFeatures = { openPage(Routes.platformFeatures(Source.YouTube)) })
                         }
                         composable(Routes.BILIBILI_SETTINGS) {
                             app.qsmusic.feature.settings.BilibiliSettingsScreen(
                                 contentPadding,
                                 onBack = back,
-                                onOpenLogin = { nav.navigate(Routes.BILIBILI_LOGIN) },
-                                onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.Bilibili)) },
+                                onOpenLogin = { openPage(Routes.BILIBILI_LOGIN) },
+                                onOpenFeatures = { openPage(Routes.platformFeatures(Source.Bilibili)) },
                             )
                         }
                         composable(Routes.BILIBILI_LOGIN) {
@@ -1039,21 +1080,21 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
                                 contentPadding,
                                 onBack = back,
                                 onLoggedIn = back,
-                                onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.Qishui)) },
+                                onOpenFeatures = { openPage(Routes.platformFeatures(Source.Qishui)) },
                             )
                         }
                         composable(Routes.QISHUI_ACCOUNT) {
                             app.qsmusic.feature.settings.QishuiAccountScreen(
                                 contentPadding,
                                 onBack = back,
-                                onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.Qishui)) },
+                                onOpenFeatures = { openPage(Routes.platformFeatures(Source.Qishui)) },
                             )
                         }
                         composable(Routes.QQ_LOGIN) {
-                            QqLoginScreen(contentPadding, onBack = back, onLoggedIn = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.QQ)) })
+                            QqLoginScreen(contentPadding, onBack = back, onLoggedIn = back, onOpenFeatures = { openPage(Routes.platformFeatures(Source.QQ)) })
                         }
                         composable(Routes.QQ_ACCOUNT) {
-                            QqAccountScreen(contentPadding, onBack = back, onOpenFeatures = { nav.navigate(Routes.platformFeatures(Source.QQ)) })
+                            QqAccountScreen(contentPadding, onBack = back, onOpenFeatures = { openPage(Routes.platformFeatures(Source.QQ)) })
                         }
                         composable(
                             Routes.PLATFORM_FEATURES,
@@ -1070,7 +1111,7 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
                         ) { entry ->
                             val lx = entry.arguments?.getString("lxId")
                             CompositionLocalProvider(app.qsmusic.core.designsystem.theme.LocalQsColors provides app.qsmusic.core.designsystem.theme.qsColorsForSurface(isDark = playlistDark)) {
-                                PlaylistScreen(dark = playlistDark, onOpenArtist = { nav.navigate(Routes.artist(it).withLxRoute(lx)) }, onOpenAlbum = { nav.navigate(Routes.album(it).withLxRoute(lx)) }, contentPadding = contentPadding, onBack = back)
+                                PlaylistScreen(dark = playlistDark, onOpenArtist = { openPage(Routes.artist(it).withLxRoute(lx)) }, onOpenAlbum = { openPage(Routes.album(it).withLxRoute(lx)) }, contentPadding = contentPadding, onBack = back)
                             }
                         }
                     }
@@ -1277,7 +1318,6 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
         closeRelease = appVm::closeRelease,
         dismissFeedback = appVm::dismissFeedbackBanner,
         dismissUpdate = appVm::dismissUpdateBanner,
-        openHighlight = openHighlight,
     )
     }
     }

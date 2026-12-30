@@ -17,7 +17,7 @@
     <string name="player_style_still">Fijo</string>
     <string name="player_style_black">Negro</string>
     <string name="player_style_shrink">Reducir al pausar</string>
-    <string name="player_style_size">Tamaño de texto</string>
+    <string name="player_style_size">Escala de letra</string>
     <string name="player_style_volume">Control de volumen</string>
     <string name="player_style_buttons">Botones inferiores</string>
     <string name="player_style_square">Cuadrado</string>
@@ -30,6 +30,8 @@
     <string name="lyric_layout">Diseño</string>
     <string name="lyric_display">Vista</string>
     <string name="player_letters">Animar texto latino letra a letra</string>
+    <string name="lyric_hide_paused">Ocultar controles al pausar</string>
+    <string name="lyric_adaptive_gap">Ajustar el interlineado al tamaño de la letra</string>
     <string name="player_style_gap">Interlineado</string>
     <string name="reactive_info">El fondo cambia de tamaño y brillo con el volumen y el ritmo. En el nivel 0 solo fluye. La vista previa usa el audio disponible y un ritmo de ejemplo en pausa.</string>
     <string name="lyrics_scroll_hide_controls">Ocultar los controles al desplazarte por la letra</string>

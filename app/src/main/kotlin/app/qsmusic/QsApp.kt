@@ -23,6 +23,7 @@ class QsApp : Application(), SingletonImageLoader.Factory, app.qsmusic.core.data
 
     override fun onCreate() {
         super.onCreate()
+        registerActivityLifecycleCallbacks(app.qsmusic.core.data.player.PhoneVisibility)
         app.qsmusic.core.data.log.AppLogger.init(this)
         app.qsmusic.core.data.AppLanguage.localized(this).installLocalizedText()
         app.qsmusic.core.data.library.LibrarySyncService.schedule(this)

@@ -17,7 +17,7 @@
     <string name="player_style_still">Statisch</string>
     <string name="player_style_black">Schwarz</string>
     <string name="player_style_shrink">Bei Pause verkleinern</string>
-    <string name="player_style_size">Schriftgröße</string>
+    <string name="player_style_size">Liedtextgröße</string>
     <string name="player_style_volume">Lautstärkeregler</string>
     <string name="player_style_buttons">Untere Tasten</string>
     <string name="player_style_square">Eckig</string>
@@ -30,6 +30,8 @@
     <string name="lyric_layout">Layout</string>
     <string name="lyric_display">Anzeige</string>
     <string name="player_letters">Lateinische Schrift buchstabenweise animieren</string>
+    <string name="lyric_hide_paused">Bedienelemente bei Pause ausblenden</string>
+    <string name="lyric_adaptive_gap">Zeilenabstand an die Liedtextgröße anpassen</string>
     <string name="player_style_gap">Zeilenabstand</string>
     <string name="reactive_info">Der Hintergrund reagiert mit Zoom und Helligkeit auf Lautstärke und Takt. Stufe 0 lässt nur die Bewegung aktiv. Die Vorschau nutzt verfügbare Audiosignale und in Pausen einen Beispielrhythmus.</string>
     <string name="lyrics_scroll_hide_controls">Beim Scrollen im Liedtext die Wiedergabesteuerung ausblenden</string>

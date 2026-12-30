@@ -1,0 +1,5 @@
+<resources>
+    <string name="queue_history">이전 재생 대기열</string>
+    <string name="queue_history_empty">이전 대기열이 없습니다</string>
+    <string name="queue_history_unavailable">대기열을 복원할 수 없습니다. 메뉴를 다시 열고 시도해 주세요.</string>
+</resources>

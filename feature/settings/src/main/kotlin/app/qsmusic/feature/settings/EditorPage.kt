@@ -38,7 +38,7 @@ internal fun EditorPage(
     preview: (@Composable (Int) -> Unit)? = null,
     content: @Composable ColumnScope.(Int) -> Unit,
 ) {
-    val pager = rememberPagerState(initialPage = initial) { sections.size }
+    val pager = rememberPagerState(initialPage = LocalLanding.current?.tab ?: initial) { sections.size }
     val scope = rememberCoroutineScope()
     val background = Qs.colors.groupedBackground
     val feedback = LocalHapticFeedback.current
@@ -87,7 +87,8 @@ internal fun EditorPage(
                                 preview?.invoke(index)
                             }
                             Box(Modifier.weight(1f)) {
-                                Column(Modifier.fillMaxSize().verticalScroll(scrolls[index]).padding(top = 12.dp, bottom = bottom + 20.dp),
+                                Column(Modifier.fillMaxSize().searchViewport(scrolls[index], 10.dp, inner.calculateBottomPadding(), index)
+                                    .verticalScroll(scrolls[index]).padding(top = 12.dp, bottom = bottom + 20.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     if (!pin && preview != null) Box(Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp))) {
                                         preview(index)

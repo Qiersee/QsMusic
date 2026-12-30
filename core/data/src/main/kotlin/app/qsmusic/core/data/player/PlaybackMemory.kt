@@ -31,6 +31,25 @@ class PlaybackMemory @Inject constructor(
     private val _history = MutableStateFlow<List<Track>>(emptyList())
     val history: StateFlow<List<Track>> = _history.asStateFlow()
 
+    // Unlike the progress stream, queue replacements must stay ordered, including a read after a swap.
+    private val queueChanges = Channel<QueueHistory.() -> Unit>(Channel.UNLIMITED)
+    @Volatile internal var previousQueues = emptyList<PreviousQueue>()
+        private set
+
+    internal fun rememberQueue(old: QueueSnapshot, incoming: SavedSession) {
+        queueChanges.trySend { previousQueues = change(old, incoming) }
+    }
+
+    internal suspend fun previousQueue(id: String): QueueSnapshot? {
+        val result = kotlinx.coroutines.CompletableDeferred<QueueSnapshot?>()
+        queueChanges.send {
+            val snapshot = runCatching { read(id) }.getOrNull()
+            if (snapshot == null) previousQueues = previousQueues.filterNot { it.id == id }
+            result.complete(snapshot)
+        }
+        return result.await()
+    }
+
     private val sessions = Channel<SavedSession>(Channel.CONFLATED)
     private val historyChanges = Channel<Unit>(Channel.CONFLATED)
     private val historyCodec = kotlinx.serialization.builtins.ListSerializer(Track.serializer())
@@ -40,6 +59,15 @@ class PlaybackMemory @Inject constructor(
     }
 
     init {
+        scope.launch(Dispatchers.IO) {
+            val history = QueueHistory(File(context.noBackupFilesDir, "queue-history"))
+            previousQueues = runCatching { history.open() }.getOrDefault(emptyList())
+            for (operation in queueChanges) {
+                runCatching { operation(history) }.onFailure {
+                    android.util.Log.w("PlaybackMemory", "Queue history update failed")
+                }
+            }
+        }
         scope.launch(Dispatchers.IO) {
             for (session in sessions) {
                 runCatching { store.save(session) }.onFailure {

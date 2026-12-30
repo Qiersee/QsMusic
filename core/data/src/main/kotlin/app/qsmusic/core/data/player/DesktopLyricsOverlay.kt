@@ -1,10 +1,11 @@
 package app.qsmusic.core.data.player
 
 import android.app.AppOpsManager
+import android.content.ComponentCallbacks
 import android.content.Context
-import android.graphics.Canvas
+import android.content.res.Configuration
+import app.qsmusic.core.model.floatingColors
 import android.graphics.Color
-import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -17,19 +18,22 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
-import android.widget.TextView
+
 import app.qsmusic.core.data.di.AppScope
 import app.qsmusic.core.data.log.AppLogger
 import app.qsmusic.core.data.lyrics.LyricsRepository
 import app.qsmusic.core.data.settings.SettingsRepository
 import app.qsmusic.core.model.LyricAlignment
 import app.qsmusic.core.model.Lyrics
+import app.qsmusic.core.model.PlaybackState
+import kotlinx.coroutines.flow.MutableStateFlow
 import app.qsmusic.core.model.Track
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
@@ -37,6 +41,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import app.qsmusic.core.data.lyrics.convertedScript
+import app.qsmusic.core.data.lyrics.lyricScript
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -49,6 +56,7 @@ class DesktopLyricsOverlay @Inject constructor(
     @ApplicationContext private val context: Context,
     private val player: PlayerController,
     private val lyricsRepo: LyricsRepository,
+    private val alignment: app.qsmusic.core.data.alignment.LyricAlignment,
     private val settings: SettingsRepository,
     @AppScope private val scope: CoroutineScope,
 ) {
@@ -59,12 +67,21 @@ class DesktopLyricsOverlay @Inject constructor(
     private var lyricsJob: Job? = null
 
     private var rootView: LinearLayout? = null
-    private var mainText: StrokeTextView? = null
-    private var subText: StrokeTextView? = null
+    private var mainText: OverlayLyricText? = null
+    private var subText: OverlayLyricText? = null
     private var layoutParams: WindowManager.LayoutParams? = null
+    // The settings sample spans the page. Only update its exclusion band on layout or drag.
+    private val windowRows = MutableStateFlow<IntRange?>(null)
+    val occupiedRows: kotlinx.coroutines.flow.StateFlow<IntRange?> = windowRows
+
+    private fun publishRows() {
+        val top = layoutParams?.y ?: return
+        val height = rootView?.height ?: return
+        if (height > 0) windowRows.value = top until top + height
+    }
 
     @Volatile private var currentTrackKey: String? = null
-    @Volatile private var currentLyrics: Lyrics = Lyrics.Empty
+    private val loadedLyrics = MutableStateFlow<Pair<String, Lyrics>?>(null)
     @Volatile private var currentStyle: OverlayStyle? = null
     @Volatile private var lastDisplayedMain: String = ""
     @Volatile private var lastDisplayedSub: String = ""
@@ -74,43 +91,20 @@ class DesktopLyricsOverlay @Inject constructor(
         val locked: Boolean,
         val showTranslation: Boolean,
         val color: Int,
+        val background: Int,
+        val edge: Int,
         val bgAlpha: Float,
         val widthFrac: Float,
         val fontSp: Float,
         val paddingV: Int,
         val align: LyricAlignment,
+        val wordSync: Boolean,
+        val wordGlow: Boolean,
         val shadow: Boolean,
         val shadowColor: Int,
         val stroke: Boolean,
         val strokeColor: Int,
     )
-
-    private class StrokeTextView(context: Context) : TextView(context) {
-        var strokeEnabled: Boolean = false
-        var strokeColor: Int = Color.BLACK
-        var strokeWidthPx: Float = 0f
-
-        override fun onDraw(canvas: Canvas) {
-            if (strokeEnabled && strokeWidthPx > 0f) {
-                val origColor = currentTextColor
-                val origStyle = paint.style
-                val origStroke = paint.strokeWidth
-                val origJoin = paint.strokeJoin
-
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = strokeWidthPx
-                paint.strokeJoin = Paint.Join.ROUND
-                setTextColor(strokeColor)
-                super.onDraw(canvas)
-
-                paint.style = origStyle
-                paint.strokeWidth = origStroke
-                paint.strokeJoin = origJoin
-                setTextColor(origColor)
-            }
-            super.onDraw(canvas)
-        }
-    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun start() {
@@ -121,53 +115,82 @@ class DesktopLyricsOverlay @Inject constructor(
                     if (!enabled) {
                         lyricsJob?.cancel()
                         currentTrackKey = null
-                        currentLyrics = Lyrics.Empty
+                        loadedLyrics.value = null
                         emptyFlow()
                     } else {
                         combine(
                             player.state.map { it.track?.let { t -> Triple(t.key, t.title, t) } }
                                 .distinctUntilChanged { a, b -> a?.first == b?.first && a?.second == b?.second },
                             lyricsRepo.preferredProviders,
-                            lyricsRepo.customVersion,
+                            combine(lyricsRepo.customVersion, alignment.version) { custom, generated -> custom to generated },
                         ) { trackTriple, _, _ -> trackTriple?.third }
                     }
                 }.collect { track ->
                     lyricsJob?.cancel()
                     if (track == null) {
                         currentTrackKey = null
-                        currentLyrics = Lyrics.Empty
+                        loadedLyrics.value = null
                         return@collect
                     }
                     currentTrackKey = track.key
-                    currentLyrics = Lyrics.Empty
+                    if (loadedLyrics.value?.first != track.key) loadedLyrics.value = null
                     lyricsJob = launch(Dispatchers.IO) {
-                        val loaded = runCatching { lyricsRepo.lyricsFor(track) }.getOrDefault(Lyrics.Empty)
-                        if (currentTrackKey == track.key) {
-                            currentLyrics = loaded
+                        val loaded = runCatching {
+                            alignment.show(track, lyricsRepo.customEditTime(track.key), overlayOnly = true) {
+                                lyricsRepo.lyricsFor(track)
+                            }
+                        }.getOrDefault(Lyrics.Empty)
+                        if (isActive && currentTrackKey == track.key) {
+                            loadedLyrics.value = track.key to loaded
                         }
                     }
                 }
             }
 
-            settings.settings.map { it.desktopLyrics }.distinctUntilChanged().flatMapLatest { enabled ->
-                if (!enabled) {
-                    detach()
-                    emptyFlow()
+            // Convert from the original data once per input/target change, never on a playback tick.
+            val target = settings.settings.map { prefs ->
+                prefs.lyricScriptTarget.takeIf { prefs.convertLyricScript }
+            }.distinctUntilChanged()
+            val selectedScript = combine(target, PhoneVisibility.surface) { preference, _ ->
+                preference?.let {
+                    val locale = app.qsmusic.core.data.AppLanguage.localized(context).resources.configuration.locales[0]
+                    lyricScript(locale, it)
+                }
+            }.distinctUntilChanged()
+            val displayLyrics = combine(loadedLyrics, selectedScript) { loaded, script ->
+                loaded to script
+            }.mapLatest { (loaded, script) ->
+                if (loaded == null || script == null) loaded
+                else loaded.first to (loaded.second.convertedScript(script) ?: loaded.second)
+            }
+
+            // Keep the current lyric loaded, but stop collecting playback ticks and release the
+            // window while hidden. A null emission also replaces the last tick in combine below.
+            combine(settings.settings, PhoneVisibility.surface) { prefs, surface ->
+                prefs.showLyricsWindow(surface)
+            }.distinctUntilChanged().flatMapLatest { show ->
+                if (!show) {
+                    kotlinx.coroutines.flow.flowOf(null)
                 } else {
                     combine(
-                        settings.settings.map {
+                        combine(settings.settings, systemDarkMode()) { it, dark ->
+                            val palette = it.floatingColors(dark)
                             OverlayStyle(
                                 enabled = it.desktopLyrics,
                                 locked = it.desktopLyricsLocked,
                                 showTranslation = it.showTranslation,
-                                color = it.floatingLyricColor,
+                                color = palette.text,
+                                background = palette.background,
+                                edge = palette.edge,
                                 bgAlpha = it.floatingLyricBgAlpha,
                                 widthFrac = it.floatingLyricWidthFrac,
                                 fontSp = it.floatingLyricFontSp,
                                 paddingV = it.floatingLyricPaddingV,
                                 align = it.floatingLyricAlign,
+                                wordSync = it.floatingWordSync,
+                                wordGlow = it.floatingWordGlow,
                                 shadow = it.floatingLyricShadow,
-                                shadowColor = it.floatingLyricShadowColor,
+                                shadowColor = palette.shadow,
                                 stroke = it.floatingLyricStroke,
                                 strokeColor = it.floatingLyricStrokeColor,
                             )
@@ -178,18 +201,25 @@ class DesktopLyricsOverlay @Inject constructor(
                         overlayPermission(),
                     ) { style, state, offsets, device, grant ->
                         if (!(grant ?: hasOverlayPermission())) return@combine null
-                        OverlayTick(style, state.track, state.positionMs, state.isPlaying, (offsets[state.track?.key] ?: 0L) + (device?.offsetMs ?: 0L))
+                        OverlayTick(style, state, (offsets[state.track?.key] ?: 0L) + (device?.offsetMs ?: 0L))
                     }
                 }
-            }.collect { tick ->
-                if (tick == null || !tick.style.enabled || tick.track == null) {
+            }.combine(displayLyrics) { tick, loaded -> tick to loaded }.collect { (tick, loaded) ->
+                val track = tick?.state?.track
+                if (tick == null || !tick.style.enabled || track == null) {
                     detach()
                     return@collect
                 }
                 ensureAttached(tick.style)
                 applyStyleIfChanged(tick.style)
-                val (line, trans) = resolveLine(tick.track, tick.positionMs + tick.offsetMs, tick.style.showTranslation)
-                updateText(line, trans, tick.isPlaying)
+                val lyrics = loaded?.takeIf { it.first == track.key }?.second ?: Lyrics.Empty
+                val index = lyrics.leadIndexAt(tick.state.positionNow() + tick.offsetMs)
+                val (line, trans) = resolveLine(track, lyrics, index, tick.style.showTranslation)
+                updateText(line, trans, tick.state.isPlaying)
+                val timed = if (tick.style.wordSync) lyrics.lines.getOrNull(index) else null
+                withContext(Dispatchers.Main.immediate) {
+                    mainText?.sync(timed, tick.state, tick.offsetMs, tick.style.wordGlow)
+                }
             }
         }
     }
@@ -222,17 +252,29 @@ class DesktopLyricsOverlay @Inject constructor(
         }
     }.distinctUntilChanged()
 
+    private fun systemDarkMode() = callbackFlow {
+        fun publish(config: Configuration) {
+            trySend(config.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES)
+        }
+        val callbacks = object : ComponentCallbacks {
+            override fun onConfigurationChanged(newConfig: Configuration) = publish(newConfig)
+            override fun onLowMemory() = Unit
+        }
+        context.registerComponentCallbacks(callbacks)
+        publish(context.resources.configuration)
+        awaitClose { context.unregisterComponentCallbacks(callbacks) }
+    }.distinctUntilChanged()
+
     private fun hasOverlayPermission(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
 
-    private fun resolveLine(track: Track?, positionMs: Long, showTranslation: Boolean): Pair<String, String?> {
-        val l = currentLyrics
+    private fun resolveLine(track: Track?, l: Lyrics, idx: Int, showTranslation: Boolean): Pair<String, String?> {
         if (l.untimed || l.lines.isEmpty()) {
             val title = track?.title.orEmpty()
             val artist = track?.artistText.orEmpty()
             return title to artist.takeIf { it.isNotBlank() }
         }
-        val idx = l.leadIndexAt(positionMs)
+
         if (idx < 0) {
             return (track?.title.orEmpty()) to l.lines.firstOrNull()?.text?.takeIf { it.isNotBlank() }
         }
@@ -267,17 +309,19 @@ class DesktopLyricsOverlay @Inject constructor(
                 params.y = params.y.coerceIn(-(36 * metrics.density).toInt(),
                     (metrics.heightPixels - (48 * metrics.density).toInt()).coerceAtLeast(0))
                 runCatching { windowManager.updateViewLayout(this, params) }
+                publishRows()
             }
         }.apply {
             orientation = LinearLayout.VERTICAL
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> publishRows() }
         }
-        val primary = StrokeTextView(context).apply {
+        val primary = OverlayLyricText(context).apply {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         }
-        val secondary = StrokeTextView(context).apply {
+        val secondary = OverlayLyricText(context).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             visibility = View.GONE
@@ -340,6 +384,7 @@ class DesktopLyricsOverlay @Inject constructor(
                         params.x = (initialX + dx).coerceIn(0, maxX)
                         params.y = (initialY + dy).coerceIn(minY, maxY)
                         runCatching { windowManager.updateViewLayout(container, params) }
+                        publishRows()
                     }
                     true
                 }
@@ -386,9 +431,9 @@ class DesktopLyricsOverlay @Inject constructor(
             val bgA = (style.bgAlpha.coerceIn(0f, 1f) * 255f).roundToInt()
             val strokeA = (style.bgAlpha.coerceIn(0f, 1f) * 72f).roundToInt()
             container.background = GradientDrawable().apply {
-                setColor(Color.argb(bgA, 18, 18, 22))
+                setColor((bgA shl 24) or (style.background and 0xffffff))
                 cornerRadius = 18f * density
-                if (strokeA > 0) setStroke((0.8f * density).toInt().coerceAtLeast(1), Color.argb(strokeA, 255, 255, 255))
+                if (strokeA > 0) setStroke((0.8f * density).toInt().coerceAtLeast(1), (strokeA shl 24) or (style.edge and 0xffffff))
             }
 
             val grav = alignGravity(style.align)
@@ -407,7 +452,7 @@ class DesktopLyricsOverlay @Inject constructor(
                 }
                 invalidate()
             }
-            val subColor = Color.argb(205, Color.red(style.color), Color.green(style.color), Color.blue(style.color))
+            val subColor = Color.argb(Color.alpha(style.color) * 205 / 255, Color.red(style.color), Color.green(style.color), Color.blue(style.color))
             subText?.apply {
                 setTextColor(subColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, (style.fontSp * 0.78f).coerceAtLeast(10f))
@@ -428,6 +473,7 @@ class DesktopLyricsOverlay @Inject constructor(
             p.x = p.x.coerceIn(0, (screenW - nextW).coerceAtLeast(0))
             p.flags = buildFlags(style.locked)
             runCatching { wm?.updateViewLayout(container, p) }
+            publishRows()
         }
     }
 
@@ -449,6 +495,7 @@ class DesktopLyricsOverlay @Inject constructor(
             p.x = nextX
             p.y = nextY
             runCatching { wm?.updateViewLayout(container, p) }
+            publishRows()
         }
     }
 
@@ -463,6 +510,7 @@ class DesktopLyricsOverlay @Inject constructor(
             p.x = ((screenW - p.width) / 2).coerceAtLeast(0)
             p.y = (86 * density).toInt()
             runCatching { wm?.updateViewLayout(container, p) }
+            publishRows()
         }
     }
 
@@ -479,7 +527,7 @@ class DesktopLyricsOverlay @Inject constructor(
         val targetSub = sub.orEmpty()
         if (targetMain == lastDisplayedMain && targetSub == lastDisplayedSub && rootView != null) {
             withContext(Dispatchers.Main.immediate) {
-                rootView?.alpha = if (playing) 1f else 0.72f
+                rootView?.alpha = if (playing) 1f else 0.86f
             }
             return
         }
@@ -491,7 +539,7 @@ class DesktopLyricsOverlay @Inject constructor(
                 text = targetSub
                 visibility = if (targetSub.isNotBlank()) View.VISIBLE else View.GONE
             }
-            rootView?.alpha = if (playing) 1f else 0.72f
+            rootView?.alpha = if (playing) 1f else 0.86f
         }
     }
 
@@ -499,6 +547,7 @@ class DesktopLyricsOverlay @Inject constructor(
         val v = rootView ?: return@withContext
         runCatching { wm?.removeViewImmediate(v) }
         rootView = null
+        windowRows.value = null
         mainText = null
         subText = null
         layoutParams = null
@@ -509,9 +558,7 @@ class DesktopLyricsOverlay @Inject constructor(
 
     private data class OverlayTick(
         val style: OverlayStyle,
-        val track: Track?,
-        val positionMs: Long,
-        val isPlaying: Boolean,
+        val state: PlaybackState,
         val offsetMs: Long,
     )
 }

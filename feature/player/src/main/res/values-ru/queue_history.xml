@@ -1,0 +1,5 @@
+<resources>
+    <string name="queue_history">Предыдущие очереди</string>
+    <string name="queue_history_empty">Нет предыдущих очередей</string>
+    <string name="queue_history_unavailable">Не удалось восстановить очередь. Откройте меню и повторите попытку.</string>
+</resources>

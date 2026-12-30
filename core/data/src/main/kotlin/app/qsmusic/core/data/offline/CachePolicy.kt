@@ -1,7 +1,10 @@
 package app.qsmusic.core.data.offline
 
+import app.qsmusic.core.model.AudioQuality
 import java.io.File
 import java.nio.file.Files
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 
 enum class CacheGroup { Audio, Images, Lyrics, Library, Temporary }
 enum class CacheAge(val days: Int) { Week(7), FifteenDays(15), Month(30), Never(0) }
@@ -16,6 +19,11 @@ internal fun retentionCutoff(age: CacheAge, now: Long, pressure: Boolean, group:
     if (pressure) return if (group == CacheGroup.Images) Long.MAX_VALUE else now - DAY_MS
     return if (age.days == 0) 0 else now - age.days * DAY_MS
 }
+
+internal fun cacheTier(playback: AudioQuality, followPlayer: Boolean, enabled: Boolean, cache: AudioQuality?) =
+    if (followPlayer || !enabled) playback else cache ?: playback
+
+internal fun fillResource(playbackKey: String): String = "$playbackKey.fill"
 
 internal fun audioTrackKey(resource: String): String =
     resource.substringBeforeLast('@').replaceFirst('/', ':')
@@ -47,15 +55,26 @@ internal object CacheFiles {
         collect(File(root, "logs"), sharedLog::matches)
     }
 
+    val timingVersion = MutableStateFlow(0)
+    fun invalidateTimings() = timingVersion.update { it + 1 }
+
     fun timingBytes(dir: File, cutoff: Long?): Long {
-        return timingCandidates(dir).sumOf { file ->
-            synchronized(this) {
-                if (!generated(file)) 0L else account(listOf(file), cutoff)
+        var removed = false
+        try {
+            return timingCandidates(dir).sumOf { file ->
+                synchronized(this) {
+                    if (!generated(file)) 0L else {
+                        if (cutoff != null && file.lastModified() in 1 until cutoff && file.delete()) removed = true
+                        file.length()
+                    }
+                }
             }
+        } finally {
+            if (removed) invalidateTimings()
         }
     }
 
-    private fun timingCandidates(dir: File): List<File> {
+    fun timingCandidates(dir: File): List<File> {
         if (!dir.exists() || Files.isSymbolicLink(dir.toPath())) return emptyList()
         return checkNotNull(dir.listFiles()).filter { timing.matches(it.name) }
     }

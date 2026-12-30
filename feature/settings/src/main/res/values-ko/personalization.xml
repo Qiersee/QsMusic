@@ -17,7 +17,7 @@
     <string name="player_style_still">고정</string>
     <string name="player_style_black">검정</string>
     <string name="player_style_shrink">일시 정지 시 표지 축소</string>
-    <string name="player_style_size">글자 크기</string>
+    <string name="player_style_size">가사 배율</string>
     <string name="player_style_volume">음량 막대</string>
     <string name="player_style_buttons">하단 버튼</string>
     <string name="player_style_square">정사각형</string>
@@ -30,6 +30,8 @@
     <string name="lyric_layout">배치</string>
     <string name="lyric_display">표시</string>
     <string name="player_letters">로마자 가사를 한 글자씩 표시</string>
+    <string name="lyric_hide_paused">일시정지 중 재생 컨트롤 자동 숨김</string>
+    <string name="lyric_adaptive_gap">가사 크기에 맞춰 줄 간격 조정</string>
     <string name="player_style_gap">가사 줄 간격</string>
     <string name="reactive_info">음량과 박자에 맞춰 배경 크기와 밝기가 바뀝니다. 강도 0에서는 흐름만 유지됩니다. 재생 중에는 사용 가능한 오디오 신호를, 일시 정지 중에는 예시 박자를 사용합니다.</string>
     <string name="lyrics_scroll_hide_controls">가사를 스크롤할 때 재생 메뉴 숨기기</string>

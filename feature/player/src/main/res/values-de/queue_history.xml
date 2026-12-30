@@ -1,0 +1,5 @@
+<resources>
+    <string name="queue_history">Frühere Warteschlangen</string>
+    <string name="queue_history_empty">Keine früheren Warteschlangen</string>
+    <string name="queue_history_unavailable">Wiederherstellen nicht möglich. Öffne das Menü erneut und versuche es noch einmal.</string>
+</resources>

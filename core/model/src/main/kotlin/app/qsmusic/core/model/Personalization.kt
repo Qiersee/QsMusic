@@ -1,5 +1,7 @@
 package app.qsmusic.core.model
 
+import kotlin.math.roundToInt
+
 enum class PlayerAction { Lyrics, Tools, Queue }
 enum class PlayerBackground { Flow, Still, Accent, Black }
 enum class ArtworkShape { Rounded, Square, Soft, Circle }
@@ -7,14 +9,23 @@ enum class ArtworkShape { Rounded, Square, Soft, Circle }
 data class PlayerStyle(
     val shape: ArtworkShape = ArtworkShape.Rounded,
     val background: PlayerBackground = PlayerBackground.Flow,
-    val lyricSize: Int = 100,
-    val lineGap: Int = 11,
+    val lyricSize: Int = DEFAULT_SCALE,
+    val lineGap: Int = DEFAULT_HALF_GAP,
     val shrink: Boolean = true,
     val volume: Boolean = true,
     val actions: List<PlayerAction> = PlayerAction.entries,
     val compactCover: Boolean = false,
     val trackBlur: Boolean = true,
+    val adaptiveLyricGap: Boolean = true,
+    val hidePausedLyricControls: Boolean = true,
 ) {
+    /** Both rows supply half the visible gap. Keep the user's manual setting independent. */
+    fun lyricGapDp(globalSize: Int): Int {
+        if (!adaptiveLyricGap) return lineGap * 2
+        // A small fixed margin keeps small text readable. Grow more slowly than the type.
+        return (8f + lyricSize * (globalSize / 100f) / 5f).roundToInt().coerceIn(20, 44)
+    }
+
     fun move(action: PlayerAction, shift: Int): PlayerStyle {
         val from = actions.indexOf(action)
         val to = (from + shift).coerceIn(actions.indices)
@@ -22,10 +33,13 @@ data class PlayerStyle(
     }
 
     fun encode() = listOf(shape.name, background.name, lyricSize, lineGap, shrink, volume,
-        actions.joinToString(",") { it.name }, compactCover, trackBlur).joinToString("|")
+        actions.joinToString(",") { it.name }, compactCover, trackBlur, adaptiveLyricGap, hidePausedLyricControls).joinToString("|")
 
     companion object {
-        val sizes = listOf(80, 90, 100, 110, 120, 135)
+        const val DEFAULT_SCALE = 110
+        // Each row contributes half the inter-line gap above and below its text.
+        const val DEFAULT_HALF_GAP = 16
+        val sizes = 80..150 step 5
         val gaps = 2..36
 
         fun decode(raw: String?): PlayerStyle {
@@ -35,13 +49,19 @@ data class PlayerStyle(
             return PlayerStyle(
                 ArtworkShape.entries.find { it.name == parts.first() } ?: ArtworkShape.Rounded,
                 PlayerBackground.entries.find { it.name == parts.getOrNull(1) } ?: PlayerBackground.Flow,
-                parts.getOrNull(2)?.toIntOrNull()?.takeIf { it in sizes } ?: 100,
-                parts.getOrNull(3)?.toIntOrNull()?.takeIf { it in gaps } ?: 11,
+                when (val scale = parts.getOrNull(2)?.toIntOrNull()) {
+                    160, 175, 185, 200 -> sizes.last // Legacy sizes above the current maximum.
+                    else -> scale?.takeIf { it in sizes } ?: DEFAULT_SCALE
+                },
+                parts.getOrNull(3)?.toIntOrNull()?.takeIf { it in gaps } ?: DEFAULT_HALF_GAP,
                 parts.getOrNull(4) != "false",
                 parts.getOrNull(5) != "false",
                 (order + PlayerAction.entries).distinct(),
                 parts.getOrNull(7) == "true",
                 parts.getOrNull(8) != "false",
+                // A pre-264 style already has a chosen gap. Do not silently change it.
+                parts.getOrNull(9)?.toBooleanStrictOrNull() ?: (parts.getOrNull(3)?.toIntOrNull()?.let { it in gaps } != true),
+                parts.getOrNull(10) != "false",
             )
         }
     }

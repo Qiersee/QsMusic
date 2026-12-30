@@ -17,7 +17,7 @@
     <string name="player_style_still">Still</string>
     <string name="player_style_black">Black</string>
     <string name="player_style_shrink">Shrink on pause</string>
-    <string name="player_style_size">Text size</string>
+    <string name="player_style_size">Lyric scale</string>
     <string name="player_style_volume">Volume slider</string>
     <string name="player_style_buttons">Bottom controls</string>
     <string name="player_style_square">Square</string>
@@ -30,6 +30,8 @@
     <string name="lyric_layout">Layout</string>
     <string name="lyric_display">Display</string>
     <string name="player_letters">Animate Latin lyrics letter by letter</string>
+    <string name="lyric_hide_paused">Hide playback controls when paused</string>
+    <string name="lyric_adaptive_gap">Match spacing to lyric size</string>
     <string name="player_style_gap">Line spacing</string>
     <string name="reactive_info">The flowing background zooms and brightens with volume and beats. Level 0 turns off beat response but keeps the flow. The preview uses available audio during playback and sample beats when paused.</string>
     <string name="lyrics_scroll_hide_controls">Keep playback controls hidden while scrolling lyrics</string>

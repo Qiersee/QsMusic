@@ -90,6 +90,12 @@ enum class NavBarMaterial(private val titleKey: UiText) {
     val label: String get() = titleKey()
 }
 
+enum class LyricScriptTarget {
+    Off, Simplified, Traditional, AppLanguage;
+
+    fun toggled() = if (this == Off) AppLanguage else Off
+}
+
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.System,
     val showLyricsByDefault: Boolean = true,
@@ -103,6 +109,8 @@ data class AppSettings(
     val lyricEffects: Boolean = true,
     val lyricSweep: Boolean = true,
     val lyricRebound: Boolean = true,
+    val showLyricOptions: Boolean = true,
+    val lyricScriptTarget: LyricScriptTarget = LyricScriptTarget.Off,
     val navBarMaterial: NavBarMaterial = NavBarMaterial.Liquid,
     val lyricAlignment: LyricAlignment = LyricAlignment.Start,
     val inlineLyric: Boolean = true,
@@ -149,12 +157,17 @@ data class AppSettings(
     val keepScreenOn: Boolean = true,
     val desktopLyrics: Boolean = false,
     val desktopLyricsLocked: Boolean = false,
+    val hideLyricsInApp: Boolean = true,
     val floatingLyricColor: Int = 0xFFFFFFFF.toInt(),
     val floatingLyricBgAlpha: Float = 0.68f,
     val floatingLyricWidthFrac: Float = 0.84f,
     val floatingLyricFontSp: Float = 15f,
     val floatingLyricPaddingV: Int = 8,
     val floatingLyricAlign: LyricAlignment = LyricAlignment.Center,
+    val floatingWordSync: Boolean = true,
+    val floatingWordGlow: Boolean = true,
+    val floatingInvertText: Boolean = false,
+    val floatingInvertShadow: Boolean = false,
     val floatingLyricShadow: Boolean = true,
     val floatingLyricShadowColor: Int = 0xB8000000.toInt(),
     val floatingLyricStroke: Boolean = false,
@@ -162,6 +175,8 @@ data class AppSettings(
     val autoCheckUpdates: Boolean = true,
     val personalization: Personalization = Personalization(),
 ) {
+    val convertLyricScript: Boolean get() = lyricScriptTarget != LyricScriptTarget.Off
+
     fun enabledFeatures(source: Source): Set<PlatformFeature> =
         platformFeatures[source] ?: source.supportedFeatures().toSet()
 

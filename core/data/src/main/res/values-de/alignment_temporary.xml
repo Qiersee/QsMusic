@@ -1,0 +1,8 @@
+<resources>
+    <string name="align_wifi">Zwischenspeicher im WLAN</string>
+    <string name="align_metered">Bei getakteter Verbindung</string>
+    <string name="align_temporary_hint">Bei unterstützten Diensten wird die temporäre Audiodatei nach der Wortausrichtung gelöscht.</string>
+    <string name="align_incomplete">Titel unvollständig. Netzwerk und Speicherplatz prüfen.</string>
+    <string name="align_network">Temporären Cache unter Lokale Modelle prüfen.</string>
+    <string name="align_decode">Dekodierung fehlgeschlagen. Andere Qualität oder lokale Datei versuchen.</string>
+</resources>

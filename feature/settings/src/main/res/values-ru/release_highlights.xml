@@ -1,15 +1,5 @@
 <resources>
-    <string-array name="release_highlights">
-        <item>Что нового</item>
-        <item>Больше звуковых эффектов и выше их интенсивность</item>
-        <item>Изменение скорости воспроизведения и высоты тона</item>
-        <item>Добавление треков в плейлисты на других платформах</item>
-        <item>Управление кешем</item>
-        <item>Оптимизация работы всего приложения</item>
-        <item>Другие улучшения и исправления</item>
-        <item>Открыть полный список изменений</item>
-        <item>Понятно</item>
-    </string-array>
+    <string name="close_changelog">Понятно</string>
     <string name="dim_single_track">Отключать переключение треков, если в очереди один трек</string>
     <string name="full_changelog">Все изменения</string>
     <string name="about_changelog">История изменений</string>

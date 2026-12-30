@@ -1,0 +1,10 @@
+<resources>
+    <string name="show_lyric_options">Afficher le bouton des réglages des paroles</string>
+    <string name="lyric_script_target">Conversion des paroles en chinois</string>
+    <string-array name="lyric_script_targets">
+        <item>Ne pas convertir</item>
+        <item>Chinois simplifié</item>
+        <item>Chinois traditionnel</item>
+        <item>Langue de l’application</item>
+    </string-array>
+</resources>

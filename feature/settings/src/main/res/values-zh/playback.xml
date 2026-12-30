@@ -10,5 +10,5 @@
         <item>分享主题</item>
     </string-array>
     <string name="compact_cover">紧凑封面</string>
-    <string name="skip_unavailable">不可播歌曲超时后自动跳过</string>
+    <string name="skip_unavailable">播放超时后自动跳过</string>
 </resources>

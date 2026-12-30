@@ -281,6 +281,7 @@ internal fun AppleScrubber(
     preview: androidx.compose.runtime.MutableState<Float?>? = null,
     trackKey: String? = null,
     sliderModifier: Modifier = Modifier,
+    systemVolume: Boolean = false,
     below: @Composable (Float, Boolean) -> Unit = { _, _ -> },
 ) {
     var dragValue by remember(preview) { mutableStateOf<Float?>(null) }
@@ -299,7 +300,16 @@ internal fun AppleScrubber(
     pending?.let { pv -> if (dragValue == null && abs(value - pv) < 0.015f) SideEffect { pending = null } }
     LaunchedEffect(pending) { if (pending != null) { kotlinx.coroutines.delay(1500); pending = null } }
     val thick by animateFloatAsState(if (active) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "thick")
-    val shown = (dragValue ?: pending ?: value).coerceIn(0f, 1f)
+    val displayValue = if (systemVolume && !app.qsmusic.core.designsystem.component.rememberReducedMotion()) {
+        val eased by animateFloatAsState(
+            dragValue ?: value,
+            if (dragValue != null) androidx.compose.animation.core.snap()
+            else androidx.compose.animation.core.tween(230, easing = androidx.compose.animation.core.CubicBezierEasing(.2f, .75f, .25f, 1f)),
+            label = "systemVolume",
+        )
+        eased
+    } else value
+    val shown = (dragValue ?: pending ?: displayValue).coerceIn(0f, 1f)
     if (preview != null) SideEffect { preview.value = dragValue ?: pending }
     val haptic = LocalHapticFeedback.current
     Column(Modifier.fillMaxWidth()) {
@@ -345,7 +355,8 @@ internal fun AppleScrubber(
                             }
                         }
                         if (moved && releasedCleanly && !canceled && latestEnabled && latestTrackKey == startKey) {
-                            pending = v
+                            // Only the playback clock needs to wait for asynchronous seek acknowledgement.
+                            if (!systemVolume) pending = v
                             latestCommit(v)
                             haptic.qsTick()
                         }
@@ -401,6 +412,7 @@ internal fun VolumeScrubber(enabled: Boolean, originalSpacing: Boolean) {
             AppleScrubber(
                 originalSpacing = originalSpacing,
                 value = volumeFraction,
+                systemVolume = true,
                 onCommit = { v ->
                     val step = minStep + (v.coerceIn(0f, 1f) * totalSteps).roundToInt()
                     commitStep(step)

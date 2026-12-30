@@ -1,0 +1,8 @@
+<resources>
+    <string name="align_wifi">Временный кеш по Wi-Fi</string>
+    <string name="align_metered">Кеш в лимитных сетях</string>
+    <string name="align_temporary_hint">На поддерживаемых сервисах временная копия аудио удаляется после синхронизации по словам.</string>
+    <string name="align_incomplete">Трек загружен не полностью. Проверьте сеть и свободное место.</string>
+    <string name="align_network">Проверьте настройки временного кеша в локальных моделях.</string>
+    <string name="align_decode">Ошибка декодирования. Выберите другое качество или локальный файл.</string>
+</resources>

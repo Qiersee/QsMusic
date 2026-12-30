@@ -22,7 +22,7 @@
     <string name="feedback_developer">開發者</string>
     <string name="feedback_you">我</string>
     <string name="feedback_limit">傳送過於頻繁或已達上限</string>
-    <string name="core_title">QsmCore 已從 QsMusic 獨立出來</string>
-    <string name="core_body">使用我們的 Core，在更多平台打造自己的音樂播放器。</string>
-    <string name="core_link">前往 GitHub</string>
+
+
+
 </resources>

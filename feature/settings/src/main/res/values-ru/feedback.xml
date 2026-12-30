@@ -22,7 +22,7 @@
     <string name="feedback_developer">Разработчик</string>
     <string name="feedback_you">Вы</string>
     <string name="feedback_limit">Достигнут лимит</string>
-    <string name="core_title">QsmCore стал отдельным от QsMusic проектом</string>
-    <string name="core_body">Создавайте собственный музыкальный плеер для разных платформ на основе нашего ядра.</string>
-    <string name="core_link">Открыть на GitHub</string>
+
+
+
 </resources>

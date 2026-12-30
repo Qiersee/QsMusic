@@ -1,0 +1,10 @@
+<resources>
+    <string name="show_lyric_options">Show lyrics settings button</string>
+    <string name="lyric_script_target">Chinese lyric conversion</string>
+    <string-array name="lyric_script_targets">
+        <item>Off</item>
+        <item>Simplified Chinese</item>
+        <item>Traditional Chinese</item>
+        <item>App language</item>
+    </string-array>
+</resources>

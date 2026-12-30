@@ -1,15 +1,5 @@
 <resources>
-    <string-array name="release_highlights">
-        <item>Novedades</item>
-        <item>Más efectos de sonido y mayor intensidad</item>
-        <item>Control de velocidad y tono</item>
-        <item>Añade canciones a listas de más plataformas</item>
-        <item>Gestión de la caché</item>
-        <item>Mejoras de rendimiento en toda la app</item>
-        <item>Más mejoras y correcciones</item>
-        <item>Toca para ver todos los cambios</item>
-        <item>Entendido</item>
-    </string-array>
+    <string name="close_changelog">Entendido</string>
     <string name="dim_single_track">Desactivar anterior y siguiente si solo hay una canción en la cola</string>
     <string name="full_changelog">Todos los cambios</string>
     <string name="about_changelog">Historial de cambios</string>

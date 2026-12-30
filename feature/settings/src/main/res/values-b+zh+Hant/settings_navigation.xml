@@ -1,0 +1,11 @@
+<resources>
+    <string name="search_options">設定項目</string>
+    <string name="search_related">相關頁面</string>
+    <string name="search_player">歌詞與播放器</string>
+    <string name="lyrics_motion_group">歌詞動效</string>
+    <string name="lyrics_content_group">歌詞內容</string>
+    <string name="lyrics_controls_group">播放控制項</string>
+    <string name="volume_transitions">音量與轉場</string>
+    <string name="queue_group">播放佇列</string>
+    <string name="manual_gap_hint">拖曳即可手動調整行距</string>
+</resources>

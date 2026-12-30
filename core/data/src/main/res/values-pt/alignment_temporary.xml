@@ -1,0 +1,8 @@
+<resources>
+    <string name="align_wifi">Cache temporário no Wi-Fi</string>
+    <string name="align_metered">Cache em redes limitadas</string>
+    <string name="align_temporary_hint">Em serviços compatíveis, o áudio temporário é apagado após a sincronização por palavra.</string>
+    <string name="align_incomplete">Áudio incompleto. Verifique a rede e o espaço disponível.</string>
+    <string name="align_network">Verifique o cache temporário nos modelos locais.</string>
+    <string name="align_decode">Não foi possível decodificar a faixa inteira. Tente outra qualidade ou um arquivo local.</string>
+</resources>

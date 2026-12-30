@@ -40,6 +40,7 @@ class StreamResolver(
         val trace = PlaybackTrace(when (uri.host) {
             "netease" -> Engine.NeteaseApi
             "kugou" -> Engine.KugouApi
+            "qishui" -> Engine.QishuiApi
             else -> Engine.Resolver
         })
         trace.mark(Step.RESOLVE, ResultCode.BEGIN)
@@ -58,7 +59,7 @@ class StreamResolver(
                     bilibili.songUrl(id, quality)
                 } ?: throw EmptyStream("Bilibili: " + UiText.NoStreamAvailableCheckYourSignIn())
                 Source.Qishui.name.lowercase() -> runBlocking {
-                    qishui.songUrl(id, quality)
+                    qishui.playbackUrl(id, quality, trace)
                 } ?: throw EmptyStream("Qishui: " + UiText.NoStreamAvailableCheckYourSignIn())
                 else -> throw EmptyStream(UiText.PlaybackUnavailableFromThisSource())
             }
@@ -88,7 +89,7 @@ class StreamResolver(
             )
         } else emptyMap()
         val sourceEnum = Source.entries.firstOrNull { it.name.equals(uri.host, ignoreCase = true) }
-        if (sourceEnum != null) {
+        if (sourceEnum != null && uri.getQueryParameter("alignment") != "1") {
             app.qsmusic.core.data.vocal.VocalSourceRegistry.record("${sourceEnum.name}:$id", parsedUri, headers)
         }
         val builder = dataSpec.buildUpon().setUri(parsedUri)

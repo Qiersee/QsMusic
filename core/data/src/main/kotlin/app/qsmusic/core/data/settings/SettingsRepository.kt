@@ -100,6 +100,8 @@ class SettingsRepository @Inject constructor(
     private val letterKey = booleanPreferencesKey("letter_lyrics")
     private val lyricEffectsKey = booleanPreferencesKey("lyric_effects")
     private val lyricSweepKey = booleanPreferencesKey("lyric_sweep")
+    private val showLyricOptionsKey = booleanPreferencesKey("show_lyric_options")
+    private val scriptTargetKey = stringPreferencesKey("lyric_script_target")
     private val lyricReboundKey = booleanPreferencesKey("lyric_rebound")
     private val lyricAlignmentKey = stringPreferencesKey("lyric_alignment")
     private val inlineLyricKey = booleanPreferencesKey("inline_lyric")
@@ -170,11 +172,16 @@ class SettingsRepository @Inject constructor(
     private val keepScreenOnKey = booleanPreferencesKey("player_keep_screen_on")
     private val desktopLyricsKey = booleanPreferencesKey("desktop_lyrics")
     private val desktopLyricsLockedKey = booleanPreferencesKey("desktop_lyrics_locked")
+    private val hideLyricsInAppKey = booleanPreferencesKey("hide_lyrics_in_app")
     private val floatingLyricColorKey = intPreferencesKey("floating_lyric_color")
     private val floatingLyricBgAlphaKey = androidx.datastore.preferences.core.floatPreferencesKey("floating_lyric_bg_alpha")
     private val floatingLyricWidthFracKey = androidx.datastore.preferences.core.floatPreferencesKey("floating_lyric_width_frac")
     private val floatingLyricFontSpKey = androidx.datastore.preferences.core.floatPreferencesKey("floating_lyric_font_sp")
     private val floatingLyricPaddingVKey = intPreferencesKey("floating_lyric_padding_v")
+    private val floatingWordSyncKey = booleanPreferencesKey("floating_word_sync")
+    private val floatingWordGlowKey = booleanPreferencesKey("floating_word_glow")
+    private val floatingInvertShadowKey = booleanPreferencesKey("floating_invert_shadow")
+    private val floatingInvertTextKey = booleanPreferencesKey("floating_invert_text")
     private val floatingLyricAlignKey = stringPreferencesKey("floating_lyric_align")
     private val floatingLyricShadowKey = booleanPreferencesKey("floating_lyric_shadow")
     private val floatingLyricShadowColorKey = intPreferencesKey("floating_lyric_shadow_color")
@@ -248,6 +255,10 @@ class SettingsRepository @Inject constructor(
             lyricEffects = prefs[lyricEffectsKey] ?: true,
             lyricSweep = prefs[lyricSweepKey] ?: true,
             lyricRebound = prefs[lyricReboundKey] ?: true,
+            showLyricOptions = prefs[showLyricOptionsKey] ?: true,
+            lyricScriptTarget = app.qsmusic.core.model.LyricScriptTarget.entries.firstOrNull {
+                it.name == prefs[scriptTargetKey]
+            } ?: app.qsmusic.core.model.LyricScriptTarget.Off,
             navBarMaterial = prefs[navBarMaterialKey]?.let { runCatching { app.qsmusic.core.model.NavBarMaterial.valueOf(it) }.getOrNull() } ?: app.qsmusic.core.model.NavBarMaterial.Frosted,
             lyricAlignment = prefs[lyricAlignmentKey]?.let { runCatching { LyricAlignment.valueOf(it) }.getOrNull() } ?: LyricAlignment.Start,
             inlineLyric = prefs[inlineLyricKey] ?: true,
@@ -294,12 +305,17 @@ class SettingsRepository @Inject constructor(
             keepScreenOn = prefs[keepScreenOnKey] ?: true,
             desktopLyrics = prefs[desktopLyricsKey] ?: false,
             desktopLyricsLocked = prefs[desktopLyricsLockedKey] ?: false,
+            hideLyricsInApp = prefs[hideLyricsInAppKey] ?: true,
             floatingLyricColor = prefs[floatingLyricColorKey] ?: 0xFFFFFFFF.toInt(),
             floatingLyricBgAlpha = (prefs[floatingLyricBgAlphaKey] ?: 0.68f).coerceIn(0f, 1f),
             floatingLyricWidthFrac = (prefs[floatingLyricWidthFracKey] ?: 0.84f).coerceIn(0.45f, 0.98f),
             floatingLyricFontSp = (prefs[floatingLyricFontSpKey] ?: 15f).coerceIn(11f, 24f),
             floatingLyricPaddingV = (prefs[floatingLyricPaddingVKey] ?: 8).coerceIn(2, 22),
             floatingLyricAlign = prefs[floatingLyricAlignKey]?.let { runCatching { LyricAlignment.valueOf(it) }.getOrNull() } ?: LyricAlignment.Center,
+            floatingWordSync = prefs[floatingWordSyncKey] ?: true,
+            floatingWordGlow = prefs[floatingWordGlowKey] ?: true,
+            floatingInvertShadow = prefs[floatingInvertShadowKey] ?: false,
+            floatingInvertText = prefs[floatingInvertTextKey] ?: false,
             floatingLyricShadow = prefs[floatingLyricShadowKey] ?: true,
             floatingLyricShadowColor = prefs[floatingLyricShadowColorKey] ?: 0xB8000000.toInt(),
             floatingLyricStroke = prefs[floatingLyricStrokeKey] ?: false,
@@ -432,6 +448,13 @@ class SettingsRepository @Inject constructor(
     suspend fun setMiniMaterial(value: app.qsmusic.core.model.NavBarMaterial) { context.dataStore.edit { it[miniKey] = value.name } }
     suspend fun setLyricEffects(value: Boolean) { context.dataStore.edit { it[lyricEffectsKey] = value } }
     suspend fun setLyricSweep(value: Boolean) { context.dataStore.edit { it[lyricSweepKey] = value } }
+    suspend fun setShowLyricOptions(value: Boolean) {
+        context.dataStore.edit { it[showLyricOptionsKey] = value }
+    }
+
+    suspend fun setLyricScriptTarget(value: app.qsmusic.core.model.LyricScriptTarget) {
+        context.dataStore.edit { it[scriptTargetKey] = value.name }
+    }
     suspend fun setLyricRebound(value: Boolean) { context.dataStore.edit { it[lyricReboundKey] = value } }
     suspend fun setLetterLyrics(value: Boolean) { context.dataStore.edit { it[letterKey] = value } }
     suspend fun setNavBarMaterial(value: app.qsmusic.core.model.NavBarMaterial) {
@@ -524,11 +547,16 @@ class SettingsRepository @Inject constructor(
     suspend fun setKeepScreenOn(value: Boolean) { context.dataStore.edit { it[keepScreenOnKey] = value } }
     suspend fun setDesktopLyrics(value: Boolean) { context.dataStore.edit { it[desktopLyricsKey] = value } }
     suspend fun setDesktopLyricsLocked(value: Boolean) { context.dataStore.edit { it[desktopLyricsLockedKey] = value } }
+    suspend fun setHideLyricsInApp(value: Boolean) { context.dataStore.edit { it[hideLyricsInAppKey] = value } }
     suspend fun setFloatingLyricColor(argb: Int) { context.dataStore.edit { it[floatingLyricColorKey] = argb } }
     suspend fun setFloatingLyricBgAlpha(alpha: Float) { context.dataStore.edit { it[floatingLyricBgAlphaKey] = alpha.coerceIn(0f, 1f) } }
     suspend fun setFloatingLyricWidthFrac(frac: Float) { context.dataStore.edit { it[floatingLyricWidthFracKey] = frac.coerceIn(0.45f, 0.98f) } }
     suspend fun setFloatingLyricFontSp(sp: Float) { context.dataStore.edit { it[floatingLyricFontSpKey] = sp.coerceIn(11f, 24f) } }
     suspend fun setFloatingLyricPaddingV(dp: Int) { context.dataStore.edit { it[floatingLyricPaddingVKey] = dp.coerceIn(2, 22) } }
+    suspend fun setFloatingWordSync(enabled: Boolean) { context.dataStore.edit { it[floatingWordSyncKey] = enabled } }
+    suspend fun setFloatingWordGlow(enabled: Boolean) { context.dataStore.edit { it[floatingWordGlowKey] = enabled } }
+    suspend fun setFloatingInvertShadow(enabled: Boolean) { context.dataStore.edit { it[floatingInvertShadowKey] = enabled } }
+    suspend fun setFloatingInvertText(enabled: Boolean) { context.dataStore.edit { it[floatingInvertTextKey] = enabled } }
     suspend fun setFloatingLyricAlign(align: LyricAlignment) { context.dataStore.edit { it[floatingLyricAlignKey] = align.name } }
     suspend fun setFloatingLyricShadow(enabled: Boolean) { context.dataStore.edit { it[floatingLyricShadowKey] = enabled } }
     suspend fun setFloatingLyricShadowColor(argb: Int) { context.dataStore.edit { it[floatingLyricShadowColorKey] = argb } }
@@ -538,12 +566,17 @@ class SettingsRepository @Inject constructor(
     suspend fun resetFloatingLyrics() {
         context.dataStore.edit {
             it[desktopLyricsLockedKey] = false
+            it.remove(hideLyricsInAppKey)
             it[floatingLyricColorKey] = 0xFFFFFFFF.toInt()
             it[floatingLyricBgAlphaKey] = 0.68f
             it[floatingLyricWidthFracKey] = 0.84f
             it[floatingLyricFontSpKey] = 15f
             it[floatingLyricPaddingVKey] = 8
             it[floatingLyricAlignKey] = LyricAlignment.Center.name
+            it.remove(floatingWordSyncKey)
+            it.remove(floatingWordGlowKey)
+            it.remove(floatingInvertShadowKey)
+            it.remove(floatingInvertTextKey)
             it[floatingLyricShadowKey] = true
             it[floatingLyricShadowColorKey] = 0xB8000000.toInt()
             it[floatingLyricStrokeKey] = false

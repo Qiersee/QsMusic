@@ -1,0 +1,16 @@
+<resources>
+    <string name="lyric_remember">Guardar sincronización por palabra</string>
+    <string name="lyric_memories">Letras sincronizadas</string>
+    <string name="lyric_hint">Se recomienda con la sincronización automática. Reutilizar los tiempos guardados evita descargar el audio de nuevo.</string>
+    <string name="lyric_search">Canción, artista o álbum</string>
+    <string name="lyric_total">Canciones · %1$d · %2$s</string>
+    <string name="lyric_manage">Seleccionar canciones</string>
+    <string name="lyric_delete">¿Eliminar la selección (%1$d) y liberar %2$s? Se conservan la música y la letra original.</string>
+    <string name="lyric_partial">Algunos registros cambiaron o no se eliminaron. Revisa la lista.</string>
+    <string name="lyric_empty">Sin datos de sincronización</string>
+    <string name="lyric_legacy">Registro anterior</string>
+    <string name="lyric_data">Sincronización</string>
+    <string name="lyric_counts">Líneas %1$d · Marcas %2$d · Traducciones %3$d</string>
+    <string name="lyric_saved">Guardado</string>
+    <string name="lyric_used">Último uso</string>
+</resources>

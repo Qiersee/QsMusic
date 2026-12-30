@@ -106,6 +106,37 @@ internal class WaveBounds {
     class Row(val top: Int, val bottom: Int, val cuts: IntArray)
     var layout: android.text.Layout? = null
     var rows: List<Row> = emptyList()
+    private var textLayout: androidx.compose.ui.text.TextLayoutResult? = null
+
+    // The reading and translation have independent line breaks, ligatures and glyph positions.
+    fun measureText(result: androidx.compose.ui.text.TextLayoutResult) {
+        if (textLayout === result) return
+        textLayout = result
+        val text = result.layoutInput.text.text
+        if (text.isEmpty() || text.length > 512 || result.lineCount > 12) {
+            rows = emptyList()
+            return
+        }
+        val bidi = java.text.Bidi.requiresBidi(text.toCharArray(), 0, text.length)
+        val breaks = android.icu.text.BreakIterator.getCharacterInstance().apply { setText(text) }
+        rows = List(result.lineCount) { row ->
+            val left = result.getLineLeft(row).roundToInt()
+            val right = result.getLineRight(row).roundToInt()
+            val cuts = mutableListOf(left)
+            val start = result.getLineStart(row)
+            val end = result.getLineEnd(row, visibleEnd = true)
+            if (!bidi && end - start <= 64) {
+                var next = breaks.following(start)
+                while (next != android.icu.text.BreakIterator.DONE && next < end) {
+                    val x = result.getHorizontalPosition(next, usePrimaryDirection = true).roundToInt()
+                    if (x > cuts.last() && x < right) cuts.add(x)
+                    next = breaks.next()
+                }
+            }
+            cuts.add(maxOf(left + 1, right))
+            Row(result.getLineTop(row).roundToInt(), result.getLineBottom(row).roundToInt(), cuts.toIntArray())
+        }
+    }
 }
 
 @Composable

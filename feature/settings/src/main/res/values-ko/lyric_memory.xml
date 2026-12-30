@@ -1,0 +1,16 @@
+<resources>
+    <string name="lyric_remember">단어별 가사 동기화 저장</string>
+    <string name="lyric_memories">저장된 가사 동기화</string>
+    <string name="lyric_hint">자동 생성 사용 시 권장합니다. 저장된 단어별 시간을 다시 사용하여 중복 다운로드를 줄입니다.</string>
+    <string name="lyric_search">곡, 아티스트 또는 앨범 검색</string>
+    <string name="lyric_total">%1$d곡 · %2$s</string>
+    <string name="lyric_manage">여러 곡 선택</string>
+    <string name="lyric_delete">%1$d곡의 동기화 기록(%2$s)을 삭제할까요? 원본 가사와 음악은 유지됩니다.</string>
+    <string name="lyric_partial">변경되었거나 삭제하지 못한 항목이 있습니다. 목록을 확인하세요.</string>
+    <string name="lyric_empty">저장된 동기화 기록이 없습니다</string>
+    <string name="lyric_legacy">이전 기록</string>
+    <string name="lyric_data">동기화 데이터</string>
+    <string name="lyric_counts">가사 %1$d줄 · 시간 정보 %2$d개 · 번역 %3$d줄</string>
+    <string name="lyric_saved">저장 시간</string>
+    <string name="lyric_used">최근 사용</string>
+</resources>

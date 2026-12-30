@@ -1,0 +1,16 @@
+<resources>
+    <string name="lyric_remember">Mémoriser la synchro des mots</string>
+    <string name="lyric_memories">Synchros enregistrées</string>
+    <string name="lyric_hint">Conseillé pour la synchronisation automatique. Réutiliser les minutages enregistrés évite de télécharger à nouveau le morceau.</string>
+    <string name="lyric_search">Titre, artiste ou album</string>
+    <string name="lyric_total">Titres · %1$d · %2$s</string>
+    <string name="lyric_manage">Sélectionner des titres</string>
+    <string name="lyric_delete">Supprimer la sélection (%1$d) pour libérer %2$s ? La musique et les paroles originales seront conservées.</string>
+    <string name="lyric_partial">Certaines entrées ont changé ou n’ont pas pu être supprimées. Vérifiez la liste.</string>
+    <string name="lyric_empty">Aucune synchro enregistrée</string>
+    <string name="lyric_legacy">Ancien enregistrement</string>
+    <string name="lyric_data">Synchronisation</string>
+    <string name="lyric_counts">Lignes %1$d · Repères %2$d · Traductions %3$d</string>
+    <string name="lyric_saved">Enregistrement</string>
+    <string name="lyric_used">Dernière utilisation</string>
+</resources>

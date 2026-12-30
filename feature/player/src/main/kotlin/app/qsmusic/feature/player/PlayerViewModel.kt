@@ -61,6 +61,14 @@ class PlayerViewModel @Inject constructor(
     internal val youtubeModes = youtubeStreams.modes
     val state: StateFlow<PlaybackState> = player.state
     val vocalState: StateFlow<app.qsmusic.core.data.vocal.VocalSeparationState> = vocal.state
+    fun toggleLyricConversion() {
+        val target = settings.value.lyricScriptTarget.toggled()
+        viewModelScope.launch { settingsRepository.setLyricScriptTarget(target) }
+    }
+    fun setTranslationVisible(visible: Boolean) {
+        viewModelScope.launch { settingsRepository.setShowTranslation(visible) }
+    }
+
     fun toggleVocal() = vocal.toggle()
     fun setVocalEnabled(enabled: Boolean) = vocal.setEnabled(enabled)
     fun setVocalLevel(level: Float) = vocal.setLevel(level)
@@ -203,6 +211,7 @@ class PlayerViewModel @Inject constructor(
     init {
         likes.observe()
         player.connect()
+        viewModelScope.launch { alignment.observePlayback(state, lyrics) }
         viewModelScope.launch {
             account.profile.collect { p -> if (p != null) runCatching { library.allPlaylists(p.userId) } }
         }
@@ -544,6 +553,12 @@ class PlayerViewModel @Inject constructor(
 
     fun removeFromPlaylist(playlist: Playlist, track: Track) = edit(UiText.RemovedFrom(playlist.name)) {
         if (playlist.isLiked) likes.unlike(track) else library.removeFromPlaylist(playlist.id, track)
+    }
+
+    val previousQueues get() = player.previousQueues
+
+    fun restoreQueue(id: String, version: Long, unavailable: String) {
+        player.restoreQueue(id, version) { notifyUser(NoticeKind.Error, unavailable) }
     }
 
     fun enqueue(track: Track) { player.enqueue(listOf(track)); notifyUser(NoticeKind.Playlist, UiText.AddedToQueue()) }

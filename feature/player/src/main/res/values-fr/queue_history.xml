@@ -1,0 +1,5 @@
+<resources>
+    <string name="queue_history">Files précédentes</string>
+    <string name="queue_history_empty">Aucune file précédente</string>
+    <string name="queue_history_unavailable">Restauration impossible. Rouvrez le menu et réessayez.</string>
+</resources>

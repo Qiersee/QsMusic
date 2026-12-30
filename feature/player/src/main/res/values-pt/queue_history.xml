@@ -1,0 +1,5 @@
+<resources>
+    <string name="queue_history">Filas anteriores</string>
+    <string name="queue_history_empty">Nenhuma fila anterior</string>
+    <string name="queue_history_unavailable">Não foi possível restaurar a fila. Reabra o menu e tente novamente.</string>
+</resources>

@@ -4,6 +4,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class NoticeReadingTest {
+    @Test fun textContinuesAcrossTheFirstPassWithoutExtendingTheDeadline() {
+        val first = PhoneNotices.travelMs(160f)
+        assertEquals(3200L, first)
+        assertEquals(-100f, PhoneNotices.marqueeOffset(first, 60f, 424f), .001f)
+        assertEquals(-150f, PhoneNotices.marqueeOffset(first + 1000L, 60f, 424f), .001f)
+        assertEquals(5200L, PhoneNotices.readingMs("Long line", first))
+        assertEquals(60f, PhoneNotices.marqueeOffset(8480L, 60f, 424f), .001f)
+        assertEquals(60f, PhoneNotices.marqueeOffset(0L, 60f, 0f), .001f)
+    }
+
     @Test fun eachVisibleStageHasItsOwnThreeSecondMinimum() {
         assertEquals(3000L, PhoneNotices.readingMs("已保存", 0))
         assertEquals(3000L, PhoneNotices.readingMs("查看更新", 0))

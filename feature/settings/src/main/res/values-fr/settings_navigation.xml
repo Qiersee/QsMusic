@@ -1,0 +1,11 @@
+<resources>
+    <string name="search_options">Réglages</string>
+    <string name="search_related">Pages associées</string>
+    <string name="search_player">Paroles et lecteur</string>
+    <string name="lyrics_motion_group">Animation des paroles</string>
+    <string name="lyrics_content_group">Contenu des paroles</string>
+    <string name="lyrics_controls_group">Commandes de lecture</string>
+    <string name="volume_transitions">Volume et transitions</string>
+    <string name="queue_group">File de lecture</string>
+    <string name="manual_gap_hint">Faites glisser pour régler l’interligne manuellement</string>
+</resources>

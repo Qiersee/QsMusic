@@ -14,7 +14,9 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
@@ -27,12 +29,18 @@ import app.qsmusic.core.designsystem.theme.QsText as Text
 import app.qsmusic.core.model.UiText
 import kotlinx.coroutines.launch
 
-internal class DirectoryRow(val terms: String, val draw: @Composable () -> Unit)
+internal class DirectoryRow(
+    val terms: String,
+    val pageTitle: String? = null,
+    val pageIcon: Int? = null,
+    val open: (() -> Unit)? = null,
+    val draw: @Composable () -> Unit)
 internal class DirectorySection(val title: String, val rows: List<DirectoryRow>)
 
 @Composable
 internal fun SettingsDirectory(
     padding: PaddingValues, back: () -> Unit, sections: List<DirectorySection>,
+    onLocate: (SearchPage, String, Int) -> Unit,
     extra: @Composable (String) -> Unit = {},
     extraTerms: String = "",
     openAccounts: Boolean = false,
@@ -56,7 +64,16 @@ internal fun SettingsDirectory(
     fun clear() { search = ""; focus.clearFocus() }
     BackHandler(search.isNotEmpty()) { clear() }
     OnScrollToTop { scroll.animateScrollTo(0) }
-    LaunchedEffect(query) { results.scrollTo(0) }
+    var previous by rememberSaveable { mutableStateOf(query) }
+    LaunchedEffect(query) {
+        if (previous != query) {
+            results.scrollTo(0)
+            previous = query
+        }
+    }
+    val words = remember(query) { searchTokens(query) }
+    val options = if (query.isNotEmpty()) settingsIndex() else emptyList()
+    val matches = remember(options, words) { searchOptions(options, words) }
     GlassPage({ if (search.isNotEmpty()) clear() else back() }, padding, title = UiText.Settings(),
         background = Qs.colors.groupedBackground, actions = { backdrop ->
             if (search.isEmpty()) GlassIconButton(backdrop, Icons.drawable.ic_person, accountTitle, {
@@ -81,23 +98,51 @@ internal fun SettingsDirectory(
                     onSearch = { focus.clearFocus() },
                     modifier = Modifier.padding(top = 12.dp),
                 )
-                var found = false
+                var found = matches.isNotEmpty()
+                if (found) {
+                    SearchHeading(stringResource(R.string.search_options))
+                    SettingsGroup {
+                        matches.forEachIndexed { index, hit ->
+                            key(hit.option.key) {
+                                if (index != 0) SettingsDivider()
+                                OptionResult(hit, words) {
+                                    focus.clearFocus()
+                                    onLocate(hit.path.page, hit.option.key, hit.path.tab)
+                                }
+                            }
+                        }
+                    }
+                }
+                var directoryShown = false
                 sections.forEach { section ->
-                    val rows = if (section.title.contains(query, true)) section.rows
-                        else section.rows.filter { it.terms.contains(query, true) }
+                    val rows = if (query.isEmpty() || section.title.contains(query, true)) section.rows
+                        else section.rows.filter { row -> words.all { row.terms.contains(it, true) } }
                     if (rows.isNotEmpty()) key(section.title) {
                         found = true
                         Column(if (section.title == accountTitle && query.isEmpty())
                             Modifier.onPlaced { accountsY = it.positionInParent().y.toInt() } else Modifier) {
-                            Text(section.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Qs.colors.label,
-                                modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp))
+                            if (query.isEmpty()) SearchHeading(section.title)
+                            else if (!directoryShown) SearchHeading(stringResource(R.string.search_related))
                             SettingsGroup {
                                 rows.forEachIndexed { i, row -> key(row.terms) {
                                     if (i > 0) SettingsDivider()
-                                    row.draw()
+                                    if (words.isNotEmpty() && row.pageTitle != null && row.open != null) {
+                                        Row(Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                                            focus.clearFocus()
+                                            row.open.invoke()
+                                        }.heightIn(min = 54.dp).padding(horizontal = 16.dp, vertical = 9.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            row.pageIcon?.let { Icon(painterResource(it), null, Modifier.size(20.dp), tint = Qs.colors.label) }
+                                            Text(highlight(row.pageTitle, words), Modifier.weight(1f), fontSize = 16.sp, color = Qs.colors.label)
+                                            Icon(painterResource(Icons.drawable.ic_chevron_right), null,
+                                                Modifier.size(18.dp), tint = Qs.colors.secondaryLabel)
+                                        }
+                                    } else row.draw()
                                 } }
                             }
                         }
+                        directoryShown = true
                     }
                 }
                 if (extraTerms.isNotEmpty() && extraTerms.contains(query, true)) {
@@ -121,4 +166,44 @@ internal fun SettingsBottomFade(modifier: Modifier, reserved: Dp) {
     Box(modifier.fillMaxWidth().height((reserved - 22.dp).coerceAtLeast(0.dp) + nav)
         .background(androidx.compose.ui.graphics.Brush.verticalGradient(
             0f to color.copy(alpha = 0f), .32f to color.copy(alpha = .63f), 1f to color)))
+}
+
+@Composable
+private fun SearchHeading(text: String) {
+    Text(text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Qs.colors.label,
+        modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp))
+}
+
+private fun highlight(label: String, words: List<String>) = buildAnnotatedString {
+    append(label)
+    for (range in matchedRanges(label, words)) {
+        addStyle(SpanStyle(fontWeight = FontWeight.Bold), range.first, range.last + 1)
+    }
+}
+
+@Composable
+private fun OptionResult(hit: SearchHit, words: List<String>, open: () -> Unit) {
+    val icon = when (hit.path.page) {
+        SearchPage.Lyrics, SearchPage.Overlay -> Icons.drawable.ic_lyrics
+        SearchPage.Font -> R.drawable.pref_font
+        SearchPage.Audio -> Icons.drawable.ic_music_note
+        SearchPage.Model, SearchPage.Offline -> Icons.drawable.ic_download
+        SearchPage.Style -> Icons.drawable.ic_palette
+        SearchPage.Player -> Icons.drawable.ic_play
+        SearchPage.Motion -> R.drawable.pref_motion
+        SearchPage.About -> Icons.drawable.ic_info
+    }
+    val label = hit.alias?.let { hit.path.label + " · " + it } ?: hit.path.label
+    Row(Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = open)
+        .heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(painterResource(icon), null, Modifier.size(20.dp), tint = Qs.colors.label)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(remember(hit.option.title, words) { highlight(hit.option.title, words) },
+                fontSize = 16.sp, lineHeight = 21.sp, color = Qs.colors.label)
+            Text(remember(label, words) { highlight(label, words) },
+                fontSize = 13.sp, lineHeight = 18.sp, color = Qs.colors.secondaryLabel)
+        }
+        Icon(painterResource(Icons.drawable.ic_chevron_right), null, Modifier.size(18.dp), tint = Qs.colors.secondaryLabel)
+    }
 }

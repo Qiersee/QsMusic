@@ -85,15 +85,24 @@ private suspend fun importFace(context: Context, uri: Uri): String = withContext
 @Composable
 private fun RangeRow(
     title: String, value: Int, min: Int, max: Int, step: Int, unit: String = "%",
-    preview: (Int) -> Unit = {}, save: (Int) -> Unit,
+    preview: (Int) -> Unit = {}, automatic: Boolean = false, save: (Int) -> Unit,
 ) {
     var draft by remember(value) { mutableIntStateOf(value) }
-    val accent = Qs.colors.action
+    var touched by remember(value) { mutableStateOf(false) }
+    val accent by androidx.compose.animation.animateColorAsState(
+        if (automatic) Qs.colors.secondaryLabel else Qs.colors.action, label = "rangeTint")
     val rail = Qs.colors.label.copy(.11f)
+    val manualHint = if (automatic) stringResource(R.string.manual_gap_hint) else null
     val haptic = LocalHapticFeedback.current
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
     fun adjust(delta: Int) {
-        val next = (draft + delta).coerceIn(min, max)
+        // An automatic gap can sit between two manual stops (for example 29 dp).
+        val remainder = (draft - min) % step
+        val next = (draft + when {
+            remainder == 0 -> delta
+            delta < 0 -> -remainder
+            else -> step - remainder
+        }).coerceIn(min, max)
         if (draft == next) return
         draft = next
         preview(next)
@@ -102,7 +111,7 @@ private fun RangeRow(
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp).padding(top = 6.dp)) {
         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f), color = Qs.colors.label, fontSize = 16.sp)
+            Text(title, Modifier.weight(1f), color = if (automatic) accent else Qs.colors.label, fontSize = 16.sp)
             Text(draft.toString() + unit, color = accent, fontSize = 15.sp,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
         }
@@ -112,12 +121,16 @@ private fun RangeRow(
                 steps = (max - min) / step - 1, onValueChange = {
                 val next = (min + ((it - min) / step).roundToInt() * step).coerceIn(min, max)
                 if (draft != next) {
+                    touched = true
                     draft = next
                     preview(next)
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
-            }, onValueChangeFinished = { if (draft != value) save(draft) },
-                modifier = Modifier.weight(1f).semantics { contentDescription = title },
+            }, onValueChangeFinished = {
+                if (touched) save(draft)
+                touched = false
+            },
+                modifier = Modifier.weight(1f).semantics { contentDescription = listOfNotNull(title, manualHint).joinToString(", ") },
                 color = accent, rail = rail)
             AdjustButton("+", title, draft < max) { adjust(step) }
         }
@@ -133,7 +146,7 @@ private fun AdjustButton(symbol: String, title: String, enabled: Boolean, click:
 }
 
 @Composable
-private fun LyricSample(options: DisplayOptions, size: Int, gap: Int, alignment: LyricAlignment) {
+private fun LyricSample(options: DisplayOptions, size: Int, gap: Float, alignment: LyricAlignment) {
     val accent = Qs.colors.action
     val align = when (alignment) {
         LyricAlignment.Start -> TextAlign.Start
@@ -169,6 +182,35 @@ private fun LyricSample(options: DisplayOptions, size: Int, gap: Int, alignment:
 }
 
 @Composable
+private fun LyricLayoutRows(
+    style: PlayerStyle, draft: PlayerStyle, globalSize: Int, vm: SettingsViewModel, preview: (PlayerStyle) -> Unit,
+) {
+    SettingAnchor("scale") {
+        RangeRow(stringResource(R.string.player_style_size), style.lyricSize, PlayerStyle.sizes.first,
+            PlayerStyle.sizes.last, PlayerStyle.sizes.step, preview = { preview(draft.copy(lyricSize = it)) }) { size ->
+            vm.customize { it.copy(player = it.player.copy(lyricSize = size)) }
+        }
+    }
+    SettingsDivider(false)
+    val gapLabel = stringResource(R.string.player_style_gap)
+    SettingAnchor("adaptive") {
+        SettingsSwitchRow(stringResource(R.string.lyric_adaptive_gap), draft.adaptiveLyricGap,
+            { on -> vm.customize { it.copy(player = it.player.copy(adaptiveLyricGap = on)) } })
+    }
+    SettingsDivider(false)
+    // Keep the same slider mounted. The animated thumb follows the scaled gap until
+    // an edit takes over. Save manual mode and the new value in one transaction.
+    val source = if (draft.adaptiveLyricGap) draft else style
+    SettingAnchor("gap") {
+        RangeRow(gapLabel, source.lyricGapDp(globalSize), 4, 72, 2, " dp",
+            preview = { preview(draft.copy(lineGap = it / 2, adaptiveLyricGap = false)) },
+            automatic = draft.adaptiveLyricGap) { gap ->
+            vm.customize { it.copy(player = it.player.copy(lineGap = gap / 2, adaptiveLyricGap = false)) }
+        }
+    }
+}
+
+@Composable
 fun LyricsSettings(
     padding: PaddingValues,
     back: () -> Unit,
@@ -181,7 +223,7 @@ fun LyricsSettings(
     val display = settings.personalization.display
     val words = stringArrayResource(R.array.display_options)
     var draft by remember(display) { mutableStateOf(display) }
-    var gap by remember(style.lineGap) { mutableIntStateOf(style.lineGap) }
+    var layout by remember(style) { mutableStateOf(style) }
     fun change(block: (PlayerStyle) -> PlayerStyle) {
         vm.customize { it.copy(player = block(it.player)) }
     }
@@ -189,51 +231,90 @@ fun LyricsSettings(
         listOf(stringResource(R.string.lyric_layout), words[24], stringResource(R.string.lyric_display)), initial = initialTab.coerceIn(0, 2),
         preview = { tab ->
             if (tab == 2) effectsSample(settings)
-            else LyricSample(draft, style.lyricSize, gap, settings.lyricAlignment)
+            else LyricSample(draft, layout.lyricSize, layout.lyricGapDp(display.size) / 2f, settings.lyricAlignment)
         }) { tab ->
-        SettingsGroup {
-            when (tab) {
-                0 -> {
-                    RangeRow(stringResource(R.string.player_style_gap), style.lineGap * 2, 4, 72, 2, " dp",
-                        preview = { gap = it / 2 }) { v -> change { it.copy(lineGap = v / 2) } }
-                    SettingsDivider(false)
-                    SettingsMenuRow(stringResource(R.string.player_style_size), style.lyricSize, PlayerStyle.sizes,
-                        { it.toString() + "%" }, { v -> change { it.copy(lyricSize = v) } })
-                    SettingsDivider(false)
-                    SettingsMenuRow(UiText.LyricsAlignment(), settings.lyricAlignment, LyricAlignment.entries, { it.label }, vm::setLyricAlignment)
-                }
-                1 -> {
-                    RangeRow(words[24], display.tilt, -12, 12, 1, "°", { draft = draft.copy(tilt = it) }) { v -> vm.display { it.copy(tilt = v) } }
-                    RangeRow(words[25], display.start, 0, 90, 5, preview = { draft = draft.copy(start = it) }) { v -> vm.display { it.copy(start = v) } }
-                    RangeRow(words[26], display.curve, 25, 300, 25, preview = { draft = draft.copy(curve = it) }) { v -> vm.display { it.copy(curve = v) } }
-                }
-                else -> {
+        if (tab == 2) {
+            SettingsGroup(title = stringResource(R.string.lyrics_motion_group)) {
+                SettingAnchor("effects") {
                     SettingsSwitchRow(stringResource(app.qsmusic.core.data.R.string.lyric_effects), settings.lyricEffects, vm::setLyricEffects)
-                    SettingsDivider(false)
+                }
+                SettingsDivider(false)
+                SettingAnchor("sweep") {
                     SettingsSwitchRow(stringResource(app.qsmusic.core.data.R.string.lyric_sweep), settings.lyricSweep, vm::setLyricSweep)
+                }
+                SettingsDivider(false)
+                SettingAnchor("rebound") {
                     SettingsSwitchRow(stringResource(app.qsmusic.core.data.R.string.lyric_rebound), settings.lyricRebound, vm::setLyricRebound)
-                    SettingsDivider(false)
+                }
+                SettingsDivider(false)
+                SettingAnchor("letters") {
                     SettingsSwitchRow(stringResource(R.string.player_letters), settings.letterLyrics, vm::setLetterLyrics)
-                    SettingsDivider(false)
-                    SettingsSwitchRow(UiText.OpenPlayerWithLyrics(), settings.showLyricsByDefault, vm::setShowLyricsByDefault)
-                    SettingsDivider(false)
-                    SettingsSwitchRow(stringResource(R.string.lyrics_scroll_hide_controls),
-                        settings.hideControlsOnLyricScroll, vm::setHideControlsOnLyricScroll)
-                    SettingsDivider(false)
+                }
+            }
+            SettingsGroup(title = stringResource(R.string.lyrics_content_group)) {
+                SettingAnchor("translation") {
                     SettingsSwitchRow(UiText.ShowTranslation(), settings.showTranslation, vm::setShowTranslation)
-                    SettingsDivider(false)
+                }
+                SettingsDivider(false)
+                SettingAnchor("scriptTarget") {
+                    val targets = stringArrayResource(R.array.lyric_script_targets)
+                    SettingsMenuRow(stringResource(R.string.lyric_script_target), settings.lyricScriptTarget,
+                        app.qsmusic.core.model.LyricScriptTarget.entries, { targets[it.ordinal] }, vm::setLyricScriptTarget)
+                }
+                SettingsDivider(false)
+                SettingAnchor("inline") {
                     SettingsSwitchRow(UiText.ShowLyricsUnderSongTitle(), settings.inlineLyric, vm::setInlineLyric)
                 }
             }
-            if (tab != 2) {
+            SettingsGroup(title = stringResource(R.string.lyrics_controls_group)) {
+                SettingAnchor("lyricOptions") {
+                    SettingsSwitchRow(stringResource(R.string.show_lyric_options), settings.showLyricOptions,
+                        vm::setShowLyricOptions)
+                }
                 SettingsDivider(false)
-                TextButton(onClick = {
-                    if (tab == 0) {
-                        change { it.copy(lineGap = PlayerStyle().lineGap, lyricSize = PlayerStyle().lyricSize) }
-                        vm.setLyricAlignment(LyricAlignment.Start)
-                    } else vm.display { it.copy(tilt = 0, start = 30, curve = 100) }
-                }, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) { Text(words[27], color = Qs.colors.action) }
+                SettingAnchor("openLyrics") {
+                    SettingsSwitchRow(UiText.OpenPlayerWithLyrics(), settings.showLyricsByDefault, vm::setShowLyricsByDefault)
+                }
+                SettingsDivider(false)
+                SettingAnchor("browse") {
+                    SettingsSwitchRow(stringResource(R.string.lyrics_scroll_hide_controls),
+                        settings.hideControlsOnLyricScroll, vm::setHideControlsOnLyricScroll)
+                }
+                SettingsDivider(false)
+                SettingAnchor("pause") {
+                    SettingsSwitchRow(stringResource(R.string.lyric_hide_paused), style.hidePausedLyricControls, { hide ->
+                        change { it.copy(hidePausedLyricControls = hide) }
+                    })
+                }
             }
+        } else SettingsGroup {
+            when (tab) {
+                0 -> {
+                    LyricLayoutRows(style, layout, display.size, vm) { layout = it }
+                    SettingsDivider(false)
+                    SettingAnchor("alignment") {
+                        SettingsMenuRow(UiText.LyricsAlignment(), settings.lyricAlignment, LyricAlignment.entries, { it.label }, vm::setLyricAlignment)
+                    }
+                }
+                1 -> {
+                    SettingAnchor("tilt") {
+                        RangeRow(words[24], display.tilt, -12, 12, 1, "°", { draft = draft.copy(tilt = it) }) { v -> vm.display { it.copy(tilt = v) } }
+                    }
+                    SettingAnchor("start") {
+                        RangeRow(words[25], display.start, 0, 90, 5, preview = { draft = draft.copy(start = it) }) { v -> vm.display { it.copy(start = v) } }
+                    }
+                    SettingAnchor("curve") {
+                        RangeRow(words[26], display.curve, 25, 300, 25, preview = { draft = draft.copy(curve = it) }) { v -> vm.display { it.copy(curve = v) } }
+                    }
+                }
+            }
+            SettingsDivider(false)
+            TextButton(onClick = {
+                if (tab == 0) {
+                    change { it.copy(lineGap = PlayerStyle.DEFAULT_HALF_GAP, lyricSize = PlayerStyle.DEFAULT_SCALE, adaptiveLyricGap = true) }
+                    vm.setLyricAlignment(LyricAlignment.Start)
+                } else vm.display { it.copy(tilt = 0, start = 30, curve = 100) }
+            }, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) { Text(words[27], color = Qs.colors.action) }
         }
     }
 }
@@ -242,6 +323,8 @@ fun LyricsSettings(
 fun FontSettings(padding: PaddingValues, back: () -> Unit, vm: SettingsViewModel = hiltViewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val options = settings.personalization.display
+    val playerStyle = settings.personalization.player
+    var layout by remember(playerStyle) { mutableStateOf(playerStyle) }
     var sample by remember(options) { mutableStateOf(options) }
     val labels = stringArrayResource(R.array.display_options)
     val context = LocalContext.current
@@ -316,13 +399,15 @@ fun FontSettings(padding: PaddingValues, back: () -> Unit, vm: SettingsViewModel
                 SettingsDivider(false)
             }
             val accent = Qs.colors.action
-            val ratio = (sample.size.toFloat() / options.size) * (sample.scale.toFloat() / options.scale)
+            val ratio = (sample.size.toFloat() / options.size) * (sample.scale.toFloat() / options.scale) *
+                (if (tab == 1) layout.lyricSize / 100f else 1f)
             CompositionLocalProvider(app.qsmusic.core.designsystem.theme.LocalDisplay provides sample) {
                 Column(Modifier.fillMaxWidth().background(accent.copy(.065f))
                     .padding(horizontal = 18.dp, vertical = 14.dp)) {
                     Text(if (tab == 2) pages[target] ?: labels[29] else "聆听晨光", color = Qs.colors.label,
                         fontSize = (23f * ratio).sp, lineHeight = (30f * ratio).sp, scope = key,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (tab == 1) Spacer(Modifier.height(layout.lyricGapDp(options.size).dp))
                     Text("Morning Light  ·  晨光  07:26", color = Qs.colors.label.copy(.72f),
                         fontSize = (16f * ratio).sp, lineHeight = (23f * ratio).sp, scope = key,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -341,10 +426,19 @@ fun FontSettings(padding: PaddingValues, back: () -> Unit, vm: SettingsViewModel
                     })
             }
         }
+        if (tab == 1) SettingsGroup {
+            LyricLayoutRows(playerStyle, layout, options.size, vm) { layout = it }
+        }
         if (tab == 0) SettingsGroup {
-            RangeRow(labels[1], options.size, 80, 140, 5, preview = { sample = sample.copy(size = it) }) { v -> vm.display { it.copy(size = v) } }
-            RangeRow(labels[2], options.scale, 85, 120, 5, preview = { sample = sample.copy(scale = it) }) { v -> vm.display { it.copy(scale = v) } }
-            RangeRow(labels[3], options.weight, -300, 300, 50, "", preview = { sample = sample.copy(weight = it) }) { v -> vm.display { it.copy(weight = v) } }
+            SettingAnchor("size") {
+                RangeRow(labels[1], options.size, 80, 140, 5, preview = { sample = sample.copy(size = it) }) { v -> vm.display { it.copy(size = v) } }
+            }
+            SettingAnchor("zoom") {
+                RangeRow(labels[2], options.scale, 85, 120, 5, preview = { sample = sample.copy(scale = it) }) { v -> vm.display { it.copy(scale = v) } }
+            }
+            SettingAnchor("weight") {
+                RangeRow(labels[3], options.weight, -300, 300, 50, "", preview = { sample = sample.copy(weight = it) }) { v -> vm.display { it.copy(weight = v) } }
+            }
             SettingsDivider(false)
             TextButton(onClick = { vm.display { it.copy(size = 100, scale = 100, weight = 0) } }, modifier = Modifier.fillMaxWidth()) {
                 Text(labels[27], color = Qs.colors.action)
@@ -452,9 +546,11 @@ fun MotionSettings(padding: PaddingValues, back: () -> Unit, preview: @Composabl
             }
         }) { tab ->
         SettingsGroup {
-            SettingsMenuRow(stringResource(R.string.player_style_background), settings.personalization.player.background,
-                PlayerBackground.entries, { backgrounds.getValue(it) },
-                { mode -> vm.customize { it.copy(player = it.player.copy(background = mode)) } })
+            SettingAnchor("background") {
+                SettingsMenuRow(stringResource(R.string.player_style_background), settings.personalization.player.background,
+                    PlayerBackground.entries, { backgrounds.getValue(it) },
+                    { mode -> vm.customize { it.copy(player = it.player.copy(background = mode)) } })
+            }
             SettingsDivider(false)
             when (tab) {
                 0 -> {
@@ -471,16 +567,30 @@ fun MotionSettings(padding: PaddingValues, back: () -> Unit, preview: @Composabl
                         vm.display { it.copy(intensity = v) }
                     }
                     SettingsDivider(false)
-                    RangeRow(words[16], o.zoom, 0, 200, 10, preview = { draft = draft.copy(zoom = it) }) { v -> vm.display { it.copy(zoom = v) } }
-                    RangeRow(words[17], o.light, 0, 200, 10, preview = { draft = draft.copy(light = it) }) { v -> vm.display { it.copy(light = v) } }
-                    RangeRow(words[18], o.response, 25, 200, 25, preview = { draft = draft.copy(response = it) }) { v -> vm.display { it.copy(response = v) } }
+                    SettingAnchor("zoomArt") {
+                        RangeRow(words[16], o.zoom, 0, 200, 10, preview = { draft = draft.copy(zoom = it) }) { v -> vm.display { it.copy(zoom = v) } }
+                    }
+                    SettingAnchor("light") {
+                        RangeRow(words[17], o.light, 0, 200, 10, preview = { draft = draft.copy(light = it) }) { v -> vm.display { it.copy(light = v) } }
+                    }
+                    SettingAnchor("response") {
+                        RangeRow(words[18], o.response, 25, 200, 25, preview = { draft = draft.copy(response = it) }) { v -> vm.display { it.copy(response = v) } }
+                    }
                 }
                 1 -> {
-                    RangeRow(words[20], o.speed, 0, 200, 10, preview = { draft = draft.copy(speed = it) }) { v -> vm.display { it.copy(speed = v) } }
-                    RangeRow(words[21], o.drift, 0, 150, 10, preview = { draft = draft.copy(drift = it) }) { v -> vm.display { it.copy(drift = v) } }
-                    RangeRow(words[22], o.breathing, 0, 200, 10, preview = { draft = draft.copy(breathing = it) }) { v -> vm.display { it.copy(breathing = v) } }
+                    SettingAnchor("speed") {
+                        RangeRow(words[20], o.speed, 0, 200, 10, preview = { draft = draft.copy(speed = it) }) { v -> vm.display { it.copy(speed = v) } }
+                    }
+                    SettingAnchor("drift") {
+                        RangeRow(words[21], o.drift, 0, 150, 10, preview = { draft = draft.copy(drift = it) }) { v -> vm.display { it.copy(drift = v) } }
+                    }
+                    SettingAnchor("breath") {
+                        RangeRow(words[22], o.breathing, 0, 200, 10, preview = { draft = draft.copy(breathing = it) }) { v -> vm.display { it.copy(breathing = v) } }
+                    }
                     SettingsDivider(false)
-                    SettingsSwitchRow(words[23], o.reverse, { v -> vm.display { it.copy(reverse = v) } })
+                    SettingAnchor("reverse") {
+                        SettingsSwitchRow(words[23], o.reverse, { v -> vm.display { it.copy(reverse = v) } })
+                    }
                 }
             }
             SettingsDivider(false)

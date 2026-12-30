@@ -1,0 +1,8 @@
+<resources>
+    <string name="align_wifi">Temporary cache on Wi-Fi</string>
+    <string name="align_metered">Temporary cache on metered networks</string>
+    <string name="align_temporary_hint">On supported services, temporary audio is removed after word timing is generated.</string>
+    <string name="align_incomplete">Could not load the full track. Check the network and free space.</string>
+    <string name="align_network">No complete audio. Check the temporary cache settings in On-device models.</string>
+    <string name="align_decode">Could not decode the full track. Try another quality or local recording.</string>
+</resources>

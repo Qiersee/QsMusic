@@ -1,15 +1,5 @@
 <resources>
-    <string-array name="release_highlights">
-        <item>What’s new</item>
-        <item>More audio effects and stronger settings</item>
-        <item>Playback speed and pitch controls</item>
-        <item>Add songs to playlists on more platforms</item>
-        <item>Cache management</item>
-        <item>Performance improvements throughout the app</item>
-        <item>More refinements and fixes</item>
-        <item>Tap to view the full changelog</item>
-        <item>Got it</item>
-    </string-array>
+    <string name="close_changelog">Got it</string>
     <string name="dim_single_track">Disable previous and next with one song in the queue</string>
     <string name="full_changelog">Full changelog</string>
     <string name="about_changelog">Changelog</string>

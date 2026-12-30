@@ -1,0 +1,6 @@
+<resources>
+    <string name="lyric_options">Options des paroles</string>
+    <string name="lyric_convert">Convertir les paroles chinoises</string>
+    <string name="lyric_translation">Afficher la traduction</string>
+    <string name="lyric_language_hint">Choisissez le chinois simplifié ou traditionnel</string>
+</resources>

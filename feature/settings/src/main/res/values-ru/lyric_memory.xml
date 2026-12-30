@@ -1,0 +1,16 @@
+<resources>
+    <string name="lyric_remember">Сохранять время слов</string>
+    <string name="lyric_memories">Синхронизация слов</string>
+    <string name="lyric_hint">Рекомендуется при автоматической синхронизации. Сохранённые метки времени позволяют не загружать аудио повторно.</string>
+    <string name="lyric_search">Трек, исполнитель или альбом</string>
+    <string name="lyric_total">Треков: %1$d · %2$s</string>
+    <string name="lyric_manage">Выбрать треки</string>
+    <string name="lyric_delete">Удалить записи (%1$d, %2$s)? Музыка и исходные тексты останутся.</string>
+    <string name="lyric_partial">Некоторые записи изменились или не удалены. Проверьте список.</string>
+    <string name="lyric_empty">Сохранённых записей нет</string>
+    <string name="lyric_legacy">Старая запись</string>
+    <string name="lyric_data">Данные синхронизации</string>
+    <string name="lyric_counts">Строк: %1$d · Меток: %2$d · Переводов: %3$d</string>
+    <string name="lyric_saved">Сохранено</string>
+    <string name="lyric_used">Использовано</string>
+</resources>

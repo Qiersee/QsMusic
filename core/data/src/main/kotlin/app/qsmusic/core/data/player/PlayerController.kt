@@ -90,6 +90,7 @@ class PlayerController @Inject constructor(
     private val _state = MutableStateFlow(PlaybackState())
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
 
+
     private val _queueVersion = MutableStateFlow(0L)
     val queueVersion: StateFlow<Long> = _queueVersion.asStateFlow()
     private val _canEditQueue = MutableStateFlow(false)
@@ -453,7 +454,7 @@ class PlayerController @Inject constructor(
         } ?: return
         tracks.forEach { tracksByKey[it.key] = it }
         playContext = saved.context
-        c.setMediaItems(tracks.map { it.toMediaItem() }, index, saved.positionMs.coerceAtLeast(0L))
+        c.setMediaItems(queueItems(tracks, saved.context), index, saved.positionMs.coerceAtLeast(0L))
     }
 
     fun updateTrackMetadata(updated: Track) {
@@ -513,8 +514,6 @@ class PlayerController @Inject constructor(
         queueJob?.cancel()
         resetRecovery(clearSkips = true)
         pinJob?.cancel()
-        listOverride = sourceOverride
-        matchAll = matchUnplayable
         if (start != null && start.source == Source.Bilibili && !start.isEnriched) {
             scope.launch {
                 val enriched = runCatching { bilibiliEnricher.enrich(start) }.getOrDefault(start)
@@ -523,12 +522,8 @@ class PlayerController @Inject constructor(
         }
         queueJob = scope.launch {
             val c = controller()
-            if (context?.kind == PlayContextKind.PlatformQueue || context?.kind == PlayContextKind.HeartMode) {
-                c.shuffleModeEnabled = false
-                c.repeatMode = Player.REPEAT_MODE_OFF
-            }
             val queue = playable.toMutableList()
-            val targets = pinnedTargets()
+            val targets = pinnedTargets(sourceOverride, matchUnplayable)
             if (targets.isNotEmpty() && start?.source !in targets) {
                 queue.getOrNull(index)?.let { first -> matcher.find(first, targets, 5_000)?.let { m -> queue[index] = m } }
                 if (!isActive) return@launch
@@ -547,23 +542,69 @@ class PlayerController @Inject constructor(
                     return@launch
                 }
             }
-            playContext = context
-            tracksByKey = mutableMapOf()
-            multiPartChecked.clear()
-            queue.forEach { tracksByKey[it.key] = it }
-            queue.getOrNull(index)?.let { failureTracker.beginTrackOperation(it.key) }
-            c.setMediaItems(queue.map { it.toMediaItem() }, index, 0L)
-            c.prepare()
-            c.play()
-            _state.update { it.copy(error = null, failure = null, context = context) }
+            replaceQueue(c, QueueSnapshot(SavedSession(queue, index, 0L, context), sourceOverride, matchUnplayable), true)
         }
+    }
+
+    val previousQueues: List<PreviousQueue> get() = memory.previousQueues
+
+    private fun snapshot(c: MediaController): QueueSnapshot? {
+        val index = c.currentMediaItemIndex
+        val tracks = cachedQueue
+        if (index !in tracks.indices || tracks.size != c.mediaItemCount ||
+            tracks[index].key != c.currentMediaItem?.mediaId) return null
+        val state = _state.value
+        val position = if (tracks[index].source == Source.Spotify && state.track?.key == tracks[index].key &&
+            state.index == index && c.isPlaying) state.positionNow() else c.currentPosition
+        return QueueSnapshot(SavedSession(tracks, index, position.coerceAtLeast(0), playContext), listOverride, matchAll)
+    }
+
+    fun restoreQueue(id: String, version: Long, unavailable: () -> Unit) {
+        val c = controller ?: return unavailable()
+        if (queueJob?.isActive == true || version != queueVersion.value) return unavailable()
+        queueJob = scope.launch {
+            val saved = memory.previousQueue(id)
+            if (!isActive) return@launch
+            if (saved == null || controller !== c || !c.isConnected || version != queueVersion.value ||
+                !c.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS) ||
+                !playable(saved.session.tracks[saved.session.index]) || snapshot(c) == null
+            ) return@launch unavailable()
+            userTriggeredSkip = false
+            resetRecovery(clearSkips = true)
+            pinJob?.cancel()
+            replaceQueue(c, saved, c.playWhenReady && c.playbackState != Player.STATE_ENDED)
+        }
+    }
+
+    private fun replaceQueue(c: MediaController, next: QueueSnapshot, autoplay: Boolean) {
+        val outgoing = snapshot(c)
+        val (queue, index, position, context) = next.session
+        val items = queueItems(queue, context)
+        if (context?.kind == PlayContextKind.PlatformQueue || context?.kind == PlayContextKind.HeartMode) {
+            c.shuffleModeEnabled = false
+            c.repeatMode = Player.REPEAT_MODE_OFF
+        }
+        listOverride = next.sourceOverride
+        matchAll = next.matchAll
+        playContext = context
+        tracksByKey = mutableMapOf()
+        multiPartChecked.clear()
+        queue.forEach { tracksByKey[it.key] = it }
+        failureTracker.beginTrackOperation(queue[index].key)
+        c.setMediaItems(items, index, position.coerceAtLeast(0L))
+        c.prepare()
+        c.playWhenReady = autoplay
+        _state.update { it.copy(error = null, failure = null, context = context) }
+        if (outgoing != null) memory.rememberQueue(outgoing, next.session)
     }
 
     @Volatile private var listOverride: Source? = null
     @Volatile private var matchAll = false
     private var pinJob: Job? = null
 
-    fun pinnedTargets(): List<Source> {
+    fun pinnedTargets(): List<Source> = pinnedTargets(listOverride, matchAll)
+
+    private fun pinnedTargets(listOverride: Source?, matchAll: Boolean): List<Source> {
         val allowed = allowedPlaybackSources()
         listOverride?.let { o -> if (o in allowed) return listOf(o) }
         if (matchAll) return currentSettings.playbackPriority.filter { it in allowed }
@@ -906,7 +947,12 @@ class PlayerController @Inject constructor(
                         }
                     }
                 }
-                queueClearExecutor.executeLocked(snapshot, target)
+                val outgoing = snapshot(c)
+                queueClearExecutor.executeLocked(snapshot, target).also { outcome ->
+                    if (outcome is QueueClearOutcome.Cleared && outgoing != null) {
+                        snapshot(c)?.let { memory.rememberQueue(outgoing, it.session) }
+                    }
+                }
             }
         } finally {
             queueClearExecutor.release()
@@ -940,6 +986,7 @@ class PlayerController @Inject constructor(
         val count = c.mediaItemCount
         val current = c.currentMediaItemIndex
         if (count < 2 || current !in 0 until count) return
+        if (playContext?.albumOrder == true) playContext = playContext?.copy(albumOrder = false)
         val tail = shuffledTail(count, current).map { c.getMediaItemAt(it) }
         if (current != 0) c.moveMediaItem(current, 0)
         c.replaceMediaItems(1, count, tail)
@@ -1213,6 +1260,18 @@ class PlayerController @Inject constructor(
         if (!force && now - lastSavedAt < 5_000) return
         lastSavedAt = now
         memory.saveSession(SavedSession(s.queue, s.index.coerceAtLeast(0), s.positionMs, playContext))
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun queueItems(tracks: List<Track>, context: PlayContext?): List<MediaItem> {
+        if (context?.kind != PlayContextKind.Album || !context.albumOrder) return tracks.map { it.toMediaItem() }
+        return tracks.mapIndexed { i, track ->
+            val item = track.toMediaItem()
+            if (i == 0) item else {
+                val extras = android.os.Bundle().apply { putString(TrackFade.ALBUM_PREVIOUS, tracks[i - 1].key) }
+                item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build()
+            }
+        }
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)

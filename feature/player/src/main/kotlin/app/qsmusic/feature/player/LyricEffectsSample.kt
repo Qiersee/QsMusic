@@ -20,7 +20,6 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -32,7 +31,6 @@ import app.qsmusic.core.model.AppSettings
 import app.qsmusic.core.model.LyricLine
 import app.qsmusic.core.model.LyricWord
 import app.qsmusic.core.model.Lyrics
-import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
@@ -74,13 +72,13 @@ fun LyricEffectsSample(settings: AppSettings) {
         val bounds = it.boundsInWindow()
         visible = bounds.width > 1 && bounds.height > 1
     }) {
-        val scale = (density.fontScale * style.lyricSize / 100f * .75f).coerceIn(.50f, 1.05f)
+        val scale = style.lyricSize / 100f * .75f
         CompositionLocalProvider(
             LocalFontScope provides "lyrics",
-            LocalDensity provides Density(density.density, scale),
+            LocalDensity provides LyricDensity(density, scale),
         ) {
             AppleLyrics(
-                lineGap = (style.lineGap * .58f).roundToInt(),
+                lineGap = style.lyricGapDp(settings.personalization.display.size) * .29f,
                 scrubbing = false,
                 letterLyrics = settings.letterLyrics,
                 effects = settings.lyricEffects,

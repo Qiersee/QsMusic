@@ -47,8 +47,9 @@ internal class PlaybackTransition(
     }
 
     private fun applyLevels() {
-        active.volume = mix.nativeGain(envelope, share)
-        outgoing?.volume = mix.nativeGain(envelope, 1f - share)
+        val other = outgoing ?: pending?.takeIf { blendingIn }
+        active.volume = mix.nativeGain(envelope, if (other == null) share else TrackFade.gain(share))
+        other?.volume = mix.nativeGain(envelope, TrackFade.gain(1f - share))
         alternate?.volume = mix.nativeGain(envelope, 1f - share)
     }
 
@@ -76,6 +77,7 @@ internal class PlaybackTransition(
     private var alternate: ExoPlayer? = null
     var separating: () -> Boolean = { false }
     private var pending: ExoPlayer? = null
+    private var blendingIn = false
     private var outgoing: ExoPlayer? = null
     private var duration = 0L
     private var attempted = false
@@ -99,6 +101,7 @@ internal class PlaybackTransition(
         if (active.playbackParameters == params) return
         cancelQuality()
         discardPending()
+        finishMix()
         attempted = false
         active.playbackParameters = params
     }
@@ -153,6 +156,8 @@ internal class PlaybackTransition(
             ) {
                 if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) {
                     cancelQuality()
+                    discardPending()
+                    attempted = false
                     finishMix()
                 }
             }
@@ -170,6 +175,8 @@ internal class PlaybackTransition(
                 playing.value = active.isPlaying
                 if (!active.playWhenReady || active.playerError != null) {
                     cancelQuality()
+                    discardPending()
+                    attempted = false
                     finishMix()
                 }
                 update()
@@ -226,7 +233,7 @@ internal class PlaybackTransition(
         val next = if (index == C.INDEX_UNSET) null else active.getMediaItemAt(index).mediaId
         SoloistTimeline.update(id, next, PlaybackDetails.stopAfterTrack || !active.playWhenReady)
         // The second decoder prepares its own stream for overlaps.
-        val overlap = duration > 0 && mixable(id) && mixable(next) && active.duration > 12_000L
+        val overlap = canOverlap(index)
         val target = if (canPreload(next) && !overlap)
             preloadSeconds(bandwidth(), active.playbackState == Player.STATE_BUFFERING) * 1_000_000L else 0L
         if (preloadUs != target) {
@@ -234,6 +241,16 @@ internal class PlaybackTransition(
             active.setPreloadConfiguration(if (target == 0L) ExoPlayer.PreloadConfiguration.DEFAULT
                 else ExoPlayer.PreloadConfiguration(target))
         }
+    }
+
+    private fun canOverlap(index: Int): Boolean {
+        if (duration <= 0 || active.duration <= 12_000L || index == C.INDEX_UNSET ||
+            PlaybackDetails.stopAfterTrack || mix.external || offload || separating() ||
+            active.playbackParameters.speed != 1f) return false
+        val next = active.getMediaItemAt(index)
+        if (currentScenes.rateFor(next.mediaId, false) != 1f) return false
+        return TrackFade.eligible(active.currentMediaItem?.mediaId, next.mediaId,
+            next.mediaMetadata.extras?.getString(TrackFade.ALBUM_PREVIOUS), active.shuffleModeEnabled)
     }
 
     private fun copyQueue(standby: ExoPlayer, index: Int, positionMs: Long) {
@@ -362,7 +379,8 @@ internal class PlaybackTransition(
         if (alternate != null) return
         val old = outgoing
         if (old != null) {
-            if (!active.isPlaying || !old.isPlaying || active.currentPosition >= transitionLength) {
+            if (!active.isPlaying || !old.isPlaying || active.currentPosition >= transitionLength ||
+                separating() || mix.external || PlaybackDetails.stopAfterTrack) {
                 finishMix()
                 return
             }
@@ -372,44 +390,63 @@ internal class PlaybackTransition(
         }
         val index = nextIndex()
         val left = active.duration - active.currentPosition
-        if (PlaybackDetails.stopAfterTrack || !active.isPlaying || active.duration <= 12_000L ||
-            left !in 250L..(duration + 6000L) || index == C.INDEX_UNSET ||
-            !mixable(active.currentMediaItem?.mediaId) || !mixable(active.getMediaItemAt(index).mediaId) ||
-            active.playbackParameters.speed != 1f) {
+        if (!active.isPlaying || left !in 1L..(duration + 6000L) || !canOverlap(index)) {
             if (pending != null) { discardPending(); attempted = false }
             return
         }
-        if (!attempted) {
+        if (!attempted && left >= 500) {
             attempted = true
             val standby = runCatching { create() }.getOrNull() ?: return
             pending = standby
             standby.volume = 0f
-            copyQueue(standby, index, 0L)
-            standby.prepare()
+            if (runCatching {
+                    copyQueue(standby, index, 0L)
+                    standby.prepare()
+                }.isFailure) discardPending()
         }
         val standby = pending ?: return
-        if (standby.playerError != null) { discardPending(); return }
-        if (left > duration || standby.playbackState != Player.STATE_READY ||
-            standby.duration <= duration + 1000 || standby.totalBufferedDuration < minOf(left, 1000L)) return
+        if (standby.playerError != null || standby.currentMediaItemIndex != index ||
+            standby.currentMediaItem?.mediaId != active.getMediaItemAt(index).mediaId) {
+            discardPending()
+            return
+        }
+        if (!blendingIn) {
+            if (left < maxOf(500L, duration / 2)) { discardPending(); return }
+            if (standby.playbackState != Player.STATE_READY ||
+                !TrackFade.ready(left, duration, standby.duration, standby.bufferedPosition - standby.currentPosition)) return
+            // Leave focus, media buttons and the lyric clock on the louder track.
+            standby.play()
+            if (!standby.isPlaying) { discardPending(); return }
+            transitionLength = left
+            blendingIn = true
+            PlaybackDetails.mixing = true
+        }
+        if (!standby.isPlaying) { discardPending(); return }
+        val position = standby.currentPosition
+        val incoming = fadeFraction(position, transitionLength)
+        if (!TrackFade.promote(position, transitionLength)) {
+            share = 1f - incoming
+            applyLevels()
+            return
+        }
         val previous = active
-        pending = null
         previous.pauseAtEndOfMediaItems = true
         previous.setAudioAttributes(attributes, false)
         standby.setAudioAttributes(attributes, mix.requestFocus)
-        standby.play()
         if (!standby.isPlaying) {
-            standby.release()
+            discardPending()
             previous.pauseAtEndOfMediaItems = false
             previous.setAudioAttributes(attributes, mix.requestFocus)
             return
         }
-        PlaybackDetails.mixing = true
-        transitionLength = left
-        share = 0f
+        pending = null
+        blendingIn = false
+        share = incoming
         active = standby
+        outgoing = previous
+        applyLevels()
         preloadUs = 0L
         setPlayer(standby)
-        outgoing = previous
         update()
     }
 
@@ -425,6 +462,12 @@ internal class PlaybackTransition(
     private fun discardPending() {
         pending?.release()
         pending = null
+        if (blendingIn) {
+            blendingIn = false
+            PlaybackDetails.mixing = false
+            share = 1f
+            applyLevels()
+        }
     }
 
     private fun reset() {

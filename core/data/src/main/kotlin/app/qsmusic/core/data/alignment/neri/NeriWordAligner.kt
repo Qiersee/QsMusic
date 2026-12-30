@@ -1,7 +1,7 @@
 package app.qsmusic.core.data.alignment.neri
 
 import app.qsmusic.core.model.LyricLine
-import app.qsmusic.core.model.LyricWord
+import app.qsmusic.core.data.alignment.AlignmentTimeline
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.pytorch.executorch.DType
@@ -12,7 +12,6 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
-import kotlin.math.max
 import kotlin.math.min
 
 /**
@@ -104,11 +103,13 @@ internal class NeriWordAligner(private val modelDir: File) {
             buildPlan(lines, scripts, languages.map { if (it == NeriLanguage.MANDARIN) NeriLanguage.CANTONESE else it }, pron)
         } else null
 
-        val lineStarts = if (timed) IntArray(primaryPlan.lineIndices.size) { i -> lines[primaryPlan.lineIndices[i]].startMs.toInt() } else IntArray(0)
-
-        fun runTiming(plan: AlignPlan): NeriCtcAligner.SongTiming =
-            if (scoreList.size >= 2) NeriCtcAligner.timeSongTwice(scoreList[0], scoreList[1], plan.lyrics, lineStarts)
+        fun runTiming(plan: AlignPlan): NeriCtcAligner.SongTiming {
+            val lineStarts = if (timed) IntArray(plan.lineIndices.size) { i ->
+                lines[plan.lineIndices[i]].startMs.toInt()
+            } else IntArray(0)
+            return if (scoreList.size >= 2) NeriCtcAligner.timeSongTwice(scoreList[0], scoreList[1], plan.lyrics, lineStarts)
             else NeriCtcAligner.timeSong(scoreList[0], plan.lyrics, lineStarts)
+        }
 
         val primaryTiming = runTiming(primaryPlan)
         onProgress(92)
@@ -125,7 +126,7 @@ internal class NeriWordAligner(private val modelDir: File) {
         }
         onProgress(100)
 
-        return applyTiming(lines, chosen.first, chosen.second, timed)
+        return applyTiming(lines, chosen.first, chosen.second, audio16k.size / 16L)
     }
 
     private fun scoreTiming(timing: NeriCtcAligner.SongTiming): Float {
@@ -206,77 +207,20 @@ internal class NeriWordAligner(private val modelDir: File) {
         original: List<LyricLine>,
         plan: AlignPlan,
         timing: NeriCtcAligner.SongTiming,
-        timed: Boolean,
+        duration: Long,
     ): List<LyricLine> {
         val result = original.toMutableList()
-        val offsetMs = timing.offsetMs ?: 0
-        for (pIdx in plan.planLines.indices) {
-            val pl = plan.planLines[pIdx]
-            val line = original[pl.lineIndex]
-            val firstUnit = plan.lyrics.firstUnit(pIdx)
-            val endUnit = plan.lyrics.lineEnds[pIdx]
-            val trusted = timing.trusted[pIdx]
-
-            if (!trusted) {
-                if (!timed) {
-                    val s = timing.startMs[firstUnit]
-                    val e = timing.endMs[endUnit - 1]
-                    if (s >= 0 && e > s) {
-                        result[pl.lineIndex] = line.copy(startMs = s.toLong(), durationMs = (e - s).toLong(), words = emptyList())
-                    }
-                } else if (offsetMs != 0 && line.startMs > 0) {
-                    result[pl.lineIndex] = line.copy(startMs = max(0L, line.startMs + offsetMs))
-                }
-                continue
-            }
-
-            // Map active units back onto full original text slices so no characters/punctuation are lost
-            val words = ArrayList<LyricWord>(pl.unitEndsInText.size)
-            val activeStarts = HashMap<Int, Pair<Int, Int>>(endUnit - firstUnit)
-            var uCursor = firstUnit
-            for (activeU in pl.activeUnits) {
-                if (uCursor >= endUnit) break
-                val s = timing.startMs[uCursor]
-                val e = timing.endMs[uCursor]
-                if (s >= 0 && e > s) activeStarts[activeU] = s to e
-                uCursor++
-            }
-            if (activeStarts.isEmpty()) continue
-
-            var charStart = 0
-            var lastEnd = -1
-            for (u in pl.unitEndsInText.indices) {
-                val charEnd = pl.unitEndsInText[u]
-                val slice = line.text.substring(charStart, charEnd)
-                charStart = charEnd
-                val pair = activeStarts[u]
-                if (pair != null) {
-                    val st = max(pair.first, lastEnd)
-                    val en = max(pair.second, st + NeriCtcAligner.FRAME_MS)
-                    words.add(LyricWord(st.toLong(), (en - st).toLong(), slice))
-                    lastEnd = en
-                } else if (words.isNotEmpty()) {
-                    // Attach non-pronounced trailing/symbol unit to previous word
-                    val prev = words.removeAt(words.size - 1)
-                    words.add(prev.copy(text = prev.text + slice))
-                } else {
-                    // Leading symbol before first sung unit: attach to next sung unit's start
-                    val firstPair = activeStarts.entries.minByOrNull { it.key }?.value
-                    if (firstPair != null) {
-                        words.add(LyricWord(firstPair.first.toLong(), NeriCtcAligner.FRAME_MS.toLong(), slice))
-                        lastEnd = firstPair.first
-                    }
-                }
-            }
-            if (words.isNotEmpty()) {
-                val lineStart = words.first().startMs
-                val lineEnd = words.last().let { it.startMs + it.durationMs }
-                result[pl.lineIndex] = line.copy(
-                    startMs = lineStart,
-                    durationMs = max(lineEnd - lineStart, 1L),
-                    words = words,
-                )
-            }
+        for ((i, planLine) in plan.planLines.withIndex()) {
+            val line = original[planLine.lineIndex]
+            val first = plan.lyrics.firstUnit(i)
+            val start = timing.startMs[first].toLong()
+            val end = minOf(timing.endMs[plan.lyrics.lineEnds[i] - 1].toLong(), duration)
+            if (start < 0 || end <= start) continue
+            val words = if (!timing.trusted[i]) emptyList() else AlignmentTimeline.words(
+                line.text, planLine.unitEndsInText, planLine.activeUnits, first,
+                timing.startMs, timing.endMs, duration,
+            )
+            result[planLine.lineIndex] = line.copy(startMs = start, durationMs = end - start, words = words)
         }
         return result
     }

@@ -1,0 +1,6 @@
+<resources>
+    <string name="lyric_options">가사 옵션</string>
+    <string name="lyric_convert">중국어 간체 및 번체 변환</string>
+    <string name="lyric_translation">번역 표시</string>
+    <string name="lyric_language_hint">중국어 간체 또는 번체를 선택하세요</string>
+</resources>

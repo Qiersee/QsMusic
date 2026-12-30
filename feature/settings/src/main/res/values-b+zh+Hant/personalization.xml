@@ -17,7 +17,7 @@
     <string name="player_style_still">靜態</string>
     <string name="player_style_black">純黑</string>
     <string name="player_style_shrink">暫停時縮小封面</string>
-    <string name="player_style_size">字級</string>
+    <string name="player_style_size">歌詞縮放</string>
     <string name="player_style_volume">音量列</string>
     <string name="player_style_buttons">底部按鍵</string>
     <string name="player_style_square">直角</string>
@@ -30,7 +30,9 @@
     <string name="lyric_layout">排版</string>
     <string name="lyric_display">顯示</string>
     <string name="player_letters">西文歌詞逐字滾動</string>
-    <string name="player_style_gap">歌詞間距</string>
+    <string name="lyric_hide_paused">暫停時自動隱藏播放控制項</string>
+    <string name="lyric_adaptive_gap">行距隨字級調整</string>
+    <string name="player_style_gap">歌詞行距</string>
     <string name="reactive_info">流動背景會隨音樂的音量和節拍輕微縮放、變亮。強度 0 關閉跟拍，保留流動。播放時使用可用的音訊訊號，暫停時用範例節拍預覽。</string>
     <string name="lyrics_scroll_hide_controls">瀏覽歌詞時不顯示播放選單</string>
 </resources>

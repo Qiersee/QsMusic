@@ -92,24 +92,34 @@ fun PersonalizationScreen(
                     { select(Personalization.COVER) }, showUnselected = true)
             }
             SettingsGroup {
-                SettingsMenuRow(UiText.DarkMode(), settings.themeMode, ThemeMode.entries, { it.label },
-                    viewModel::setThemeMode)
+                SettingAnchor("dark") {
+                    SettingsMenuRow(UiText.DarkMode(), settings.themeMode, ThemeMode.entries, { it.label },
+                        viewModel::setThemeMode)
+                }
                 SettingsDivider(false)
-                SettingsSwitchRow(stringResource(R.string.soften_dark_accent), prefs.softenDarkAccent,
-                    { enabled -> viewModel.customize { it.copy(softenDarkAccent = enabled) } })
+                SettingAnchor("soft") {
+                    SettingsSwitchRow(stringResource(R.string.soften_dark_accent), prefs.softenDarkAccent,
+                        { enabled -> viewModel.customize { it.copy(softenDarkAccent = enabled) } })
+                }
                 SettingsDivider(false)
-                SettingsSwitchRow(stringResource(R.string.highlight_track_row), prefs.highlightTrackRow,
-                    { enabled -> viewModel.customize { it.copy(highlightTrackRow = enabled) } })
+                SettingAnchor("playing") {
+                    SettingsSwitchRow(stringResource(R.string.highlight_track_row), prefs.highlightTrackRow,
+                        { enabled -> viewModel.customize { it.copy(highlightTrackRow = enabled) } })
+                }
                 SettingsDivider(false)
                 val glass = androidx.compose.ui.res.stringArrayResource(R.array.glass_levels)
-                SettingsMenuRow(stringResource(R.string.glass_transparency), settings.glassLevel,
-                    glass.indices.toList(), { glass[it] }, viewModel::setGlassLevel)
+                SettingAnchor("glass") {
+                    SettingsMenuRow(stringResource(R.string.glass_transparency), settings.glassLevel,
+                        glass.indices.toList(), { glass[it] }, viewModel::setGlassLevel)
+                }
             }
         }
         if (tab == 0) ThemeActions(prefs, viewModel)
         if (tab == 1) SettingsGroup {
-            SettingsMenuRow(stringResource(R.string.surface_material), settings.miniMaterial, NavBarMaterial.entries,
-                { it.label }, viewModel::setMiniMaterial)
+            SettingAnchor("mini") {
+                SettingsMenuRow(stringResource(R.string.surface_material), settings.miniMaterial, NavBarMaterial.entries,
+                    { it.label }, viewModel::setMiniMaterial)
+            }
             SettingsDivider(false)
             SortableRows(prefs.mini.order, { action, shift ->
                 viewModel.customize { it.copy(mini = it.mini.move(action, shift)) }
@@ -141,17 +151,25 @@ fun PersonalizationScreen(
             }
         }
         if (tab == 2) SettingsGroup {
-            SettingsMenuRow(UiText.NavigationBar(), settings.navStyle, NavStyle.entries, { it.label }, viewModel::setNavStyle)
+            SettingAnchor("nav") {
+                SettingsMenuRow(UiText.NavigationBar(), settings.navStyle, NavStyle.entries, { it.label }, viewModel::setNavStyle)
+            }
             SettingsDivider(false)
-            SettingsMenuRow(stringResource(R.string.surface_material), settings.navBarMaterial, NavBarMaterial.entries,
-                { it.label }, viewModel::setNavBarMaterial)
+            SettingAnchor("bar") {
+                SettingsMenuRow(stringResource(R.string.surface_material), settings.navBarMaterial, NavBarMaterial.entries,
+                    { it.label }, viewModel::setNavBarMaterial)
+            }
             SettingsDivider(false)
-            SettingsMenuRow(UiText.TapActiveTabAgain(), settings.tabReselect, TabReselect.entries, { it.label }, viewModel::setTabReselect)
+            SettingAnchor("retap") {
+                SettingsMenuRow(UiText.TapActiveTabAgain(), settings.tabReselect, TabReselect.entries, { it.label }, viewModel::setTabReselect)
+            }
         }
         if (tab == 2) SettingsGroup {
-            SettingsMenuRow(sections[13], prefs.startup, prefs.visibleTabs, { it.title() }, { start ->
-                viewModel.customize { if (start in it.visibleTabs) it.copy(startup = start) else it }
-            })
+            SettingAnchor("startup") {
+                SettingsMenuRow(sections[13], prefs.startup, prefs.visibleTabs, { it.title() }, { start ->
+                    viewModel.customize { if (start in it.visibleTabs) it.copy(startup = start) else it }
+                })
+            }
             SettingsDivider(false)
             SortableRows(prefs.tabs, { tab, shift -> viewModel.customize { it.moveTab(tab, shift) } }) { tab ->
                 val permanent = tab == NavigationTab.Me
@@ -382,27 +400,39 @@ fun PlayerStyleScreen(
                 }
             }
             SettingsDivider(false)
-            SettingsSwitchRow(stringResource(R.string.compact_cover), style.compactCover,
-                { value -> update { it.copy(compactCover = value) } })
+            SettingAnchor("compact") {
+                SettingsSwitchRow(stringResource(R.string.compact_cover), style.compactCover,
+                    { value -> update { it.copy(compactCover = value) } })
+            }
             SettingsDivider(false)
-            SettingsSwitchRow(androidx.compose.ui.res.stringArrayResource(R.array.listening_options)[2],
-                settings.splitPlayer, viewModel::setSplitPlayer)
+            SettingAnchor("split") {
+                SettingsSwitchRow(androidx.compose.ui.res.stringArrayResource(R.array.listening_options)[2],
+                    settings.splitPlayer, viewModel::setSplitPlayer)
+            }
             SettingsDivider(withIcon = false)
             SettingsRow(androidx.compose.ui.res.stringArrayResource(R.array.display_options)[11], onClick = { onEffects(false) })
             SettingsDivider(false)
-            SettingsSwitchRow(stringResource(R.string.player_style_shrink), style.shrink,
-                { value -> update { it.copy(shrink = value) } })
+            SettingAnchor("shrink") {
+                SettingsSwitchRow(stringResource(R.string.player_style_shrink), style.shrink,
+                    { value -> update { it.copy(shrink = value) } })
+            }
             SettingsDivider(false)
-            SettingsSwitchRow(stringResource(R.string.track_blur), style.trackBlur,
-                { value -> update { it.copy(trackBlur = value) } })
+            SettingAnchor("blur") {
+                SettingsSwitchRow(stringResource(R.string.track_blur), style.trackBlur,
+                    { value -> update { it.copy(trackBlur = value) } })
+            }
             SettingsDivider(false)
-            SettingsSwitchRow(UiText.AnimatedArtwork(), settings.animatedArtwork, viewModel::setAnimatedArtwork)
+            SettingAnchor("video") {
+                SettingsSwitchRow(UiText.AnimatedArtwork(), settings.animatedArtwork, viewModel::setAnimatedArtwork)
+            }
             SettingsDivider(false)
             SettingsRow(UiText.Lyrics(), onClick = { onEffects(true) })
         }
         if (tab == 1) SettingsGroup(title = stringResource(R.string.player_style_buttons)) {
-            SettingsSwitchRow(stringResource(R.string.player_style_volume), style.volume,
-                { value -> update { it.copy(volume = value) } })
+            SettingAnchor("volumeBar") {
+                SettingsSwitchRow(stringResource(R.string.player_style_volume), style.volume,
+                    { value -> update { it.copy(volume = value) } })
+            }
             SettingsDivider(false)
             SortableRows(style.actions, { action, shift -> update { it.move(action, shift) } }) { action ->
                 val (icon, label) = when (action) {

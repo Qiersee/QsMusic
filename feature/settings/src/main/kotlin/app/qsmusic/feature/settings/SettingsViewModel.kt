@@ -155,6 +155,10 @@ class SettingsViewModel @Inject constructor(
     fun setGlassLevel(level: Int) = viewModelScope.launch { settingsRepository.setGlassLevel(level) }
     fun setMiniMaterial(value: app.qsmusic.core.model.NavBarMaterial) = viewModelScope.launch { settingsRepository.setMiniMaterial(value) }
     fun setLyricEffects(value: Boolean) = viewModelScope.launch { settingsRepository.setLyricEffects(value) }
+    fun setShowLyricOptions(value: Boolean) =
+        viewModelScope.launch { settingsRepository.setShowLyricOptions(value) }
+    fun setLyricScriptTarget(value: app.qsmusic.core.model.LyricScriptTarget) =
+        viewModelScope.launch { settingsRepository.setLyricScriptTarget(value) }
     fun setLyricSweep(value: Boolean) = viewModelScope.launch { settingsRepository.setLyricSweep(value) }
     fun setLyricRebound(value: Boolean) = viewModelScope.launch { settingsRepository.setLyricRebound(value) }
     fun setLetterLyrics(value: Boolean) = viewModelScope.launch { settingsRepository.setLetterLyrics(value) }
@@ -228,17 +232,23 @@ class SettingsViewModel @Inject constructor(
     fun setEqBands(bands: List<Float>) = viewModelScope.launch { settingsRepository.setEqPresetAndBands("Custom", bands) }
     fun setDesktopLyrics(value: Boolean) = viewModelScope.launch { settingsRepository.setDesktopLyrics(value) }
     fun setDesktopLyricsLocked(value: Boolean) = viewModelScope.launch { settingsRepository.setDesktopLyricsLocked(value) }
+    fun setHideLyricsInApp(value: Boolean) = viewModelScope.launch { settingsRepository.setHideLyricsInApp(value) }
     fun setFloatingLyricColor(argb: Int) = viewModelScope.launch { settingsRepository.setFloatingLyricColor(argb) }
     fun setFloatingLyricBgAlpha(alpha: Float) = viewModelScope.launch { settingsRepository.setFloatingLyricBgAlpha(alpha) }
     fun setFloatingLyricWidthFrac(frac: Float) = viewModelScope.launch { settingsRepository.setFloatingLyricWidthFrac(frac) }
     fun setFloatingLyricFontSp(sp: Float) = viewModelScope.launch { settingsRepository.setFloatingLyricFontSp(sp) }
     fun setFloatingLyricPaddingV(dp: Int) = viewModelScope.launch { settingsRepository.setFloatingLyricPaddingV(dp) }
+    fun setFloatingWordSync(enabled: Boolean) = viewModelScope.launch { settingsRepository.setFloatingWordSync(enabled) }
+    fun setFloatingWordGlow(enabled: Boolean) = viewModelScope.launch { settingsRepository.setFloatingWordGlow(enabled) }
+    fun setFloatingInvertShadow(enabled: Boolean) = viewModelScope.launch { settingsRepository.setFloatingInvertShadow(enabled) }
+    fun setFloatingInvertText(enabled: Boolean) = viewModelScope.launch { settingsRepository.setFloatingInvertText(enabled) }
     fun setFloatingLyricAlign(align: LyricAlignment) = viewModelScope.launch { settingsRepository.setFloatingLyricAlign(align) }
     fun setFloatingLyricShadow(enabled: Boolean) = viewModelScope.launch { settingsRepository.setFloatingLyricShadow(enabled) }
     fun setFloatingLyricShadowColor(argb: Int) = viewModelScope.launch { settingsRepository.setFloatingLyricShadowColor(argb) }
     fun setFloatingLyricStroke(enabled: Boolean) = viewModelScope.launch { settingsRepository.setFloatingLyricStroke(enabled) }
     fun setFloatingLyricStrokeColor(argb: Int) = viewModelScope.launch { settingsRepository.setFloatingLyricStrokeColor(argb) }
     fun setAutoCheckUpdates(value: Boolean) = viewModelScope.launch { settingsRepository.setAutoCheckUpdates(value) }
+    val floatingLyricsRows = desktopLyricsOverlay.occupiedRows
     fun resetLyricsPosition() = desktopLyricsOverlay.resetPosition()
     fun moveLyricsPosition(dx: Int, dy: Int) =
         desktopLyricsOverlay.movePosition(dx, dy, settings.value.floatingLyricWidthFrac)

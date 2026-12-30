@@ -1,0 +1,5 @@
+<resources>
+    <string name="queue_history">以前の再生キュー</string>
+    <string name="queue_history_empty">以前の再生キューはありません</string>
+    <string name="queue_history_unavailable">再生キューを復元できません。メニューを開き直してお試しください。</string>
+</resources>

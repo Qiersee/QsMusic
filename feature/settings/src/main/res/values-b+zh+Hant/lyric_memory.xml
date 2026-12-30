@@ -1,0 +1,16 @@
+<resources>
+    <string name="lyric_remember">記住逐字歌詞對齊結果</string>
+    <string name="lyric_memories">逐字歌詞記憶</string>
+    <string name="lyric_hint">下次播放時重用，減少重複快取。</string>
+    <string name="lyric_search">搜尋歌名、藝人或專輯</string>
+    <string name="lyric_total">%1$d 首 · %2$s</string>
+    <string name="lyric_manage">批次管理</string>
+    <string name="lyric_delete">刪除 %1$d 首歌的逐字歌詞記憶（%2$s）？原歌詞和歌曲會保留。</string>
+    <string name="lyric_partial">部分記憶已更新或無法刪除，請重新查看</string>
+    <string name="lyric_empty">尚無逐字歌詞記憶</string>
+    <string name="lyric_legacy">早期記錄</string>
+    <string name="lyric_data">對齊資料</string>
+    <string name="lyric_counts">%1$d 行歌詞 · %2$d 個逐字時間 · %3$d 行翻譯</string>
+    <string name="lyric_saved">產生時間</string>
+    <string name="lyric_used">最近使用</string>
+</resources>

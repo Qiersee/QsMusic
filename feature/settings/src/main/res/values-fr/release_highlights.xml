@@ -1,15 +1,5 @@
 <resources>
-    <string-array name="release_highlights">
-        <item>Nouveautés</item>
-        <item>Plus d’effets audio et une intensité accrue</item>
-        <item>Réglage de la vitesse et de la hauteur du son</item>
-        <item>Ajout de titres aux playlists de plus de plateformes</item>
-        <item>Gestion du cache</item>
-        <item>Performances améliorées dans toute l’application</item>
-        <item>Autres améliorations et correctifs</item>
-        <item>Voir la liste complète des changements</item>
-        <item>Compris</item>
-    </string-array>
+    <string name="close_changelog">Compris</string>
     <string name="dim_single_track">Désactiver précédent et suivant avec un seul titre en file</string>
     <string name="full_changelog">Tous les changements</string>
     <string name="about_changelog">Journal des modifications</string>

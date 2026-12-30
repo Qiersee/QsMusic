@@ -1,0 +1,10 @@
+<resources>
+    <string name="show_lyric_options">가사 설정 버튼 표시</string>
+    <string name="lyric_script_target">중국어 가사 변환</string>
+    <string-array name="lyric_script_targets">
+        <item>변환 안 함</item>
+        <item>간체로 변환</item>
+        <item>번체로 변환</item>
+        <item>앱 언어에 맞추기</item>
+    </string-array>
+</resources>

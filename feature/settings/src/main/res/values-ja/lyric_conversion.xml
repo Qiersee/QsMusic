@@ -1,0 +1,10 @@
+<resources>
+    <string name="show_lyric_options">歌詞設定ボタンを表示</string>
+    <string name="lyric_script_target">中国語歌詞の変換先</string>
+    <string-array name="lyric_script_targets">
+        <item>変換しない</item>
+        <item>簡体字に変換</item>
+        <item>繁体字に変換</item>
+        <item>アプリの言語に合わせる</item>
+    </string-array>
+</resources>
