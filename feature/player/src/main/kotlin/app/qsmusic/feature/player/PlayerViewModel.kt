@@ -13,6 +13,7 @@ import app.qsmusic.core.data.lyrics.LyricsRepository
 import app.qsmusic.core.data.netease.NeteaseAccount
 import app.qsmusic.core.data.player.PlayerController
 import app.qsmusic.core.data.search.UnifiedSearch
+import app.qsmusic.core.data.search.sameSongAs
 import app.qsmusic.core.data.settings.SettingsRepository
 import app.qsmusic.core.data.spotify.SpotifyAuth
 import app.qsmusic.core.model.AppSettings
@@ -46,6 +47,7 @@ class PlayerViewModel @Inject constructor(
     private val spotifyApi: app.qsmusic.core.data.spotify.SpotifyApi,
     private val spotifyAuth: SpotifyAuth,
     private val settingsRepository: SettingsRepository,
+    private val songInfo: app.qsmusic.core.data.artist.SongInfoRepository,
     private val unifiedSearch: UnifiedSearch,
     private val playlistMatcher: app.qsmusic.core.data.search.TrackMatcher,
     private val saver: app.qsmusic.core.data.artwork.CoverSaver,
@@ -221,6 +223,8 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch { likes.error.collect { e -> if (e != null) { notifyUser(NoticeKind.Error, UiText.CouldnTSaveFavorite() + ": " + e); likes.clearError() } } }
     }
 
+    fun songInfo(track: Track, config: AppSettings) = songInfo.details(track, config)
+
     suspend fun fetchLyricsWithResult(track: Track): app.qsmusic.core.data.lyrics.LyricsFetchResult {
         var fetchOutcome: app.qsmusic.core.data.lyrics.LyricsFetchResult? = null
         val aligned = alignment.show(track, customEditedAt = lyrics.customEditTime(track.key)) {
@@ -256,7 +260,7 @@ class PlayerViewModel @Inject constructor(
     val cacheProgress: StateFlow<Map<String, Float>> = offlineCache.caching
     val cacheVersion: StateFlow<Int> = offlineCache.version
     fun canCache(t: Track) = t.source.supportsCache
-    fun cachedQuality(t: Track): AudioQuality? = offlineCache.cachedQuality(t.source, t.id)
+    fun cachedAudio(t: Track) = offlineCache.cachedAudio(t.source, t.id)
     fun cacheNow(t: Track, failure: String) {
         if (offlineCache.cacheNow(t) { notifyUser(NoticeKind.Error, failure) }) {
             notifyUser(NoticeKind.Offline, UiText.CachingSong())
@@ -391,7 +395,8 @@ class PlayerViewModel @Inject constructor(
         Source.AppleMusic -> appleMusic.loggedIn.value
         Source.YouTube -> youtubeMusic.loggedIn.value
         Source.QQ -> likes.qqLoggedIn
-        Source.Kugou, Source.Bilibili, Source.Qishui, Source.Local -> true
+        Source.Kugou, Source.Bilibili, Source.Qishui -> likes.loggedIn(source)
+        Source.Local -> true
     }
 
     fun switchLx(track: Track, entry: app.qsmusic.core.data.lx.LxEntry) {
@@ -447,6 +452,8 @@ class PlayerViewModel @Inject constructor(
         return result.hits.flatMap { it.all }.firstOrNull { it.source == target }
     }
 
+    fun isLiked(track: Track, saved: Set<String>) = likes.isLiked(track, saved)
+
     fun toggleLike(track: Track) {
         when (track.source) {
             Source.Netease -> if (account.profile.value == null) { notifyUser(NoticeKind.Account, UiText.SignInTo(UiText.NetEaseMusic())); return }
@@ -454,7 +461,8 @@ class PlayerViewModel @Inject constructor(
             Source.AppleMusic -> if (!appleMusic.loggedIn.value) { notifyUser(NoticeKind.Account, UiText.SignInTo("Apple Music")); return }
             Source.YouTube -> if (!youtubeMusic.loggedIn.value) { notifyUser(NoticeKind.Account, UiText.SignInTo("YouTube Music")); return }
             Source.QQ -> if (!isSourceLoggedIn(Source.QQ)) { notifyUser(NoticeKind.Account, UiText.SignInTo(UiText.QqMusic())); return }
-            Source.Kugou, Source.Bilibili, Source.Qishui, Source.Local -> { notifyUser(NoticeKind.Favorite, UiText.HoldTheStarToLikeOnOther()); return }
+            Source.Kugou, Source.Bilibili -> if (!isSourceLoggedIn(track.source)) { notifyUser(NoticeKind.Account, UiText.SignInTo(track.source.label)); return }
+            Source.Qishui, Source.Local -> { notifyUser(NoticeKind.Favorite, UiText.HoldTheStarToLikeOnOther()); return }
         }
         likes.toggle(track)
     }
@@ -482,9 +490,8 @@ class PlayerViewModel @Inject constructor(
             if (others.isEmpty()) return@launch
             val q = "${track.title} ${track.artists.firstOrNull()?.name.orEmpty()}".trim()
             val all = runCatching { unifiedSearch.search(q) }.getOrNull()?.hits?.flatMap { it.all }.orEmpty()
-            fun norm(s: String) = s.lowercase().replace(Regex("""[\s\p{P}\p{S}]"""), "")
             val found = others.associateWith { src ->
-                all.firstOrNull { it.source == src && norm(it.title) == norm(track.title) } ?: all.firstOrNull { it.source == src }
+                all.firstOrNull { it.source == src && it.sameSongAs(track, 6_000) }
             }
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             _likeTargets.value = _likeTargets.value + (found - Source.AppleMusic)
@@ -511,7 +518,7 @@ class PlayerViewModel @Inject constructor(
                 && isSourceLoggedIn(source))
         }
         return library.cachedPlaylists().orEmpty()
-            .filter { it.source in enabled && it.isWritableDestination() }
+            .filter { it.source in enabled && it.isWritableDestination() && (!it.acceptsTracks || library.ownsCurrentList(it)) }
             .distinctBy { it.source to it.id }
     }
 
@@ -521,13 +528,14 @@ class PlayerViewModel @Inject constructor(
         val id = ctx.sourceId ?: return null
         return library.cachedPlaylist(id)?.takeIf {
             (it.isLiked && likes.canLike(it.source)) ||
-                (!it.subscribed && !it.isLiked &&
+                (it.isWritableDestination() && it.source !in setOf(Source.AppleMusic, Source.YouTube) &&
                     (it.source == track.source || app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(it.id)))
         }
     }
 
     fun addToPlaylist(playlist: Playlist, track: Track) {
         viewModelScope.launch {
+            val owner = likes.accountKey(playlist.source)
             val match = if (playlist.source == Source.Local || playlist.source == track.source) track
                 else playlistMatcher.find(track, listOf(playlist.source))?.takeIf { it.source == playlist.source }
             if (match == null) {
@@ -536,7 +544,7 @@ class PlayerViewModel @Inject constructor(
             }
             // A lookup can outlive a sign-out, removal or library refresh.
             val target = playlistDestinations().firstOrNull { it.source == playlist.source && it.id == playlist.id }
-            if (target == null) {
+            if (target == null || owner != likes.accountKey(playlist.source)) {
                 notifyUser(NoticeKind.Error, UiText.ActionFailed())
                 return@launch
             }

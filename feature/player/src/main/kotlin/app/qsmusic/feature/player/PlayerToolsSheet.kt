@@ -208,11 +208,13 @@ internal fun PlayerToolsSheet(
         importingFor = null
     }
     val lyricsTitle = stringResource(PlayerR.string.player_lyric_source)
+    val songTitle = stringResource(PlayerR.string.song_info)
     val infoTitle = stringResource(PlayerR.string.player_audio_info)
     val title = menu?.title ?: when (page) {
         ToolPage.Vocal -> UiText.VocalSeparation()
         ToolPage.Lyrics -> lyricsTitle
         ToolPage.Scenes -> stringResource(R.string.scene_title)
+        ToolPage.Song -> songTitle
         ToolPage.Audio -> infoTitle
         ToolPage.Manual -> stringResource(PlayerR.string.player_match_lyrics)
         ToolPage.Duration -> UiText.CustomTimer()
@@ -224,7 +226,7 @@ internal fun PlayerToolsSheet(
     val overlay = rememberOverlayControl(settings.desktopLyrics) { player.setDesktopLyrics(it) }
     val trackActions = LocalTrackActions.current
     val density = LocalDensity.current
-    val screenH = LocalConfiguration.current.screenHeightDp.dp
+    val screenH = app.qsmusic.core.designsystem.theme.LocalUiWindow.current.heightDp.dp
 
     val onSurface = Color.White
     val onSurfaceMuted = PlayerPanel.secondary
@@ -286,7 +288,7 @@ internal fun PlayerToolsSheet(
                 Spacer(Modifier.height(10.dp))
                 PlayerPanelHandle(Modifier.align(Alignment.CenterHorizontally))
 
-                if (!shortWindow && track != null) {
+                if (!shortWindow && track != null && page != ToolPage.Song) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -363,7 +365,11 @@ internal fun PlayerToolsSheet(
                     if (page == ToolPage.Audio) {
                         SheetGroup(groupBg) { StreamRows(track, player, onSurface, onSurfaceMuted, hairline) }
                     }
-                    if (page == ToolPage.Vocal) {
+                    if (page == ToolPage.Song) {
+                        androidx.compose.runtime.key(track) {
+                            SongInformation(track, settings, player, groupBg, onSurface, onSurfaceMuted, hairline)
+                        }
+                    } else if (page == ToolPage.Vocal) {
                         val vocal by player.vocalState.collectAsStateWithLifecycle()
                         VocalSeparationContent(
                             panelScroll = detailScroll,
@@ -703,6 +709,9 @@ internal fun PlayerToolsSheet(
                         }
 
                         SheetGroup(groupBg) {
+                            ToolsRow(icon = R.drawable.ic_music_note, title = songTitle,
+                                onSurface = onSurface, onSurfaceMuted = onSurfaceMuted) { page = ToolPage.Song }
+                            SheetInsetDivider(hairline)
                             ToolsRow(icon = R.drawable.ic_info, title = infoTitle,
                                 onSurface = onSurface, onSurfaceMuted = onSurfaceMuted) { page = ToolPage.Audio }
                             if (player.canCache(track)) {
@@ -715,9 +724,9 @@ internal fun PlayerToolsSheet(
                                 val version by player.cacheVersion.collectAsStateWithLifecycle()
                                 // Never scan cache spans on the UI thread or once per sheet animation frame.
                                 val result by androidx.compose.runtime.key(track.key, version, prog != null) {
-                                    androidx.compose.runtime.produceState<Result<AudioQuality?>?>(null) {
+                                    androidx.compose.runtime.produceState<Result<app.qsmusic.core.data.offline.CachedAudio?>?>(null) {
                                         if (prog == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                            runCatching { player.cachedQuality(track) }
+                                            runCatching { player.cachedAudio(track) }
                                         }
                                     }
                                 }
@@ -730,7 +739,7 @@ internal fun PlayerToolsSheet(
                                         cached != null -> UiText.RemoveFromCache()
                                         else -> UiText.CacheThisSong()
                                     },
-                                    value = cached?.label,
+                                    value = cached?.quality?.label,
                                     showChevron = false,
                                     onSurface = onSurface,
                                     onSurfaceMuted = onSurfaceMuted,
@@ -818,7 +827,7 @@ internal fun PlayerToolsSheet(
 
 private val LocalToolTint = androidx.compose.runtime.staticCompositionLocalOf { Color.White }
 
-internal enum class ToolPage { Main, Lyrics, Audio, Manual, Duration, Timing, Scenes, Vocal }
+internal enum class ToolPage { Main, Lyrics, Song, Audio, Manual, Duration, Timing, Scenes, Vocal }
 private data class ToolMenu(val title: String, val items: List<MorphMenuItem>)
 
 @Composable
@@ -1273,7 +1282,7 @@ private fun TimingPanel(
 private fun signedMillis(ms: Long) = (if (ms > 0) "+" else "") + ms + " ms"
 
 @Composable
-private fun SheetGroup(
+internal fun SheetGroup(
     background: Color,
     content: @Composable ColumnScope.() -> Unit,
 ) {

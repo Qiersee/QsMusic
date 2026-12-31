@@ -982,7 +982,21 @@ fun AboutScreen(
             }
             SettingsDivider()
             SettingAnchor("autoUpdate") {
-                SettingsSwitchRow(UiText.AutoUpdates(), settings.autoCheckUpdates, viewModel::setAutoCheckUpdates)
+                SettingsSwitchRow(UiText.AutoUpdates(), settings.autoCheckUpdates, viewModel::setAutoCheckUpdates, reserveIcon = true)
+            }
+            SettingsDivider()
+            SettingAnchor("skipReleaseNotes") {
+                SettingsSwitchRow(
+                    androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.skip_release_notes),
+                    settings.skipReleaseNotes, viewModel::setSkipReleaseNotes, reserveIcon = true,
+                )
+            }
+            SettingsDivider()
+            SettingAnchor("skipWelcome") {
+                SettingsSwitchRow(
+                    androidx.compose.ui.res.stringResource(app.qsmusic.feature.settings.R.string.skip_special_welcome),
+                    settings.skipWelcome, viewModel::setSkipWelcome, reserveIcon = true,
+                )
             }
             SettingsDivider()
             SettingAnchor("disclaimer") {

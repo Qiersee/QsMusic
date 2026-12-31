@@ -400,6 +400,21 @@ fun PlayerStyleScreen(
                 }
             }
             SettingsDivider(false)
+            SettingAnchor("showPlayingFrom") {
+                SettingsSwitchRow(stringResource(R.string.player_header_0), style.showPlayingFrom,
+                    { value -> update { it.copy(showPlayingFrom = value) } })
+            }
+            SettingsDivider(false)
+            SettingAnchor("showLyricsSource") {
+                SettingsSwitchRow(stringResource(R.string.player_header_1), style.showLyricsSource,
+                    { value -> update { it.copy(showLyricsSource = value) } })
+            }
+            SettingsDivider(false)
+            SettingAnchor("dimPlayerControls") {
+                SettingsSwitchRow(stringResource(R.string.player_header_2), style.dimPlayerControls,
+                    { value -> update { it.copy(dimPlayerControls = value) } })
+            }
+            SettingsDivider(false)
             SettingAnchor("compact") {
                 SettingsSwitchRow(stringResource(R.string.compact_cover), style.compactCover,
                     { value -> update { it.copy(compactCover = value) } })

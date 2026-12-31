@@ -58,7 +58,7 @@ internal fun Modifier.trackTransition(key: String?, enabled: Boolean): Modifier 
         last = key
         if (change) {
             phase.snapTo(0f)
-            phase.animateTo(1f, tween(330, easing = FastOutSlowInEasing))
+            phase.animateTo(1f, tween(295, easing = CubicBezierEasing(.18f, .76f, .24f, 1f)))
         } else phase.snapTo(1f)
     }
     return graphicsLayer {
@@ -117,7 +117,7 @@ internal fun PlayerCover(track: Track, side: Dp, enabled: Boolean, modifier: Mod
         soften.join()
         current = next
         settledUrl = url
-        if (changed || old == null) reveal.animateTo(1f, tween(410, easing = FastOutSlowInEasing)) else reveal.snapTo(1f)
+        if (changed || old == null) reveal.animateTo(1f, tween(365, easing = CubicBezierEasing(.22f, .7f, .24f, 1f))) else reveal.snapTo(1f)
         previous = null
         flow.cancel()
         veil.snapTo(0f)

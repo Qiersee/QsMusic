@@ -265,6 +265,10 @@ fun LyricsSettings(
                 SettingAnchor("inline") {
                     SettingsSwitchRow(UiText.ShowLyricsUnderSongTitle(), settings.inlineLyric, vm::setInlineLyric)
                 }
+                SettingsDivider(false)
+                SettingAnchor("inlineDust") {
+                    SettingsSwitchRow(stringResource(R.string.inline_lyric_dust), settings.inlineLyricDust, vm::setInlineLyricDust)
+                }
             }
             SettingsGroup(title = stringResource(R.string.lyrics_controls_group)) {
                 SettingAnchor("lyricOptions") {
@@ -399,7 +403,8 @@ fun FontSettings(padding: PaddingValues, back: () -> Unit, vm: SettingsViewModel
                 SettingsDivider(false)
             }
             val accent = Qs.colors.action
-            val ratio = (sample.size.toFloat() / options.size) * (sample.scale.toFloat() / options.scale) *
+            val ratio = (sample.size.toFloat() / options.size) *
+                (if (options.uiDensity == app.qsmusic.core.model.UiDensityMode.Custom) sample.scale.toFloat() / options.scale else 1f) *
                 (if (tab == 1) layout.lyricSize / 100f else 1f)
             CompositionLocalProvider(app.qsmusic.core.designsystem.theme.LocalDisplay provides sample) {
                 Column(Modifier.fillMaxWidth().background(accent.copy(.065f))
@@ -430,17 +435,39 @@ fun FontSettings(padding: PaddingValues, back: () -> Unit, vm: SettingsViewModel
             LyricLayoutRows(playerStyle, layout, options.size, vm) { layout = it }
         }
         if (tab == 0) SettingsGroup {
+            SettingAnchor("zoom") {
+                val names = stringArrayResource(R.array.ui_density_modes)
+                SettingsMenuRow(
+                    stringResource(R.string.ui_density), options.uiDensity,
+                    app.qsmusic.core.model.UiDensityMode.entries, { names[it.ordinal] },
+                    { mode -> vm.display { it.copy(densityMode = mode) } },
+                )
+            }
+            val reduced = app.qsmusic.core.designsystem.component.rememberReducedMotion()
+            androidx.compose.animation.AnimatedVisibility(
+                visible = options.uiDensity == app.qsmusic.core.model.UiDensityMode.Custom,
+                enter = if (reduced) androidx.compose.animation.EnterTransition.None else
+                    androidx.compose.animation.expandVertically(expandFrom = Alignment.Top) + androidx.compose.animation.fadeIn(),
+                exit = if (reduced) androidx.compose.animation.ExitTransition.None else
+                    androidx.compose.animation.shrinkVertically(shrinkTowards = Alignment.Top) + androidx.compose.animation.fadeOut(),
+            ) {
+                Column {
+                    SettingsDivider(false)
+                    RangeRow(labels[2], options.scale, 85, 120, 5, preview = { sample = sample.copy(scale = it) }) { v ->
+                        vm.display { it.copy(scale = v) }
+                    }
+                }
+            }
+        }
+        if (tab == 0) SettingsGroup {
             SettingAnchor("size") {
                 RangeRow(labels[1], options.size, 80, 140, 5, preview = { sample = sample.copy(size = it) }) { v -> vm.display { it.copy(size = v) } }
-            }
-            SettingAnchor("zoom") {
-                RangeRow(labels[2], options.scale, 85, 120, 5, preview = { sample = sample.copy(scale = it) }) { v -> vm.display { it.copy(scale = v) } }
             }
             SettingAnchor("weight") {
                 RangeRow(labels[3], options.weight, -300, 300, 50, "", preview = { sample = sample.copy(weight = it) }) { v -> vm.display { it.copy(weight = v) } }
             }
             SettingsDivider(false)
-            TextButton(onClick = { vm.display { it.copy(size = 100, scale = 100, weight = 0) } }, modifier = Modifier.fillMaxWidth()) {
+            TextButton(onClick = { vm.display { it.copy(size = 100, weight = 0) } }, modifier = Modifier.fillMaxWidth()) {
                 Text(labels[27], color = Qs.colors.action)
             }
         } else if (pair != FontPair()) {

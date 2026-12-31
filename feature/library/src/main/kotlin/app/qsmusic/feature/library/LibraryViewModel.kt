@@ -585,7 +585,9 @@ class PlaylistViewModel @Inject constructor(
     fun canRemoveTrack(): Boolean = content.value.playlist?.let {
         (it.isLiked && likes.canLike(it.source)) ||
             (!it.subscribed && !it.isLiked &&
-                (it.source in setOf(Source.Netease, Source.Spotify, Source.QQ) || app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(it.id)))
+                (it.source in setOf(Source.Netease, Source.Spotify, Source.QQ) ||
+                    (it.source in setOf(Source.Kugou, Source.Bilibili) && library.ownsCurrentList(it)) ||
+                    app.qsmusic.core.data.local.LocalPlaylistStore.isUserLocalPlaylist(it.id)))
     } == true
 
     fun removeTrack(track: Track) {

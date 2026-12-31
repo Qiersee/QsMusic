@@ -1,0 +1,4 @@
+<resources>
+    <string name="lyrics_no_match">Подходящий текст песни не найден.</string>
+    <string name="lyrics_manual_search">Найти вручную</string>
+</resources>

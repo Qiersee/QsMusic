@@ -1,0 +1,4 @@
+<resources>
+    <string name="lyrics_no_match">Nenhuma letra correspondente encontrada.</string>
+    <string name="lyrics_manual_search">Buscar manualmente</string>
+</resources>

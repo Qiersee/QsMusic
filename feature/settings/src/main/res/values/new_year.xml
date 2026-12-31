@@ -1,0 +1,12 @@
+<resources>
+    <string name="welcome_2027">Happy New Year</string>
+    <string name="celebrate_2027">Go!</string>
+    <string name="skip_release_notes">Skip release notes after updates</string>
+    <string name="skip_special_welcome">Skip special welcomes (holidays, etc.)</string>
+    <string name="player_header_0">Show Playing From</string>
+    <string name="player_header_1">Show Lyrics source</string>
+    <string name="player_header_2">Reduce player control opacity</string>
+    <string name="qq_confirm">I am signed in</string>
+    <string name="qq_checking">Checking…</string>
+    <string name="qq_retry">Unconfirmed · Retry</string>
+</resources>

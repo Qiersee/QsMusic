@@ -1,0 +1,9 @@
+<resources>
+    <string name="song_info">Informações da música</string>
+    <string name="song_album">Álbum</string>
+    <string name="song_year">Ano de lançamento</string>
+    <string name="song_label">Gravadora</string>
+    <string name="song_duration">Duração</string>
+    <string name="song_artist_bio">Sobre o artista</string>
+    <string name="song_album_notes">Sobre o álbum</string>
+</resources>

@@ -53,6 +53,9 @@ class LibraryRepository @Inject constructor(
     private val recommend: RecommendationEngine,
     @app.qsmusic.core.data.di.AppScope private val appScope: kotlinx.coroutines.CoroutineScope,
 ) {
+    fun ownsCurrentList(list: Playlist): Boolean = sessions[list.source] == owner(list.source) &&
+        cachedPlaylists().orEmpty().any { it.source == list.source && it.id == list.id && it.acceptsTracks && !it.subscribed && !it.isLiked }
+
     internal fun owner(src: Source): String = src.name + ":" + (when (src) {
         Source.Spotify -> spotifyAuth.sessionKey
         Source.AppleMusic -> apple.cacheSession
@@ -639,6 +642,7 @@ class LibraryRepository @Inject constructor(
                 spotifyOrdered = cur.toMutableList().apply { add(idx, created) }
             }
             Source.Bilibili -> {
+                sessions[Source.Bilibili] = owner(Source.Bilibili)
                 val cur = bilibiliOrdered.orEmpty()
                 bilibiliOrdered = listOf(created) + cur.filterNot { it.id == created.id }
             }
@@ -665,9 +669,22 @@ class LibraryRepository @Inject constructor(
         }
         if (playlistId.startsWith(app.qsmusic.core.data.qq.QqMusicApi.PLAYLIST_PREFIX)) {
             qq.editSong(track, true, playlistId)
+        } else if (track.source in setOf(Source.Kugou, Source.Bilibili, Source.YouTube, Source.AppleMusic)) {
+            val list = checkNotNull(cachedPlaylist(playlistId))
+            check(list.source == track.source && ownsCurrentList(list))
+            val accountKey = owner(track.source)
+            when (track.source) {
+                Source.Kugou -> kugou.editCloud(track, true, playlistId)
+                Source.Bilibili -> bilibili.editFavorite(track, true, playlistId)
+                Source.YouTube -> youtube.addTrack(playlistId, track.id)
+                Source.AppleMusic -> apple.addTrack(playlistId, track.id)
+                else -> error(UiText.ActionFailed())
+            }
+            check(accountKey == owner(track.source))
         } else if (SpotifyApi.isSpotifyId(playlistId)) {
             spotify.addToPlaylist(playlistId, track.id)
         } else {
+            require(track.source == Source.Netease && playlistId.toLongOrNull() != null)
             netease.editPlaylistTracks(playlistId, add = true, ids = listOf(track.id))
         }
         recommend.recordExplicitFeedback(track, BehaviorType.AddToPlaylist)
@@ -692,9 +709,17 @@ class LibraryRepository @Inject constructor(
         }
         if (playlistId.startsWith(app.qsmusic.core.data.qq.QqMusicApi.PLAYLIST_PREFIX)) {
             qq.editSong(track, false, playlistId)
+        } else if (track.source == Source.Kugou || track.source == Source.Bilibili) {
+            val list = checkNotNull(cachedPlaylist(playlistId))
+            check(list.source == track.source && ownsCurrentList(list))
+            val accountKey = owner(track.source)
+            if (track.source == Source.Kugou) kugou.editCloud(track, false, playlistId)
+            else bilibili.editFavorite(track, false, playlistId)
+            check(accountKey == owner(track.source))
         } else if (SpotifyApi.isSpotifyId(playlistId)) {
             spotify.removeFromPlaylist(playlistId, track.id)
         } else {
+            require(track.source == Source.Netease && playlistId.toLongOrNull() != null)
             netease.editPlaylistTracks(playlistId, add = false, ids = listOf(track.id))
         }
         storedPlaylistTracks(playlistId)?.let { list ->
@@ -880,7 +905,14 @@ class LibraryRepository @Inject constructor(
         val p = allLikedPlaylists().firstOrNull { it.source == track.source }
         val key = if (p == null) "favorites:" + owner(track.source) else bucket(p.id)
         val previous = if (p == null) cache.tracks(key).orEmpty() else storedPlaylistTracks(p.id).orEmpty()
-        val updated = (if (liked) listOf(track) else emptyList()) + previous.filterNot { it.key == track.key }
+        val aliases = if (track.source == Source.Kugou) kugou.fileIds(track.id) else emptySet()
+        val updated = (if (liked) listOf(track) else emptyList()) + previous.filterNot {
+            when (track.source) {
+                Source.Kugou -> it.source == track.source && it.id.lowercase() in aliases
+                Source.Bilibili -> it.key.substringBefore('#') == track.key.substringBefore('#')
+                else -> it.key == track.key
+            }
+        }
         cache.saveTracks(key, updated)
         tracks[key] = updated
         if (p == null) return

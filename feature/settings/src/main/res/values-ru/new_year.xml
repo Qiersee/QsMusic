@@ -1,0 +1,12 @@
+<resources>
+    <string name="welcome_2027">С Новым годом</string>
+    <string name="celebrate_2027">Вперёд!</string>
+    <string name="skip_release_notes">Не показывать список изменений после обновления</string>
+    <string name="skip_special_welcome">Не показывать особые заставки (праздники и др.)</string>
+    <string name="player_header_0">Показывать Playing From</string>
+    <string name="player_header_1">Показывать источник текста</string>
+    <string name="player_header_2">Снизить непрозрачность элементов управления</string>
+    <string name="qq_confirm">Я вошёл</string>
+    <string name="qq_checking">Проверка…</string>
+    <string name="qq_retry">Не подтверждено · Повторить</string>
+</resources>

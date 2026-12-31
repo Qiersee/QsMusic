@@ -157,16 +157,16 @@ class FeedbackClient(context: Context) {
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
     }
 
-    suspend fun diagnostics() = withContext(Dispatchers.IO) {
+    suspend fun diagnostics(window: app.qsmusic.core.model.UiWindow) = withContext(Dispatchers.IO) {
         val event = Regex("""^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\.\d+ \[([EW])/""")
         val error = Regex("""^(?:Caused by: )?((?:java|android|kotlin|androidx|app\.qsmusic)[\w.]+(?:Exception|Error))[: ]?""")
         val frame = Regex("""^\s*at (app\.qsmusic\.[\w.$]+)\(""")
-        AppLogger.readTail(160).lineSequence().mapNotNull { line ->
+        window.diagnostic() + "\n" + AppLogger.readTail(160).lineSequence().mapNotNull { line ->
             PlaybackTrace.summary(line)
                 ?: event.find(line)?.let { it.groupValues[1] + " " + it.groupValues[2] }
                 ?: error.find(line)?.groupValues?.get(1)
                 ?: frame.find(line)?.groupValues?.get(1)
-        }.take(32).joinToString("\n").take(4000)
+        }.take(32).joinToString("\n").take(3600)
     }
 
     suspend fun compress(uri: Uri) = withContext(Dispatchers.IO) {

@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class QqSessionTest {
+    @Test fun signedIdentityMayUseADifferentMusicId() {
+        assertTrue(QqSession.verified("42", "0", "o00042"))
+        assertFalse(QqSession.verified("42", "142", null))
+        assertFalse(QqSession.verified("42", "42x", "0"))
+        assertTrue(QqSession.expired(true, "0", false))
+        assertFalse(QqSession.expired(false, "503", false))
+        assertTrue(QqSession.expired(false, "-100", false))
+    }
     @Test fun rejectsExpiredPollUntilCredentialsChange() {
         val old = "uin=o0042; qm_keyst=mock_session_a"
         val denied = QqSession.musicKeys(listOf(old))

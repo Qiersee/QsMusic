@@ -7,4 +7,5 @@
         <item>번체로 변환</item>
         <item>앱 언어에 맞추기</item>
     </string-array>
+    <string name="inline_lyric_dust">가사 간격이 길 때 부드럽게 사라지는 효과 사용</string>
 </resources>

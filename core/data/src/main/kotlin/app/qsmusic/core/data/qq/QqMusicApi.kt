@@ -2,6 +2,7 @@ package app.qsmusic.core.data.qq
 
 import kotlinx.coroutines.ensureActive
 
+import app.qsmusic.core.data.player.AudioVariant
 import app.qsmusic.core.data.log.NetworkTrace
 import app.qsmusic.core.data.log.Engine
 
@@ -39,6 +40,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -220,21 +222,44 @@ class QqMusicApi @Inject constructor(@ApplicationContext context: Context) {
         return data
     }
 
-    private fun metadata(mid: String): QqMedia {
-        media[mid]?.let { return it }
+    private fun metadata(mid: String, extended: Boolean = false): QqMedia {
+        val saved = media[mid]
+        if (saved != null && (!extended || saved.hires != null || saved.aac192 != null)) return saved
         val row = runCatching {
             call("music.pf_song_detail_svr", "get_song_detail_yqq", buildJsonObject { put("song_mid", mid) })
                 .obj("track_info")?.let(QqMedia::parse)
         }.getOrNull()
-        if (row == null || row.mid != mid) return QqMedia(mid, mid, null, 0)
+        if (row == null || row.mid != mid) return saved ?: QqMedia(mid, mid, null, 0)
         media[mid] = row
         return row
     }
 
-    private suspend fun streams(mid: String, quality: AudioQuality): Map<String, String> {
-        val song = metadata(mid)
+    private val probe by lazy {
+        http.newBuilder().callTimeout(2500, TimeUnit.MILLISECONDS).retryOnConnectionFailure(false)
+            .followRedirects(false).build()
+    }
+
+    private fun confirmed(file: String, stream: AudioVariant): Boolean {
+        if (!file.isExtendedQq()) return true
+        val url = stream.url.toHttpUrlOrNull() ?: return false
+        if (!url.isHttps || !url.host.endsWith(".qqmusic.qq.com") || url.username.isNotEmpty() ||
+            url.password.isNotEmpty()) return false
+        val request = Request.Builder().url(url).header("Range", "bytes=0-41")
+            .header("Accept-Encoding", "identity").build()
+        return try {
+            probe.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return false
+                val input = response.body.source()
+                input.request(42) && qqHeaderMatches(file, input.readByteArray(42))
+            }
+        } catch (_: IOException) { false }
+    }
+
+    private suspend fun streams(mid: String, quality: AudioQuality): Map<String, AudioVariant> {
+        val extended = isLoggedIn && quality >= AudioQuality.Higher
+        val song = metadata(mid, extended)
         currentCoroutineContext().ensureActive()
-        val files = song.variants(quality)
+        val files = song.variants(quality, extended)
         val uin = profile.value?.uin ?: "0"
         val data = call("vkey.GetVkeyServer", "CgiGetVkey", buildJsonObject {
             put("guid", "10000")
@@ -245,20 +270,24 @@ class QqMusicApi @Inject constructor(@ApplicationContext context: Context) {
             put("loginflag", if (uin == "0") 0 else 1)
             put("platform", "20")
         })
-        return qqUrls(data, files)
+        return qqVariants(data, files)
     }
 
     suspend fun songUrl(songMid: String, quality: AudioQuality = AudioQuality.Lossless): String? =
-        withContext(Dispatchers.IO) { streams(songMid, quality).values.firstOrNull() }
+        songVariant(songMid, quality)?.url
+
+    internal suspend fun songVariant(songMid: String, quality: AudioQuality) = withContext(Dispatchers.IO) {
+        streams(songMid, quality).entries.firstOrNull { (file, variant) ->
+            currentCoroutineContext().ensureActive()
+            confirmed(file, variant)
+        }?.value
+    }
 
     internal suspend fun audioOptions(id: String) = withContext(Dispatchers.IO) {
-        streams(id, AudioQuality.Lossless).keys.map { file ->
-            when {
-                file.startsWith("F000") -> AudioOption(AudioQuality.Lossless)
-                file.startsWith("M800") -> AudioOption(AudioQuality.Exhigh, 320000)
-                file.startsWith("M500") -> AudioOption(AudioQuality.Standard, 128000)
-                else -> AudioOption(AudioQuality.Standard)
-            }
+        streams(id, AudioQuality.HiRes).mapNotNull { (file, stream) ->
+            currentCoroutineContext().ensureActive()
+            if (!confirmed(file, stream)) return@mapNotNull null
+            stream.encoding.tier?.let { AudioOption(it, stream.encoding.bitrate) }
         }.distinctBy { it.quality }.reversed()
     }
 
@@ -283,24 +312,51 @@ class QqMusicApi @Inject constructor(@ApplicationContext context: Context) {
         decodeQqLrc(backup?.str("lyric")) to (decodeQqLrc(backup?.str("trans")) ?: translation)
     }
 
+    // A public profile can fail independently of a valid login. Only the authenticated
+    // identity response can verify an existing browser session or explicitly reject it.
+    private data class LoginCheck(val confirmed: Boolean, val code: String?, val vip: Int?)
+
+    private fun checkIdentity(cookie: String, uin: String): LoginCheck {
+        val root = postMusicu(buildJsonObject {
+            putJsonObject("comm") {
+                put("ct", 24); put("cv", 10000); put("uin", uin); put("format", "json")
+            }
+            putJsonObject("req") {
+                put("module", "VipLogin.VipLoginInter")
+                put("method", "vip_login_base")
+                putJsonObject("param") {}
+            }
+        }, cookie)
+        val request = root.obj("req")
+        val data = request?.obj("data")
+        val identity = data?.obj("identity")
+        val code = listOfNotNull(root.num("code"), request?.num("code"), data?.num("code"),
+            data?.field("retcode", "retCode")).firstOrNull { it != "0" }
+        val confirmed = code == null && QqSession.verified(uin, identity?.num("uin"),
+            identity?.num("musicid"), data?.num("uin"), data?.num("musicid"))
+        return LoginCheck(confirmed, code, identity?.num("vip")?.toIntOrNull()?.takeIf { confirmed })
+    }
+
+    suspend fun verifyBrowserSession(cookie: String, uin: String) = withContext(Dispatchers.IO) {
+        checkIdentity(cookie, uin).confirmed
+    }
+
     suspend fun refreshProfile() = withContext(Dispatchers.IO) {
         val user = profile.value ?: return@withContext
-        val identity = runCatching {
-            call("VipLogin.VipLoginInter", "vip_login_base", buildJsonObject {}, user.uin)
-                .obj("identity")
-        }.getOrNull()
-        val vip = identity?.num("vip")?.toIntOrNull()
-        val confirmed = identity?.field("uin", "musicid") == user.uin
+        val session = prefs.getString(KEY_COOKIE, null) ?: return@withContext
+        val auth = runCatching { checkIdentity(session, user.uin) }.getOrNull()
+        val vip = auth?.vip
         currentCoroutineContext().ensureActive()
         val result = runCatching {
             getJson("https://c.y.qq.com/rsc/fcgi-bin/fcg_get_profile_homepage.fcg?cid=205360838&userid=" +
                 user.uin + "&loginUin=" + user.uin + "&format=json&g_tk=5381")
         }.getOrNull()
-        if (_profile.value !== user) return@withContext
+        currentCoroutineContext().ensureActive()
+        if (_profile.value !== user || prefs.getString(KEY_COOKIE, null) != session) return@withContext
         val name = result?.obj("data")?.obj("creator")?.field("nick", "nickname")
         _profile.value = user.copy(nickname = name ?: user.nickname,
             vip = vip?.let { it > 0 } ?: user.vip,
-            expired = QqSession.expired(user.expired, result?.num("code"), verifiedIdentity = confirmed))
+            expired = QqSession.expired(user.expired, auth?.code, verifiedIdentity = auth?.confirmed == true))
     }
 
     private suspend fun createdRows(uin: String): List<JsonObject> {

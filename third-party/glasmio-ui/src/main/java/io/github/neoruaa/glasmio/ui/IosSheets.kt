@@ -79,7 +79,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
@@ -322,7 +321,7 @@ fun GlasmioBottomSheet(
     }
     if (!presented) return
     val dismiss = { scope.launch { sheetState.hide() }; Unit }
-    Dialog(
+    HostDensityDialog(
         onDismissRequest = { if (dismissOnBackPress) dismiss() },
         properties = DialogProperties(
             dismissOnBackPress = dismissOnBackPress,

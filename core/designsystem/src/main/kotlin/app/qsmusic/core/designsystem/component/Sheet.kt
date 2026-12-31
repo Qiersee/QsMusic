@@ -156,7 +156,7 @@ private fun SheetOverlay(request: SheetState.Request, source: LayerBackdrop, onC
                 .windowInsetsPadding(WindowInsets.navigationBars),
         ) {
             Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(36.dp, 5.dp).clip(CircleShape).background(Qs.colors.tertiaryLabel))
+                Box(Modifier.size(54.dp, 3.dp).clip(CircleShape).background(Qs.colors.tertiaryLabel))
             }
             request.content(this) { dismiss() }
         }

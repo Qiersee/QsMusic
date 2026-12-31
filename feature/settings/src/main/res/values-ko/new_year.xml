@@ -1,0 +1,12 @@
+<resources>
+    <string name="welcome_2027">새해 복 많이 받으세요</string>
+    <string name="celebrate_2027">출발!</string>
+    <string name="skip_release_notes">업데이트 후 변경 사항 자동 표시 안 함</string>
+    <string name="skip_special_welcome">특별 시작 화면(기념일 등) 표시 안 함</string>
+    <string name="player_header_0">Playing From 표시</string>
+    <string name="player_header_1">가사 출처 표시</string>
+    <string name="player_header_2">플레이어 컨트롤 불투명도 낮추기</string>
+    <string name="qq_confirm">로그인 완료</string>
+    <string name="qq_checking">확인 중…</string>
+    <string name="qq_retry">미확인 · 다시 시도</string>
+</resources>

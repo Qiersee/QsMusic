@@ -7,4 +7,5 @@
         <item>轉換為繁體</item>
         <item>轉換為App語言</item>
     </string-array>
+    <string name="inline_lyric_dust">長歌詞間隙歌詞消失時播放羽化動畫</string>
 </resources>

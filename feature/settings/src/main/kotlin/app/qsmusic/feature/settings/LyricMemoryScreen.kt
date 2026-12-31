@@ -163,7 +163,9 @@ fun LyricMemoryScreen(padding: PaddingValues, back: () -> Unit) {
         }
     }) { inset ->
         val total = remember(visible) { visible.sumOf { it.bytes } }
-        Column(Modifier.fillMaxSize().padding(inset).consumeWindowInsets(inset).imePadding().padding(horizontal = 16.dp)) {
+        val bottom = inset.calculateBottomPadding()
+        Column(Modifier.fillMaxSize().padding(top = inset.calculateTopPadding())
+            .padding(horizontal = 16.dp)) {
             Spacer(Modifier.height(12.dp))
             QsSearchField(query, {
                 query = it
@@ -171,24 +173,36 @@ fun LyricMemoryScreen(padding: PaddingValues, back: () -> Unit) {
             }, stringResource(R.string.lyric_search), containerColor = groupCardColor,
                 onSearch = { focus.clearFocus() })
             LaunchedEffect(query) { list.scrollToItem(0) }
-            if (selecting && visible.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                SettingsGroup {
-                    val all = chosen.size == visible.size
-                    SettingsRow(if (all) UiText.DeselectAll() else UiText.SelectAll(),
-                        value = stringResource(R.string.lyric_total, chosen.size, formatCacheSize(chosen.sumOf { it.bytes })),
-                        showChevron = false, onClick = { selected = if (all) emptySet() else visible.toSet() })
-                    if (chosen.isNotEmpty()) {
-                        SettingsDivider(false)
-                        SettingsRow(UiText.Delete(), destructive = true, onClick = {
-                            focus.clearFocus()
-                            confirm = chosen
-                        })
+            androidx.compose.animation.AnimatedVisibility(
+                visible = selecting && visible.isNotEmpty(),
+                enter = if (reduced) androidx.compose.animation.EnterTransition.None else
+                    androidx.compose.animation.expandVertically(expandFrom = androidx.compose.ui.Alignment.Top,
+                        animationSpec = spring(dampingRatio = .9f, stiffness = 460f)) +
+                        androidx.compose.animation.fadeIn(),
+                exit = if (reduced) androidx.compose.animation.ExitTransition.None else
+                    androidx.compose.animation.shrinkVertically(shrinkTowards = androidx.compose.ui.Alignment.Top) +
+                        androidx.compose.animation.fadeOut(),
+            ) {
+                Column {
+                    Spacer(Modifier.height(12.dp))
+                    SettingsGroup {
+                        val all = chosen.size == visible.size
+                        SettingsRow(if (all) UiText.DeselectAll() else UiText.SelectAll(),
+                            value = stringResource(R.string.lyric_total, chosen.size, formatCacheSize(chosen.sumOf { it.bytes })),
+                            showChevron = false, onClick = { selected = if (all) emptySet() else visible.toSet() })
+                        if (chosen.isNotEmpty()) {
+                            SettingsDivider(false)
+                            SettingsRow(UiText.Delete(), destructive = true, onClick = {
+                                focus.clearFocus()
+                                confirm = chosen
+                            })
+                        }
                     }
                 }
             }
+            val keyboard = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
             LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list,
-                contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp)) {
+                contentPadding = PaddingValues(top = 16.dp, bottom = maxOf(bottom, keyboard) + 24.dp)) {
                 if (vm.failed) {
                     item { SettingsGroup { SettingsRow(UiText.Retry(), subtitle = stringResource(R.string.cache_unavailable), onClick = vm::reload) } }
                 } else if (visible.isEmpty()) {
@@ -291,5 +305,6 @@ private fun MemoryDetail(
             SettingsRow(stringResource(R.string.lyric_used), value = date.format(Date(item.lastUsed)))
         }
         SettingsGroup { SettingsRow(UiText.Delete(), destructive = true, onClick = remove) }
+        Spacer(Modifier.height(12.dp))
     }
 }

@@ -13,6 +13,20 @@ class PlaylistDestinationTest {
     private val spotify = row(Source.Spotify, "spotify:xyz")
     private val qq = row(Source.QQ, "qq:23")
 
+    @Test fun cloudDestinationsRequireExplicitPermissionAndCorrectKind() {
+        for ((source, id) in listOf(Source.Kugou to "kg:cloud:abc", Source.Bilibili to "bili:fav:123",
+            Source.AppleMusic to "am:p.example", Source.YouTube to "yt:PLabc")) {
+            val p = row(source, id)
+            assertFalse(p.isWritableDestination())
+            val own = p.copy(acceptsTracks = true)
+            assertTrue(own.isWritableDestination())
+            assertFalse(own.copy(subscribed = true).isWritableDestination())
+            assertFalse(own.copy(isLiked = true).isWritableDestination())
+        }
+        assertFalse(row(Source.Bilibili, "bili:toview").copy(acceptsTracks = true).isWritableDestination())
+        assertFalse(row(Source.Kugou, "kg:rank:1").copy(acceptsTracks = true).isWritableDestination())
+    }
+
     @Test fun filterMatchesWriteRoutes() {
         for (p in listOf(home, local, spotify, qq)) {
             assertTrue(p.isWritableDestination())

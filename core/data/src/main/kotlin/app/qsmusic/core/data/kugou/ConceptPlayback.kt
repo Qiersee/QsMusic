@@ -1,6 +1,8 @@
 package app.qsmusic.core.data.kugou
 
 import app.qsmusic.core.data.log.ResultCode
+import app.qsmusic.core.data.player.AudioEncoding
+import app.qsmusic.core.data.player.providerEncoding
 import app.qsmusic.core.data.player.mediaUrl
 import app.qsmusic.core.data.player.streamStatus
 import app.qsmusic.core.model.AudioQuality
@@ -61,7 +63,8 @@ internal class ConceptMembership(
     }
 }
 
-internal class ConceptReply(val url: String?, val result: ResultCode, val code: Int)
+internal class ConceptReply(val url: String?, val result: ResultCode, val code: Int,
+    val encoding: AudioEncoding = AudioEncoding(null))
 
 internal fun JsonObject.conceptReply(tier: String): ConceptReply {
     val data = get("data") as? JsonObject
@@ -82,7 +85,16 @@ internal fun JsonObject.conceptReply(tier: String): ConceptReply {
         }
         if (part.number("status") == 0 || code != 0 || result != ResultCode.UNAVAILABLE)
             return ConceptReply(null, result, code)
-        part.mediaUrl()?.let { return ConceptReply(it, ResultCode.OK, 0) }
+        part.mediaUrl()?.let { url ->
+            val rate = (part.number("bitrate") ?: part.number("bit_rate"))?.let {
+                if (it in 1..9999) it * 1000 else it
+            }
+            val codec = part.value("extName") ?: part.value("extname") ?: part.value("format")
+            val reported = part.value("quality") ?: tier.takeIf { data?.get(tier) === part }
+            val level = AudioQuality.entries.find { it.conceptTier() == reported }
+            val encoding = providerEncoding(level, codec ?: reported?.takeIf { it == "flac" }, rate)
+            return ConceptReply(url, ResultCode.OK, 0, encoding)
+        }
     }
     return ConceptReply(null, ResultCode.UNAVAILABLE, 0)
 }

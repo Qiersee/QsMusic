@@ -372,7 +372,7 @@ private fun LibraryContent(
     val reordering = state.reorderDraft != null
     val gridState = rememberLazyGridState()
     val gridColumns = app.qsmusic.core.designsystem.component.PhoneContentLayout.libraryColumns(
-        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+        app.qsmusic.core.designsystem.theme.LocalUiWindow.current.widthDp
     )
     val view = androidx.compose.ui.platform.LocalView.current
     val resources = androidx.compose.ui.platform.LocalResources.current
@@ -1767,23 +1767,25 @@ private fun PlaylistEditSheet(
                 androidx.compose.ui.window.Popup(
                     properties = androidx.compose.ui.window.PopupProperties(focusable = false, clippingEnabled = false),
                 ) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .onGloballyPositioned { popupOrigin = it.localToScreen(Offset.Zero) },
-                    ) {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides density) {
                         Box(
                             Modifier
-                                .offset {
-                                    IntOffset(
-                                        (curL - popupOrigin.x).roundToInt(),
-                                        (curT - popupOrigin.y).roundToInt(),
-                                    )
-                                }
-                                .size(with(density) { curW.toDp() }, with(density) { curH.toDp() })
-                                .shadow((12f * (1f - p) + 4f).dp, RoundedCornerShape(curCorner), clip = false),
+                                .fillMaxSize()
+                                .onGloballyPositioned { popupOrigin = it.localToScreen(Offset.Zero) },
                         ) {
-                            PlaylistCover(playlist, Modifier.fillMaxSize(), corner = curCorner)
+                            Box(
+                                Modifier
+                                    .offset {
+                                        IntOffset(
+                                            (curL - popupOrigin.x).roundToInt(),
+                                            (curT - popupOrigin.y).roundToInt(),
+                                        )
+                                    }
+                                    .size(with(density) { curW.toDp() }, with(density) { curH.toDp() })
+                                    .shadow((12f * (1f - p) + 4f).dp, RoundedCornerShape(curCorner), clip = false),
+                            ) {
+                                PlaylistCover(playlist, Modifier.fillMaxSize(), corner = curCorner)
+                            }
                         }
                     }
                 }

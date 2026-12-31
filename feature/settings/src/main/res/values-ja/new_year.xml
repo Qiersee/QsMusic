@@ -1,0 +1,12 @@
+<resources>
+    <string name="welcome_2027">あけましておめでとう</string>
+    <string name="celebrate_2027">出発！</string>
+    <string name="skip_release_notes">更新後に変更履歴を自動表示しない</string>
+    <string name="skip_special_welcome">特別な起動画面（祝日など）を表示しない</string>
+    <string name="player_header_0">Playing From を表示</string>
+    <string name="player_header_1">歌詞の提供元を表示</string>
+    <string name="player_header_2">プレーヤーの操作ボタンの不透明度を下げる</string>
+    <string name="qq_confirm">ログインしました</string>
+    <string name="qq_checking">確認中…</string>
+    <string name="qq_retry">未確認 · 再試行</string>
+</resources>

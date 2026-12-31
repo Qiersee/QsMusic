@@ -39,6 +39,7 @@ import app.qsmusic.core.data.feedback.FeedbackClient
 import app.qsmusic.core.data.feedback.FeedbackError
 import app.qsmusic.core.designsystem.component.*
 import app.qsmusic.core.designsystem.theme.Qs
+import app.qsmusic.core.designsystem.theme.LocalUiWindow
 import app.qsmusic.core.model.UiText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -159,6 +160,7 @@ internal fun FeedbackRow(onClick: () -> Unit) {
 fun FeedbackScreen(contentPadding: PaddingValues, onBack: () -> Unit) {
     val app = LocalContext.current.applicationContext
     val vm = viewModel { Inbox(FeedbackClient(app)) }
+    val window = LocalUiWindow.current
     val categories = stringResource(R.string.feedback_categories).split('/')
     val states = stringResource(R.string.feedback_states).split('/')
     var deleting by remember { mutableStateOf(false) }
@@ -212,7 +214,7 @@ fun FeedbackScreen(contentPadding: PaddingValues, onBack: () -> Unit) {
                                     onCheckedChange = { if (!vm.busy) vm.device = it }, subtitle = if (vm.device) vm.deviceText else null)
                                 SettingsDivider()
                                 SettingsSwitchRow(stringResource(R.string.feedback_logs), vm.diagnostic != null, icon = Icons.drawable.ic_list,
-                                    onCheckedChange = { enabled -> vm.work { vm.diagnostic = if (enabled) vm.client.diagnostics() else null } })
+                                    onCheckedChange = { enabled -> vm.work { vm.diagnostic = if (enabled) vm.client.diagnostics(window) else null } })
                                 vm.diagnostic?.let {
                                     Text(if (it.isBlank()) stringResource(R.string.feedback_none) else it,
                                         Modifier.padding(horizontal = 16.dp, vertical = 12.dp).heightIn(max = 180.dp)

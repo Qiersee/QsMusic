@@ -44,10 +44,16 @@ class AppViewModel @Inject constructor(
     private val appleMusic: AppleMusicApi,
     private val youtubeMusic: YouTubeMusicApi,
 ) : ViewModel(), TrackActions {
-    private val initialTab = MutableStateFlow<String?>(null)
-    val startupTab = initialTab.asStateFlow()
+    private val launch = MutableStateFlow<app.qsmusic.navigation.LaunchEdition?>(null)
+    internal val startup = launch.asStateFlow()
     val settings: StateFlow<AppSettings> = settingsRepo.settings
-        .onEach { initialTab.compareAndSet(null, it.personalization.startup.name) }
+        .onEach { config ->
+            if (launch.value == null) {
+                launch.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    app.qsmusic.navigation.launchEdition(appContext, config)
+                }
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
 
     data class AppMessage(val text: String, val kind: PhoneNotices.Kind)

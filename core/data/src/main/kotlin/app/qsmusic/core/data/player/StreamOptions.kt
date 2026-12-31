@@ -7,14 +7,14 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.IOException
 
 /** Only a successful lookup with no usable media permits a different quality. */
-internal class EmptyStream(message: String) : IOException(message)
+internal class EmptyStream(message: String, val allowLowerTier: Boolean = true) : IOException(message)
+
+internal fun canLowerTier(error: Throwable): Boolean =
+    generateSequence(error) { it.cause }.take(8).filterIsInstance<EmptyStream>().firstOrNull()?.allowLowerTier == true
 
 internal fun playbackOptions(source: Source, requested: AudioQuality, position: Long): List<AudioQuality> {
     if (position != 0L || source != Source.Netease && source != Source.Kugou) return listOf(requested)
-    if (requested == AudioQuality.HiRes)
-        return listOf(requested, AudioQuality.Lossless, AudioQuality.Exhigh, AudioQuality.Standard)
-    return listOf(requested, AudioQuality.Exhigh, AudioQuality.Standard)
-        .filter { it.ordinal <= requested.ordinal }.distinct()
+    return AudioQuality.entries.asReversed().filter { it <= requested }
 }
 
 internal class StreamStatus(val status: Int, message: String) : IOException(message)

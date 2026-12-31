@@ -1,0 +1,9 @@
+<resources>
+    <string name="song_info">楽曲情報</string>
+    <string name="song_album">アルバム</string>
+    <string name="song_year">リリース年</string>
+    <string name="song_label">レーベル</string>
+    <string name="song_duration">再生時間</string>
+    <string name="song_artist_bio">アーティスト紹介</string>
+    <string name="song_album_notes">アルバム紹介</string>
+</resources>

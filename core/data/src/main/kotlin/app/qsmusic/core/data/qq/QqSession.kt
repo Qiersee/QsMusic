@@ -16,9 +16,7 @@ object QqSession {
         for (raw in headers) {
             val fields = cookies(raw).toMutableMap()
             val user = listOf("uin", "wxuin", "p_uin").firstNotNullOfOrNull { key ->
-                fields[key]?.removePrefix("o")?.trimStart('0')?.takeIf { id ->
-                    id.isNotEmpty() && id.all { it in '0'..'9' }
-                }
+                normalizedId(fields[key])
             } ?: continue
             for (key in keys) {
                 val value = fields[key] ?: continue
@@ -35,9 +33,15 @@ object QqSession {
         keys.mapNotNull(fields::get)
     }.toSet()
 
-    internal fun expired(previous: Boolean, profileCode: String?, verifiedIdentity: Boolean) = when {
-        verifiedIdentity || profileCode == "0" -> false
-        profileCode == "-100" || profileCode == "1000" -> true
+    internal fun normalizedId(raw: String?) = raw?.trim()?.removePrefix("o")?.trimStart('0')
+        ?.takeIf { id -> id.isNotEmpty() && id.all { it in '0'..'9' } }
+
+    internal fun verified(user: String, vararg ids: String?) =
+        ids.any { normalizedId(it) == user }
+
+    internal fun expired(previous: Boolean, identityCode: String?, verifiedIdentity: Boolean) = when {
+        verifiedIdentity -> false
+        identityCode == "-100" || identityCode == "1000" -> true
         else -> previous
     }
 }

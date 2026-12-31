@@ -92,12 +92,10 @@ class PlaybackService : MediaSessionService() {
             .build()
         val http = OkHttpDataSource.Factory(httpClient)
             .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36")
-        val resolving = ResolvingDataSource.Factory(
-            DefaultDataSource.Factory(this, http),
-            StreamResolver(netease, kugou, qq, bilibili, qishui, settings),
-        )
-        offline.attach(resolving)
-        val dataSource = offline.Factory(resolving)
+        val resolver = StreamResolver(netease, kugou, qq, bilibili, qishui, settings)
+        val resolving = ResolvingDataSource.Factory(DefaultDataSource.Factory(this, http), resolver)
+        offline.attach(resolving, resolver)
+        val dataSource = offline.Factory(resolving, resolver)
 
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)

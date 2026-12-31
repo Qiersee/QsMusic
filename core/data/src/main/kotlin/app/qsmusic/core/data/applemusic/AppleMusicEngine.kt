@@ -36,6 +36,7 @@ import javax.inject.Singleton
 class AppleMusicEngine @Inject constructor(
     @ApplicationContext private val context: Context,
     private val api: AppleMusicApi,
+    private val settings: app.qsmusic.core.data.settings.SettingsRepository,
     @AppScope private val scope: CoroutineScope,
 ) {
     private val main = Handler(Looper.getMainLooper())
@@ -73,10 +74,14 @@ class AppleMusicEngine @Inject constructor(
                 _playback.value = SpotifyPlayback(failed = true)
                 return@launch
             }
+            val bitrate = try {
+                val tier = settings.currentQuality()
+                if (tier == app.qsmusic.core.model.AudioQuality.Standard) 64 else 256
+            } catch (_: java.io.IOException) { 0 }
             if (wantedTrackId != trackId) return@launch
             trace.mark(Step.COMMAND, ResultCode.BEGIN)
             startedTrackId = trackId
-            js("window.qsam && qsam.play(${JSONObject.quote(trackId)}, $wantedPositionMs)")
+            js("window.qsam && qsam.play(${JSONObject.quote(trackId)}, $wantedPositionMs, $bitrate)")
         }
     }
 
@@ -341,11 +346,19 @@ class AppleMusicEngine @Inject constructor(
                 var generation = 0;
                 var queue = Promise.resolve();
                 window.qsam = {
-                  play: async function (id, ms) {
+                  play: async function (id, ms, target) {
                     try {
                       var serial = ++generation;
                       queue = queue.catch(function () {}).then(function () {
-                        if (serial === generation) return m.setQueue({ song: id, startPlaying: false });
+                        if (serial !== generation) return;
+                        // This preference is not a measurement of the decoded track.
+                        try {
+                          if (target === 64 || target === 256) {
+                            var previous = Number(m.bitrate);
+                            if (previous !== target && !(target === 256 && previous > target)) m.bitrate = target;
+                          }
+                        } catch (_) {}
+                        return m.setQueue({ song: id, startPlaying: false });
                       });
                       await queue;
                       if (serial !== generation) return;

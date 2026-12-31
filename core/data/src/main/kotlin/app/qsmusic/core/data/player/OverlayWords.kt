@@ -1,6 +1,14 @@
 package app.qsmusic.core.data.player
 
 import app.qsmusic.core.model.LyricLine
+import app.qsmusic.core.model.PlaybackState
+
+internal fun PlaybackState.overlayPosition(offset: Long): Long =
+    (if (isBuffering) positionMs else positionNow()) + offset
+
+internal fun overlayDelay(now: Long, next: Long, speed: Float): Long? =
+    if (next <= now || speed <= 0f || !speed.isFinite()) null
+    else kotlin.math.ceil((next - now) / speed.toDouble()).toLong().coerceAtLeast(1L)
 
 /** UTF-16 offsets into the displayed line. Timings are absolute, never estimated from line length. */
 internal data class OverlayWord(val start: Int, val end: Int, val at: Long, val duration: Long) {

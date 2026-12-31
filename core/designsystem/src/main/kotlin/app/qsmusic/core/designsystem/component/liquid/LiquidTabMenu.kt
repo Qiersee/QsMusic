@@ -1,10 +1,6 @@
 //
 package app.qsmusic.core.designsystem.component.liquid
 
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.unit.IntRect
-import app.qsmusic.core.designsystem.theme.QsColorContrast
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -41,7 +37,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -81,6 +76,9 @@ import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.util.lerp
 import app.qsmusic.core.designsystem.component.GlassTab
 import app.qsmusic.core.designsystem.component.LocalGlassLevel
+import app.qsmusic.core.designsystem.component.glassPaintAlpha
+import app.qsmusic.core.designsystem.component.glassContainerMultiplier
+import app.qsmusic.core.designsystem.component.tintNavigationGlass
 import app.qsmusic.core.designsystem.component.drawFrostedTint
 import app.qsmusic.core.designsystem.component.liquidGlass
 import app.qsmusic.core.designsystem.component.rememberFrostedBackdrop
@@ -139,6 +137,7 @@ fun LiquidTabMenu(
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val touchSlop = LocalViewConfiguration.current.touchSlop
+    val longPress = LocalViewConfiguration.current.longPressTimeoutMillis
     val scope = rememberCoroutineScope()
     val maxIndex = (count - 1).toFloat()
 
@@ -213,17 +212,7 @@ fun LiquidTabMenu(
         fun centerFromBottom(index: Float, p: Float) = lerp(buttonPx / 2f, padPx + (index + 0.5f) * itemPx, p)
         fun indexAt(fromBottom: Float) = ((fromBottom - padPx) / itemPx - 0.5f).fastCoerceIn(0f, maxIndex)
 
-        // Measure inside the actual menu, excluding the two end pads. A collapsed
-        // trigger, a moving lens and the legacy/frosted surfaces never request a copy.
-        var menuArea by remember(count, itemPx, expandedWidthPx) { mutableStateOf<IntRect?>(null) }
-        val settled by remember(open, drag) {
-            derivedStateOf { !open.isRunning && open.value == 1f && drag.pressProgress <= .01f }
-        }
-        val adaptive = !legacy && liquid && expanded
-        val inks = if (adaptive && settled) {
-            rememberMenuInks(menuArea, count, latestSelected, colors.label, colors.accent)
-        } else null
-
+        // Use the same navigation palette as design A, including the refracted copy.
         val gesture = remember { GestureState() }
         val highlight = remember(scope, drag, open) {
             GlasmioInteractiveHighlight(scope) { size, _ ->
@@ -327,22 +316,11 @@ fun LiquidTabMenu(
                     contentAlignment = Alignment.Center,
                 ) {
                     val p = open.value.fastCoerceIn(0f, 1f)
-                    val itemColor = when {
-                        lifted -> glassColors.accent
-                        pinned -> lerpColor(
-                            colors.label,
-                            lerpColor(colors.accent, colors.label, drag.pressProgress),
-                            p,
-                        )
-                        else -> colors.label
-                    }
-                    val ink = if (lifted) null else inks?.getOrNull(index)
-                    val textColor = ink?.label ?: itemColor
-                    val lightInk = if (ink == null) colors.isDark else QsColorContrast.relativeLuminance(textColor) > .18
+                    val itemColor = menuInk(colors.label, colors.accent, lifted, pinned, p, drag.pressProgress)
                     Icon(
                         painterResource(item.icon),
                         null,
-                        tint = ink?.icon ?: itemColor,
+                        tint = itemColor,
                         modifier = Modifier
                             .graphicsLayer {
                                 val q = open.value.fastCoerceIn(0f, 1f)
@@ -355,7 +333,7 @@ fun LiquidTabMenu(
                     )
                     Text(
                         item.label,
-                        color = textColor,
+                        color = itemColor,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         softWrap = false,
@@ -364,10 +342,9 @@ fun LiquidTabMenu(
                             // Only the glyphs cast a soft shadow. Keep the user's glass and pill untouched.
                             shadow = if (!legacy && liquid && !lifted) {
                                 androidx.compose.ui.graphics.Shadow(
-                                    color = if (lightInk) Color.Black.copy(alpha = if (ink?.mixedLabel == true) 1f else .95f)
-                                    else Color.White.copy(alpha = if (ink?.mixedLabel == true) 1f else .9f),
+                                    color = if (colors.isDark) Color.Black.copy(alpha = .95f) else Color.White.copy(alpha = .9f),
                                     offset = Offset.Zero,
-                                    blurRadius = with(density) { (if (ink?.mixedLabel == true) 5.dp else 1.25.dp).toPx() },
+                                    blurRadius = with(density) { 1.25.dp.toPx() },
                                 )
                             } else null,
                             fontSize = 9.5.sp,
@@ -397,12 +374,14 @@ fun LiquidTabMenu(
             layerBlock = swellBlock,
         )
         val staticLiquidSurface = remember(
-            glasmioBackdrop, glassColors.container, innerShadows, materialContext, appearance, pressProgressState, swellBlock,
+            glasmioBackdrop, glassColors.container, innerShadows, materialContext, appearance, pressProgressState, swellBlock, level,
         ) {
             Modifier.navigationGlassBackground(
                 backdrop = glasmioBackdrop,
                 shape = { Capsule() },
                 containerColor = glassColors.container,
+                containerAlphaMultiplier = glassContainerMultiplier(level),
+                materialPaintAlpha = glassPaintAlpha(level),
                 navigationMaterial = appearance.usesBackdrop,
                 innerShadows = innerShadows,
                 isDark = materialContext.isDark,
@@ -432,10 +411,12 @@ fun LiquidTabMenu(
             morphing -> Modifier
                 .then(if (appearance.usesBackdrop) Modifier.glasmioLayerBackdrop(trackBackdrop, reuseContent = true) else Modifier)
                 .then(morphingSurface)
+                .tintNavigationGlass(level, materialContext.isDark)
                 .then(highlight.modifier)
             else -> Modifier
                 .then(if (appearance.usesBackdrop) Modifier.glasmioLayerBackdrop(trackBackdrop, reuseContent = true) else Modifier)
                 .then(staticLiquidSurface)
+                .tintNavigationGlass(level, materialContext.isDark)
                 .then(highlight.modifier)
         }
 
@@ -479,7 +460,7 @@ fun LiquidTabMenu(
                     val placeable = measurable.measure(Constraints.fixed(w, h))
                     layout(w, h) { placeable.place(0, 0) }
                 }
-                .then(outerFocusAndSemantics)
+                // Keep this node attached while opening replaces the focus/semantics subtree.
                 .pointerInput(count, itemPx, expandedWidthPx) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -497,39 +478,48 @@ fun LiquidTabMenu(
                             latestExpand(true)
                         }
                         var dragging = wasOpen
-                        var released = false
+                        var release: Int? = null
+                        var elapsed = 0L
+                        var lastDistance = startFromBottom
                         while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val event = if (dragging) awaitPointerEvent(PointerEventPass.Initial) else
+                                withTimeoutOrNull((longPress - elapsed).coerceAtLeast(1L)) {
+                                    awaitPointerEvent(PointerEventPass.Initial)
+                                }
+                            if (event == null) {
+                                dragging = true
+                                moveBubble(indexAt(lastDistance))
+                                continue
+                            }
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             change.consume()
+                            elapsed = change.uptimeMillis - down.uptimeMillis
+                            lastDistance = size.height - change.position.y
+                            if (!dragging && (elapsed >= longPress || abs(lastDistance - startFromBottom) > touchSlop)) {
+                                dragging = true
+                            }
                             if (!change.pressed) {
-                                // During a fast upward swipe the top edge still trails the finger.
-                                // Use the final vertical reach, but keep the live horizontal guard
-                                // so releasing over the adjacent mini player still cancels.
-                                val point = change.position
-                                val distance = size.height - point.y
-                                if (!dragging && abs(distance - startFromBottom) > touchSlop) dragging = true
-                                val reach = if (dragging && !wasOpen) heightPx(1f) else size.height.toFloat()
-                                released = point.x in 0f..size.width.toFloat() && distance in 0f..reach
-                                if (released && dragging) moveBubble(indexAt(distance))
+                                // The opening animation can still trail a quick swipe.
+                                val reach = if (!wasOpen) heightPx(1f) else size.height.toFloat()
+                                release = menuReleaseIndex(change.position.x, lastDistance, size.width,
+                                    reach, padPx, itemPx, count)
                                 break
                             }
-                            val fromBottom = size.height - change.position.y
-                            if (!dragging && abs(fromBottom - startFromBottom) > touchSlop) dragging = true
-                            if (dragging) moveBubble(indexAt(fromBottom))
+                            if (dragging) moveBubble(indexAt(lastDistance))
                         }
-                        if (released && dragging && (latestExpanded || !wasOpen)) {
-                            commit(gesture.target.fastRoundToInt().fastCoerceIn(0, count - 1))
+                        if (release != null && dragging && (latestExpanded || !wasOpen)) {
+                            commit(release)
                         } else {
                             if (dragging) {
                                 drag.updateValue(latestSelected.toFloat())
-                                if (!released) latestExpand(false)
+                                if (release == null) latestExpand(false)
                             }
                             drag.release()
                             highlight.cancelPress()
                         }
                     }
-                },
+                }
+                .then(outerFocusAndSemantics),
         ) {
             androidx.compose.runtime.key(backdrop, !legacy && liquid && morphing) {
                 Box(Modifier.matchParentSize().then(trackSurfaceModifier))
@@ -565,16 +555,7 @@ fun LiquidTabMenu(
                 Modifier
                     .matchParentSize()
                     .graphicsLayer(swellBlock)
-                    .clip(Capsule())
-                    .then(if (adaptive) Modifier.onGloballyPositioned { coordinates ->
-                        if (coordinates.size.height == heightPx(1f).fastRoundToInt()) {
-                            val origin = coordinates.positionInWindow()
-                            val x = origin.x.fastRoundToInt()
-                            val y = origin.y.fastRoundToInt()
-                            val pad = padPx.fastRoundToInt()
-                            menuArea = IntRect(x, y + pad, x + coordinates.size.width, y + coordinates.size.height - pad)
-                        }
-                    } else Modifier),
+                    .clip(Capsule()),
             ) { ItemsLayer(lifted = false) }
 
             val liftedActive = !legacy && appearance.usesRefraction && bubble.value > 0.01f && drag.pressProgress > 0.01f

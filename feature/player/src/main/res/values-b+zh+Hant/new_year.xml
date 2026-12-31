@@ -1,0 +1,4 @@
+<resources>
+    <string name="lyrics_no_match">找不到相符的歌詞。</string>
+    <string name="lyrics_manual_search">手動搜尋</string>
+</resources>

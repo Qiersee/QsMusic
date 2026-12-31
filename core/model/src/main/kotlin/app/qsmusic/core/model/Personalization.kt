@@ -18,6 +18,9 @@ data class PlayerStyle(
     val trackBlur: Boolean = true,
     val adaptiveLyricGap: Boolean = true,
     val hidePausedLyricControls: Boolean = true,
+    val showPlayingFrom: Boolean = true,
+    val showLyricsSource: Boolean = true,
+    val dimPlayerControls: Boolean = true,
 ) {
     /** Both rows supply half the visible gap. Keep the user's manual setting independent. */
     fun lyricGapDp(globalSize: Int): Int {
@@ -33,7 +36,8 @@ data class PlayerStyle(
     }
 
     fun encode() = listOf(shape.name, background.name, lyricSize, lineGap, shrink, volume,
-        actions.joinToString(",") { it.name }, compactCover, trackBlur, adaptiveLyricGap, hidePausedLyricControls).joinToString("|")
+        actions.joinToString(",") { it.name }, compactCover, trackBlur, adaptiveLyricGap, hidePausedLyricControls,
+        showPlayingFrom, showLyricsSource, dimPlayerControls).joinToString("|")
 
     companion object {
         const val DEFAULT_SCALE = 110
@@ -62,6 +66,9 @@ data class PlayerStyle(
                 // A pre-264 style already has a chosen gap. Do not silently change it.
                 parts.getOrNull(9)?.toBooleanStrictOrNull() ?: (parts.getOrNull(3)?.toIntOrNull()?.let { it in gaps } != true),
                 parts.getOrNull(10) != "false",
+                parts.getOrNull(11) != "false",
+                parts.getOrNull(12) != "false",
+                parts.getOrNull(13) != "false",
             )
         }
     }

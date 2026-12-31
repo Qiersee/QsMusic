@@ -207,6 +207,7 @@ fun SettingsSwitchRow(
     icon: Int? = null,
     offTrack: Color = defaultSwitchTrack(),
     whiteThumb: Boolean = false,
+    reserveIcon: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val scale = pressScale(interaction)
@@ -220,7 +221,8 @@ fun SettingsSwitchRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        icon?.let { RowIcon(it) }
+        if (icon != null) RowIcon(icon)
+        else if (reserveIcon) androidx.compose.foundation.layout.Spacer(Modifier.size(RowIconSize))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp), color = Qs.colors.label)
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Qs.colors.secondaryLabel) }

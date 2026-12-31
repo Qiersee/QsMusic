@@ -173,6 +173,9 @@ class YouTubeMusicApi @Inject constructor(
                 trackCount = count,
                 creator = subtitle.getOrNull(2)?.takeIf { it.isNotBlank() },
                 isLiked = browseId == "VLLM",
+                acceptsTracks = browseId.startsWith("VLPL") && (item.path("isEditable") == "true" ||
+                    item["menu"]?.toString()?.contains("playlistEditEndpoint") == true ||
+                    item["menu"]?.toString()?.contains("editPlaylistEndpoint") == true),
             )
         }.distinctBy { it.id }
     }
@@ -297,6 +300,22 @@ class YouTubeMusicApi @Inject constructor(
 
 
     suspend fun likedVideoIds(): Set<String> = playlistTracks(PLAYLIST_PREFIX + "LM", maxPages = 5).map { it.id }.toSet()
+
+    suspend fun addTrack(playlist: String, video: String) = withContext(Dispatchers.IO) {
+        val id = playlist.removePrefix(PLAYLIST_PREFIX)
+        require(id.matches(Regex("PL[A-Za-z0-9_-]+")))
+        val body = buildJsonObject {
+            putJsonObject("context") {
+                putJsonObject("client") { put("clientName", "WEB_REMIX"); put("clientVersion", WEB_REMIX_VERSION) }
+            }
+            put("playlistId", id)
+            put("actions", JsonArray(listOf(buildJsonObject {
+                put("action", "ACTION_ADD_VIDEO"); put("addedVideoId", video)
+            })))
+        }
+        val result = post("https://music.youtube.com/youtubei/v1/browse/edit_playlist?prettyPrint=false", body, WEB_UA, authHeaders())
+        check(result.path("status") == "STATUS_SUCCEEDED" && result["error"] == null)
+    }
 
     suspend fun likeSong(videoId: String, like: Boolean) = withContext(Dispatchers.IO) {
         val body = buildJsonObject {

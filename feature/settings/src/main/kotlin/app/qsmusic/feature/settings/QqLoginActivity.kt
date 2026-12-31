@@ -18,11 +18,20 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import app.qsmusic.core.data.qq.QqSession
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContract
 
 class QqLoginActivity : ComponentActivity() {
+    @javax.inject.Inject lateinit var qq: app.qsmusic.core.data.qq.QqMusicApi
+    private lateinit var confirm: android.widget.Button
+    private var checking = false
+    private var pending: Pair<String, String>? = null
+    private var since = 0L
+    private val labels by lazy { app.qsmusic.core.data.AppLanguage.localized(this) }
     private var web: WebView? = null
     private var done = false
     private var rejected = emptySet<String>()
@@ -118,6 +127,28 @@ class QqLoginActivity : ComponentActivity() {
             }
         }
         root.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val dp = resources.displayMetrics.density
+        val margin = (16 * dp).toInt()
+        confirm = android.widget.Button(this).apply {
+            isAllCaps = false
+            text = labels.getString(R.string.qq_confirm)
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setPadding(margin, 0, margin, 0)
+            minimumHeight = (48 * dp).toInt()
+            elevation = 5f * dp
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xF2192422.toInt())
+                cornerRadius = 24f * dp
+            }
+            accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
+            setOnClickListener { checkCookies(manual = true) }
+        }
+        root.addView(confirm, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.BOTTOM or android.view.Gravity.END).apply {
+            marginEnd = margin
+            bottomMargin = margin
+        })
         setContentView(root)
         web = view
 
@@ -140,12 +171,57 @@ class QqLoginActivity : ComponentActivity() {
     private fun headers(cm: CookieManager) =
         listOf("https://u.y.qq.com", "https://y.qq.com").map { cm.getCookie(it).orEmpty() }
 
-    private fun checkCookies() {
-        if (done) return
+    private fun checkCookies(manual: Boolean = false) {
+        if (done || checking || isFinishing || isDestroyed) return
         val cm = CookieManager.getInstance()
-        val (cookie, uin) = app.qsmusic.core.data.qq.QqSession.read(headers(cm), rejected) ?: return
-        cm.flush()
-        deliver(cookie, uin)
+        val snapshot = headers(cm)
+        val fresh = QqSession.read(snapshot, rejected)
+        if (!manual) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (pending != fresh) {
+                pending = fresh
+                since = now
+            } else if (fresh != null && now - since >= 500L) {
+                cm.flush()
+                deliver(fresh.first, fresh.second)
+            }
+            return
+        }
+
+        // A user returning from QQ may have a valid session that predates this WebView.
+        // Never accept a previously rejected cookie solely because the button was tapped.
+        checking = true
+        pending = null
+        confirm.isEnabled = false
+        confirm.text = labels.getString(R.string.qq_checking)
+        lifecycleScope.launch {
+            try {
+                kotlinx.coroutines.delay(250)
+                val current = headers(cm)
+                val candidate = QqSession.read(current, rejected) ?: QqSession.read(current)
+                if (candidate != null) {
+                    val (cookie, uin) = candidate
+                    val valid = qq.verifyBrowserSession(cookie, uin)
+                    val latest = headers(cm)
+                    if (valid && !isFinishing && !isDestroyed && !done &&
+                        (QqSession.read(latest, rejected) ?: QqSession.read(latest)) == candidate) {
+                        cm.flush()
+                        deliver(cookie, uin)
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep the page and let the user retry without disclosing account data.
+            } finally {
+                checking = false
+                if (!done && !isFinishing && !isDestroyed) {
+                    rejected = rejected + QqSession.musicKeys(snapshot)
+                    confirm.isEnabled = true
+                    confirm.text = labels.getString(R.string.qq_retry)
+                }
+            }
+        }
     }
 
     private fun deliver(cookie: String, uin: String) {

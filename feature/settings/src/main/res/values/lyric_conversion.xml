@@ -7,4 +7,5 @@
         <item>Traditional Chinese</item>
         <item>App language</item>
     </string-array>
+    <string name="inline_lyric_dust">Play a feathered fade when lyrics disappear during long gaps</string>
 </resources>

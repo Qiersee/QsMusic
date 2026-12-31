@@ -358,7 +358,11 @@ private fun NowPlayingSheet(
         val result = player.fetchLyricsWithResult(t)
         lyricsPane = app.qsmusic.core.data.lyrics.reduceLyricsResponse(lyricsPane, reqKey, reqProvider, result)
     }
-    val lyricsEmpty = lyricsPane.emptyReason != null && lyricsPane.lyrics?.lines.isNullOrEmpty()
+
+    val noLyricLines = lyrics?.lines.isNullOrEmpty()
+    val lyricsEmpty = lyricsPane.emptyReason != null && noLyricLines
+
+    // 换歌时旧视频先淡出，再换成新视频，第一帧出来后再淡入；不瞬间切换、不闪黑。
     var motionTarget by remember { mutableStateOf<MotionArtworkRepository.MotionArt?>(null) }
     var motion by remember { mutableStateOf<MotionArtworkRepository.MotionArt?>(null) }
     var motionReady by remember { mutableStateOf(false) }
@@ -447,27 +451,77 @@ private fun NowPlayingSheet(
         derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) { inlineText.value.isNotBlank() }
     }
     val trackBlur = style.trackBlur && lyricMotion && !settings.powerSaving
-    val inlineSlot by animateFloatAsState(if (inlineOn) 1f else 0f, if (lyricMotion && !previewing) spring(dampingRatio = 0.9f, stiffness = 300f) else androidx.compose.animation.core.snap(), label = "inlineSlot")
-    val pausedShrink by animateFloatAsState(if (!style.shrink || p.isPlaying) 1f else 0.84f, spring(dampingRatio = 0.62f, stiffness = 220f), label = "shrink")
+
+    val swipe = remember(p.track?.key, p.index, mode) { PlayerSwipe(scope) }
+    androidx.compose.runtime.DisposableEffect(swipe) { onDispose { swipe.cancel() } }
+    val swipeOrigin = p
+    val swipeGesture = if (overlayOpen || track == null || previewing || p.queue.size < 2) Modifier else
+        swipe.gesture(p, lyricMotion && !settings.powerSaving) { dir ->
+            val latest = player.state.value
+            if (latest.index == swipeOrigin.index && latest.track?.key == swipeOrigin.track?.key &&
+                latest.neighbor(dir)?.key == swipeOrigin.neighbor(dir)?.key && latest.neighbor(dir) != null) {
+                haptic.qsCommit()
+                if (dir < 0) player.next() else player.previous()
+            }
+        }
+    fun stepTrack(dir: Int) {
+        haptic.qsCommit()
+        val expected = swipeOrigin.neighbor(dir)
+        if (expected == null || !lyricMotion || settings.powerSaving) {
+            if (dir < 0) player.next() else player.previous()
+            return
+        }
+        swipe.step(dir, true) {
+            val latest = player.state.value
+            if (latest.index == swipeOrigin.index && latest.track?.key == swipeOrigin.track?.key &&
+                latest.neighbor(dir)?.key == expected.key) {
+                if (dir < 0) player.next() else player.previous()
+            }
+        }
+    }
+    val pausedShrink by animateFloatAsState(if (!style.shrink || p.transportPlaying) 1f else .76f, if (lyricMotion) spring(dampingRatio = .84f, stiffness = 235f) else androidx.compose.animation.core.snap(), label = "shrink")
     val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
     val split = window.width >= with(density) { 480.dp.roundToPx() } &&
         (window.width > window.height || settings.splitPlayer && window.width >= with(density) { 700.dp.roundToPx() })
+
+    val inlineMotion = lyricMotion && !settings.powerSaving && !previewing &&
+        !app.qsmusic.core.designsystem.component.rememberReducedMotion()
+    val canScatter = inlineMotion && settings.inlineLyricDust && settings.inlineLyric && mode == Mode.Art && !split
+    val dust = remember(track?.key, canScatter) { Animatable(if (inlineOn) 0f else 1f) }
+    LaunchedEffect(inlineOn, dust) {
+        if (inlineOn) dust.snapTo(0f)
+        else if (canScatter && dust.value < 1f) dust.animateTo(1f,
+            tween(InlineExitMs, easing = androidx.compose.animation.core.LinearEasing))
+    }
+    val scattering by remember(dust) { derivedStateOf { dust.value < 1f } }
+    val inlineSlot by animateFloatAsState(
+        if (inlineOn || (canScatter && scattering)) 1f else 0f,
+        if (inlineMotion) tween(610, easing = androidx.compose.animation.core.CubicBezierEasing(.33f, 0f, .22f, 1f))
+        else androidx.compose.animation.core.snap(), label = "inlineSlot",
+    )
 
     // Split and enlarged layouts retain their own measurements.
     val originalSpacing = !split && density.fontScale <= 1f
     val statusTop = WindowInsets.statusBars.getTop(density).toFloat()
     // Drag down to dismiss. In lyrics / queue mode only the header drags; when tools/lyrics sheets are open, let them handle gestures.
     var lastTouch by remember { mutableLongStateOf(0L) }
-    var controlsHidden by remember { mutableStateOf(false) }
+    var controlsHidden by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val lyricMenuOpen = lyricAnchor.isShowing
     val hideWhenPaused = style.hidePausedLyricControls && track != null && !p.isBuffering && p.failure == null
-    LaunchedEffect(mode, split, p.isPlaying, hideWhenPaused, track?.key, lastTouch, overlayOpen, previewing, lyricMenuOpen) {
-        controlsHidden = false
-        if (mode == Mode.Lyrics && !split && (p.isPlaying || hideWhenPaused) &&
-            !overlayOpen && !previewing && !lyricMenuOpen
-        ) {
+    // A track change and the temporary pause while buffering are not user interaction.
+    val showChrome = mode != Mode.Lyrics || split || overlayOpen || previewing || lyricMenuOpen
+    LaunchedEffect(showChrome, lastTouch) { if (showChrome || lastTouch != 0L) controlsHidden = false }
+    LaunchedEffect(showChrome, lastTouch, p.isPlaying, hideWhenPaused, p.isBuffering, p.failure, track?.key) {
+        if (showChrome) return@LaunchedEffect
+        if (p.failure != null) {
+            controlsHidden = false
+        } else if (p.isPlaying || hideWhenPaused) {
             delay(5000L)
             controlsHidden = true
+        } else if (!style.hidePausedLyricControls && !p.isBuffering) {
+            // Give a transient stopped state during handoff time to resolve.
+            delay(500L)
+            controlsHidden = false
         }
     }
     val controlsAlpha by animateFloatAsState(if (controlsHidden) 0f else 1f,
@@ -603,7 +657,14 @@ private fun NowPlayingSheet(
             bigRect.center.x + bigSize * pausedShrink / 2, bigRect.center.y + bigSize * pausedShrink / 2,
         )
         val smallSize = with(density) { 62.dp.toPx() }
-        val smallTop = statusTop + with(density) { 68.dp.toPx() }
+        val borrowedLyricSource = lyrics?.takeIf { it.lines.isNotEmpty() }?.source?.takeIf { it != track?.source }
+        val sourceVisible = style.showLyricsSource && mode == Mode.Lyrics && borrowedLyricSource != null
+        val headerSpace by animateFloatAsState(
+            if (style.showPlayingFrom || (!compact && sourceVisible)) 68f else 38f,
+            if (lyricMotion && !settings.powerSaving) tween(280) else androidx.compose.animation.core.snap(),
+            label = "playerHeaderSpace",
+        )
+        val smallTop = statusTop + with(density) { headerSpace.dp.toPx() }
         val smallRect = if (split) Rect(bigRect.center.x, bigRect.center.y, bigRect.center.x, bigRect.center.y)
             else Rect(pad, smallTop, pad + smallSize, smallTop + smallSize)
         val splitTitle = columns?.titleTop ?: 0f
@@ -646,12 +707,12 @@ private fun NowPlayingSheet(
                 .graphicsLayer { alpha = smooth01(prog / 0.32f) }
                 .clip(RoundedCornerShape(with(density) { sheetRadius.toDp() }))
                 .background(Color(0xFF1C1C1E))
-                .pointerInput(settings.hideControlsOnLyricScroll, split, smallRect.bottom) {
+                .pointerInput(settings.hideControlsOnLyricScroll, split, smallRect.bottom, noLyricLines) {
                     awaitEachGesture {
                         val initial = androidx.compose.ui.input.pointer.PointerEventPass.Initial
                         val down = awaitFirstDown(requireUnconsumed = false, pass = initial)
                         val revealOnly = mode == Mode.Lyrics && (controlsHidden || controlsAlpha < .98f) &&
-                            (down.position.y >= size.height - controlsHeight || (!split && down.position.y >= smallRect.bottom))
+                            (down.position.y >= size.height - controlsHeight || (!noLyricLines && !split && down.position.y >= smallRect.bottom))
                         // The lyric viewport covers the old transport area too. Do not wake
                         // controls on DOWN: let the list own the drag and its fling entirely.
                         val waitForTap = revealOnly && settings.hideControlsOnLyricScroll && !split
@@ -812,21 +873,20 @@ private fun NowPlayingSheet(
                     Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = with(density) { statusTop.toDp() } + 18.dp)
-                        .size(width = 38.dp, height = 5.dp)
+                        .size(width = 54.dp, height = 3.dp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.38f))
                         .clickable { controller.close() },
                 )
-                val borrowedLyricSource = lyrics?.takeIf { it.lines.isNotEmpty() }?.source?.takeIf { it != track?.source }
                 var shownLyricSource by remember { mutableStateOf(borrowedLyricSource) }
                 if (borrowedLyricSource != null) shownLyricSource = borrowedLyricSource
                 val lyricSourceSplit by animateFloatAsState(
-                    if (mode == Mode.Lyrics && borrowedLyricSource != null) 1f else 0f,
+                    if (sourceVisible) 1f else 0f,
                     spring(dampingRatio = 0.86f, stiffness = 260f),
                     label = "lyricSourceSplit",
                 )
                 if (!compact) PlayingFrom(
-                    p.context,
+                    p.context.takeIf { style.showPlayingFrom },
                     track?.source,
                     compactProgress = m,
                     lyricSource = shownLyricSource,
@@ -895,9 +955,11 @@ private fun NowPlayingSheet(
                             }
                         }
                     }
+                    Box(Modifier.weight(1f).then(swipeGesture).clip(RoundedCornerShape(8.dp))) {
                     Column(
                         Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
+                            .graphicsLayer { translationX = swipe.shift * size.width }
                             .padding(end = 6.dp)
                             .onSizeChanged { titleBoxW = it.width }
                             .trackTransition(track?.key, trackBlur)
@@ -926,21 +988,35 @@ private fun NowPlayingSheet(
                             modifier = Modifier.padding(top = 2.dp),
                         )
                     }
+                    val direction by remember(swipe) { derivedStateOf {
+                        when { swipe.shift < 0 -> -1; swipe.shift > 0 -> 1; else -> 0 }
+                    } }
+                    p.neighbor(direction)?.let { other ->
+                        Column(Modifier.matchParentSize().graphicsLayer {
+                            translationX = (swipe.shift - direction) * size.width
+                        }.padding(end = 6.dp).clearAndSetSemantics { }) {
+                            Text(other.title, color = Color.White, fontSize = lerpF(21f, 17f, m).sp,
+                                fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                            Text(other.artistText, Modifier.padding(top = 2.dp), color = Color.White.copy(.8f),
+                                fontSize = lerpF(20f, 16f, m).sp, maxLines = 1, softWrap = false)
+                        }
+                    }
+                    }
                     track?.let { t ->
                         StarButton(
-                            liked = t.key in likedIds,
+                            liked = player.isLiked(t, likedIds),
                             modifier = starAnchor.modifier,
                             onLongClick = {
                                 player.prepareLikeTargets(t)
                                 starAnchor.open(
-                                    player.likeSources.map { src ->
+                                    player.likeSources.sortedBy { it != t.source }.map { src ->
                                         MorphMenuItem(src.label, keepOpen = true, trailing = { LikeStar(player, src) }) { player.toggleLikeOn(src) }
                                     },
                                     width = 220.dp,
                                     bare = true,
                                 ) {
                                     androidx.compose.material3.Icon(
-                                        androidx.compose.ui.res.painterResource(if (t.key in likedIds) R.drawable.ic_star else R.drawable.ic_star_outline),
+                                        androidx.compose.ui.res.painterResource(if (player.isLiked(t, likedIds)) R.drawable.ic_star else R.drawable.ic_star_outline),
                                         null, Modifier.size(23.dp), tint = Color.White,
                                     )
                                 }
@@ -1000,7 +1076,9 @@ private fun NowPlayingSheet(
                 if (showInlineLyric(split, inlineSlot, m)) {
                     LiveInlineLyric(
                         textProvider = { inlineText.value },
-                        instant = previewing || !lyricMotion,
+                        instant = !inlineMotion,
+                        dust = dust,
+                        scatter = canScatter && scattering,
                         enabled = m < 0.5f,
                         onOpenLyrics = { mode = Mode.Lyrics },
                         modifier = Modifier
@@ -1015,11 +1093,9 @@ private fun NowPlayingSheet(
                 var activePane by remember { mutableStateOf(if (mode == Mode.Queue) Mode.Queue else Mode.Lyrics) }
                 if (mode != Mode.Art) activePane = mode
                 val listTop = columns?.contentTop ?: smallRect.bottom + with(density) { (if (h < 690.dp.toPx()) 14 else 20).dp.toPx() }
-                val listBottom = when {
-                    columns != null -> columns.paneBottom
-                    activePane == Mode.Lyrics -> h
-                    else -> h - controlsHeight
-                }
+                val listBottom = columns?.paneBottom ?: h
+                val paneMotion = lyricMotion && !settings.powerSaving &&
+                    !app.qsmusic.core.designsystem.component.rememberReducedMotion()
                 if (m > 0.01f) {
                     Box(
                         Modifier
@@ -1028,36 +1104,65 @@ private fun NowPlayingSheet(
                             .height(with(density) { (listBottom - listTop).coerceAtLeast(0f).toDp() })
                             .graphicsLayer { alpha = ((m - 0.3f) / 0.7f).coerceIn(0f, 1f) },
                     ) {
-                        AnimatedContent(activePane, transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(180)) }, label = "pane") { pane ->
-                            when (pane) {
-                                Mode.Lyrics -> androidx.compose.runtime.CompositionLocalProvider(
-                                    app.qsmusic.core.designsystem.theme.LocalFontScope provides "lyrics",
-                                    LocalDensity provides if (lyrics?.lines.isNullOrEmpty()) density
-                                        else LyricDensity(density, style.lyricSize / 100f),
-                                ) {
-                                    AppleLyrics(
-                                        lineGap = style.lyricGapDp(settings.personalization.display.size) / 2f,
-                                        letterLyrics = settings.letterLyrics,
-                                        effects = settings.lyricEffects,
-                                        motionAllowed = lyricMotion,
-                                        sweep = settings.lyricSweep,
-                                        rebound = settings.lyricRebound,
-                                        powerSaving = settings.powerSaving,
-                                        lyrics = displayLyrics,
-                                        positionProvider = lyricPositionProvider,
-                                        scrubbing = previewing,
-                                        readings = readings,
-                                        showTranslation = settings.showTranslation,
-                                        bottomInset = if (split) 26.dp else with(density) { controlsHeight.toDp() } * controlsAlpha,
-                                        alignment = settings.lyricAlignment,
-                                        onRetry = { lyricsAttempt++ },
-                                        onSeek = { seek((it - lyricOffsetMs).coerceAtLeast(0L)) },
-                                        paneState = lyricsPane,
-                                        onManualMatch = if (track != null) ({ openTools(ToolPage.Manual) }) else null,
-                                    )
+                        AnimatedContent(
+                            targetState = activePane,
+                            modifier = Modifier.fillMaxSize().clipToBounds(),
+                            transitionSpec = {
+                                if (paneMotion) {
+                                    (fadeIn(tween(260, delayMillis = 105)) togetherWith
+                                        fadeOut(tween(150))) using null
+                                } else fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                            },
+                            label = "pane",
+                        ) { pane ->
+                            val softness by transition.animateFloat(
+                                transitionSpec = { tween(if (!paneMotion) 0 else if (targetState == EnterExitState.Visible) 365 else 150) },
+                                label = "paneSoftness",
+                            ) { if (it == EnterExitState.Visible) 0f else 1f }
+                            Box(Modifier.fillMaxSize()
+                                .then(if (pane == Mode.Queue && !split) Modifier.padding(bottom = with(density) {
+                                    reservedControls.toDp()
+                                }) else Modifier)
+                                .graphicsLayer {
+                                    val amount = if (paneMotion) softness else 0f
+                                    translationX = (if (pane == Mode.Queue) 14f else -14f) * 1.dp.toPx() * amount
+                                    val blur = amount * 4.dp.toPx()
+                                    renderEffect = if (blur > .2f) BlurEffect(blur, blur, TileMode.Decal) else null
+                                }) {
+                                when (pane) {
+                                    Mode.Lyrics -> androidx.compose.runtime.CompositionLocalProvider(
+                                        app.qsmusic.core.designsystem.theme.LocalFontScope provides "lyrics",
+                                        LocalDensity provides if (lyrics?.lines.isNullOrEmpty()) density
+                                            else LyricDensity(density, style.lyricSize / 100f),
+                                    ) {
+                                        AppleLyrics(
+                                            lineGap = style.lyricGapDp(settings.personalization.display.size) / 2f,
+                                            letterLyrics = settings.letterLyrics,
+                                            effects = settings.lyricEffects,
+                                            motionAllowed = lyricMotion,
+                                            sweep = settings.lyricSweep,
+                                            rebound = settings.lyricRebound,
+                                            powerSaving = settings.powerSaving,
+                                            lyrics = displayLyrics,
+                                            positionProvider = lyricPositionProvider,
+                                            scrubbing = previewing,
+                                            readings = readings,
+                                            showTranslation = settings.showTranslation,
+                                            // Keep recovery actions above the system bar and tappable when the transport fades.
+                                            bottomInset = if (split) 26.dp else with(density) { reservedControls.toDp() } *
+                                                (if (noLyricLines) 1f else controlsAlpha),
+                                            alignment = settings.lyricAlignment,
+                                            onRetry = { lyricsAttempt++ },
+                                            onSeek = { seek((it - lyricOffsetMs).coerceAtLeast(0L)) },
+                                            paneState = lyricsPane,
+                                            emptyStart = with(density) { pad.toDp() },
+                                            reserveOptions = !split && settings.showLyricOptions && track != null,
+                                            onManualMatch = if (track != null) ({ openTools(ToolPage.Manual) }) else null,
+                                        )
+                                    }
+                                    Mode.Queue -> AppleQueue(p, player, compact = compact, originalSpacing = originalSpacing)
+                                    Mode.Art -> Box(Modifier)
                                 }
-                                Mode.Queue -> AppleQueue(p, player, compact = compact, originalSpacing = originalSpacing)
-                                Mode.Art -> Box(Modifier)
                             }
                         }
                     }
@@ -1094,7 +1199,7 @@ private fun NowPlayingSheet(
                         .width(with(density) { (if (split) w - leftWidth else w).toDp() })
                         .onSizeChanged { controlsHeight = it.height }
                         .graphicsLayer {
-                            alpha = controlsAlpha
+                            alpha = controlsAlpha * if (style.dimPlayerControls) .84f else 1f
                             translationY = size.height * (1f - controlsAlpha)
                         }
                         .then(if (controlsHidden) Modifier.clearAndSetSemantics { } else Modifier)
@@ -1179,22 +1284,25 @@ private fun NowPlayingSheet(
                         qualityModifier = qualityMenu(track, player, settings, qualityLabel, enabled = track != null),
                     )
                     Row(
-                        Modifier.fillMaxWidth().padding(vertical = buttonSpacing).heightIn(max = transportHeight),
+                        Modifier.fillMaxWidth().padding(vertical = buttonSpacing).heightIn(max = transportHeight)
+                            .graphicsLayer { alpha = if (style.dimPlayerControls) .96f else 1f },
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        TransportButton(R.drawable.ic_previous, UiText.PreviousSong(), 36.dp, enabled = !p.singleTrackLocked(settings)) {
-                            haptic.qsCommit(); player.previous()
+                        val transportMotion = lyricMotion && !settings.powerSaving && !app.qsmusic.core.designsystem.component.rememberReducedMotion()
+                        TransportButton(R.drawable.ic_previous, UiText.PreviousSong(), 36.dp, motion = transportMotion, enabled = !p.singleTrackLocked(settings)) {
+                            stepTrack(1)
                         }
                         TransportButton(
-                            if (p.isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
-                            if (p.isPlaying) UiText.Pause() else UiText.Play(),
+                            if (p.transportPlaying) R.drawable.ic_pause else R.drawable.ic_play,
+                            if (p.transportPlaying) UiText.Pause() else UiText.Play(),
                             46.dp,
-                            swap = p.isPlaying,
-                            loading = p.loading,
+                            motion = transportMotion,
+                            swap = p.transportPlaying,
+                            loading = p.loading && p.transportPlaying,
                         ) { player.togglePlayPause() }
-                        TransportButton(R.drawable.ic_next, UiText.NextSong(), 36.dp, enabled = !p.singleTrackLocked(settings)) {
-                            haptic.qsCommit(); player.next()
+                        TransportButton(R.drawable.ic_next, UiText.NextSong(), 36.dp, motion = transportMotion, enabled = !p.singleTrackLocked(settings)) {
+                            stepTrack(-1)
                         }
                     }
                     if (style.volume && !compact) VolumeScrubber(enabled = true, originalSpacing = originalSpacing)
@@ -1257,7 +1365,8 @@ private fun NowPlayingSheet(
                         clip = false,
                     )
                     .clip(RoundedCornerShape(with(density) { artRadius.toDp() }))
-                    .clickable { if (mode != Mode.Art) mode = Mode.Art },
+                    .then(swipeGesture)
+                    .clickable(interactionSource = null, indication = null) { if (mode != Mode.Art) mode = Mode.Art },
             ) {
                 val spin = style.shape == ArtworkShape.Circle && settings.animatedArtwork &&
                     motion == null && track.coverUrl != null
@@ -1370,6 +1479,8 @@ private fun PlaybackClock(
 
 @Composable
 private fun LiveInlineLyric(
+    dust: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
+    scatter: Boolean,
     textProvider: () -> String,
     instant: Boolean,
     enabled: Boolean,
@@ -1377,6 +1488,16 @@ private fun LiveInlineLyric(
     modifier: Modifier = Modifier,
 ) {
     val text = textProvider()
+    var last by remember(dust) { mutableStateOf("") }
+    if (text.isNotBlank()) SideEffect { last = text }
+    if (text.isBlank()) {
+        if (scatter && last.isNotBlank()) {
+            var layout by remember(last) { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+            // Keep the same fixed-height text constraints as the settled AnimatedContent.
+            InlineText(last, modifier.lyricDust(layout) { dust.value }, { layout = it }) { 0f }
+        }
+        return
+    }
     InlineLyric(
         text = text,
         instant = instant,
@@ -1729,10 +1850,11 @@ private fun InlineLyric(text: String, instant: Boolean, modifier: Modifier = Mod
 }
 
 @Composable
-private fun InlineText(line: String, modifier: Modifier, blur: () -> Float) {
+private fun InlineText(line: String, modifier: Modifier, onLayout: ((androidx.compose.ui.text.TextLayoutResult) -> Unit)? = null, blur: () -> Float) {
     Text(
         line,
         scope = "lyrics",
+        onTextLayout = onLayout,
         color = Color.White.copy(alpha = 0.68f),
         fontSize = 15.sp,
         lineHeight = 20.sp,
@@ -1794,7 +1916,7 @@ private fun LikeStar(player: PlayerViewModel, source: app.qsmusic.core.model.Sou
     val reading by player.readingLikes.collectAsStateWithLifecycle()
     val known = source in targets && source !in reading
     val ready by animateFloatAsState(if (known) 1f else 0f, tween(260, easing = FastOutSlowInEasing), label = "likeStarReady")
-    val on = known && t != null && t.key in liked
+    val on = known && t != null && player.isLiked(t, liked)
     val dim by animateFloatAsState(if (!known || t != null) 1f else 0.32f, tween(260), label = "likeStarDim")
     val fill by animateFloatAsState(if (on) 1f else 0f, tween(220, easing = FastOutSlowInEasing), label = "likeStarFill")
     val tint = app.qsmusic.core.designsystem.theme.Qs.colors.label

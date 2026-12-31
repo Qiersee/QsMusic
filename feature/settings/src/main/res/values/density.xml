@@ -1,0 +1,10 @@
+<resources>
+    <string name="ui_density">Display content</string>
+    <string-array name="ui_density_modes">
+        <item>Follow system</item>
+        <item>Custom</item>
+        <item>Compact</item>
+        <item>Standard</item>
+        <item>Spacious</item>
+    </string-array>
+</resources>

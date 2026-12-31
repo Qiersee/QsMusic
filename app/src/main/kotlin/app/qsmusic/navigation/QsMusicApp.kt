@@ -311,8 +311,10 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
     val resources = androidx.compose.ui.platform.LocalResources.current
     val appVm = hiltViewModel<AppViewModel>()
     val appSettings by appVm.settings.collectAsStateWithLifecycle()
-    val initial by appVm.startupTab.collectAsStateWithLifecycle()
-    val initialName = initial ?: return
+    val initial by appVm.startup.collectAsStateWithLifecycle()
+    val edition = initial ?: return
+    if (StartupWelcome(edition, appSettings.powerSaving)) return
+    val initialName = edition.tab
     val graphRoot = androidx.compose.runtime.saveable.rememberSaveable { TopLevel.valueOf(initialName) }
     var root by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(graphRoot) }
     val prefs = appSettings.personalization
@@ -419,7 +421,12 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
         Routes.ARTIST, Routes.ALBUM -> true
         else -> dailyOnDark || Qs.colors.isDark
     }
-    var localNotes by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var localNotes by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(!edition.special && edition.notes)
+    }
+    if (localNotes && !edition.special && edition.notes) {
+        MarkEditionShown(edition.version)
+    }
     var noticeExpanded by remember { mutableStateOf(false) }
     val darkSurface = if (noticeExpanded) Qs.colors.isDark else pageDark || ambientPaused.value
     LaunchedEffect(darkSurface) { onSystemBarSurface(darkSurface) }
@@ -557,7 +564,8 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
     var navMenuOpen by remember { mutableStateOf(false) }
     if (!designB) navMenuOpen = false
     BackHandler(navMenuOpen) { navMenuOpen = false }
-    val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.toFloat()
+
+    val screenWidthDp = app.qsmusic.core.designsystem.theme.LocalUiWindow.current.widthDp.toFloat()
     val availableMiniWidthDp = if (designB) {
         ((screenWidthDp - 32f) * app.qsmusic.core.designsystem.component.liquid.LiquidTabScale - TabMenuButtonSize.value - ChromeGap.value)
             .coerceAtLeast(100f)
@@ -587,7 +595,8 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
     val bottomChrome = chromeInsets.bottomChromeClearanceDp.dp
 
     var minimized by remember { mutableStateOf(false) }
-    val minimizeState = animateFloatAsState(if (minimized && hasMiniPlayer) 1f else 0f, spring(dampingRatio = 0.8f, stiffness = 360f), label = "tabBarMinimize")
+    val minimizeState = animateFloatAsState(if (minimized && hasMiniPlayer) 1f else 0f, if (rememberReducedMotion() || appSettings.powerSaving) androidx.compose.animation.core.snap()
+        else spring(dampingRatio = .89f, stiffness = 255f), label = "tabBarMinimize")
     val minimize by minimizeState
     val density = LocalDensity.current
     val scrollWatcher = remember(density) {
@@ -640,6 +649,10 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
     run {
     CompositionLocalProvider(
         app.qsmusic.core.designsystem.component.LocalGlassLevel provides appSettings.glassLevel,
+        io.github.neoruaa.glasmio.core.LocalGlassAppearance provides
+            io.github.neoruaa.glasmio.core.LocalGlassAppearance.current.copy(
+                glassDiffusion = app.qsmusic.core.designsystem.component.glassDiffusion(appSettings.glassLevel),
+            ),
         app.qsmusic.core.designsystem.component.LocalTrackActions provides appVm,
         app.qsmusic.core.designsystem.component.LocalHighlightTrackRow provides prefs.highlightTrackRow,
     ) {
@@ -1190,7 +1203,8 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
                                         controls = appSettings.personalization.mini,
                                         liquid = appSettings.miniMaterial == app.qsmusic.core.model.NavBarMaterial.Liquid,
                                         backdrop = backdrop,
-                                        state = miniState.value.miniControls(appSettings),
+                                        powerSaving = appSettings.powerSaving,
+                                    state = miniState.value.miniControls(appSettings),
                                         onOpen = { navMenuOpen = false; nowPlaying.open() },
                                         onPlayPause = player::togglePlayPause,
                                         onNext = player::next,
@@ -1236,6 +1250,7 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
                                     controls = appSettings.personalization.mini,
                                     liquid = appSettings.miniMaterial == app.qsmusic.core.model.NavBarMaterial.Liquid,
                                     backdrop = backdrop,
+                                    powerSaving = appSettings.powerSaving,
                                     state = miniState.value.miniControls(appSettings),
                                     onOpen = { nowPlaying.open() },
                                     onPlayPause = player::togglePlayPause,
@@ -1304,7 +1319,9 @@ fun QsMusicApp(onSystemBarSurface: (Boolean) -> Unit) {
     } } }
     }
     PhoneNoticeHost(
+        isYearEdition = edition.special,
         source = noticeBackdrop,
+        powerSaving = appSettings.powerSaving,
         localNotes = localNotes, onLocalNotes = { localNotes = it },
         onRecord = { recordNotice = it },
         failure = playbackFailure,
@@ -1468,6 +1485,8 @@ private fun GlasmioChrome(
                 GlasmioNavKey.OverflowMore -> openOverflowMenu()
             }
         }
+
+        // 严格跟随 navBarMaterial（磨砂玻璃用 liquidGlass，液态玻璃用 Glasmio GlassIconButton），不再在磨砂模式下退回液态材质。
         val isFrostedNav = navBarMaterial == app.qsmusic.core.model.NavBarMaterial.Frosted
         @Composable
         fun NavCircleButton(icon: Int, label: String, onClick: () -> Unit, btnModifier: Modifier) {
@@ -1500,7 +1519,11 @@ private fun GlasmioChrome(
                 }
             }
         }
-        val glassLeftAlpha = ((t - 0.55f) / 0.45f).coerceIn(0f, 1f)
+        fun phase(value: Float, start: Float, end: Float): Float {
+            val u = ((value - start) / (end - start)).coerceIn(0f, 1f)
+            return u * u * (3f - 2f * u)
+        }
+        val glassLeftAlpha = phase(t, .32f, .87f)
         val navBarAlpha = (1f - glassLeftAlpha).coerceIn(0f, 1f)
         val navBarActive = navBarAlpha >= 0.5f
         val leftCircleActive = glassLeftAlpha >= 0.5f
@@ -1510,11 +1533,12 @@ private fun GlasmioChrome(
                 Modifier
                     .offset {
                         val t = minimize.value.coerceIn(0f, 1f)
-                        IntOffset(px((CompactButton + ChromeGap) * t), px((rowCenter - miniHeight / 2) * t))
+                        IntOffset(px((CompactButton + ChromeGap) * phase(t, 0f, .85f)),
+                            px((rowCenter - miniHeight / 2) * phase(t, .17f, 1f)))
                     }
                     .layout { measurable, constraints ->
                         val t = minimize.value.coerceIn(0f, 1f)
-                        val width = (w - (CompactButton + ChromeGap) * 2 * t).roundToPx().coerceAtLeast(0)
+                        val width = (w - (CompactButton + ChromeGap) * 2 * phase(t, 0f, .85f)).roundToPx().coerceAtLeast(0)
                         val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
                         layout(placeable.width, placeable.height) { placeable.place(0, 0) }
                     },
@@ -1569,12 +1593,14 @@ private fun GlasmioChrome(
                     .then(if (navBarActive) Modifier else inactiveMod),
             )
         } else if (navBarAlpha > 0.01f) {
-            val platter: Modifier? = if (isFrostedNav) {
-                Modifier.liquidGlass(backdrop)
-            } else {
-                null
-            }
+
             ProvideGlasmio(backdrop) {
+                val platter: Modifier? = when {
+                    isFrostedNav -> Modifier.liquidGlass(backdrop)
+                    app.qsmusic.core.designsystem.component.LocalGlassLevel.current != 1 ->
+                        app.qsmusic.core.designsystem.component.capsuleChromeSurface(backdrop, liquid = true)
+                    else -> null
+                }
                 GlasmioIconProvider(resolver = resolver) {
                     val renderNavBar: @Composable () -> Unit = {
                         GlasmioNavigationBar(

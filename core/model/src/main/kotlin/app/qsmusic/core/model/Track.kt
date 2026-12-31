@@ -83,6 +83,7 @@ data class Playlist(
     /** Collected from someone else (can be removed from the library, not deleted or renamed). */
     val subscribed: Boolean = false,
     val description: String? = null,
+    val acceptsTracks: Boolean = false,
 )
 
 /**

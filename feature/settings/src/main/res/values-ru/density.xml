@@ -1,0 +1,10 @@
+<resources>
+    <string name="ui_density">Отображение</string>
+    <string-array name="ui_density_modes">
+        <item>Как в системе</item>
+        <item>Вручную</item>
+        <item>Компактная</item>
+        <item>Стандартная</item>
+        <item>Просторная</item>
+    </string-array>
+</resources>

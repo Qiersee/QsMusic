@@ -51,6 +51,9 @@ internal class InitialMaterials(private val freshInstall: () -> Boolean) : DataM
 
     override suspend fun migrate(currentData: Preferences): Preferences = currentData.toMutablePreferences().apply {
         this[hideControlsOnLyricScrollKey] = true
+        this[stringPreferencesKey("display_options")] = Json.encodeToString(
+            DisplayOptions.serializer(), DisplayOptions(densityMode = app.qsmusic.core.model.UiDensityMode.Standard),
+        )
         this[miniKey] = NavBarMaterial.Liquid.name
         this[navBarMaterialKey] = NavBarMaterial.Liquid.name
     }
@@ -104,6 +107,7 @@ class SettingsRepository @Inject constructor(
     private val scriptTargetKey = stringPreferencesKey("lyric_script_target")
     private val lyricReboundKey = booleanPreferencesKey("lyric_rebound")
     private val lyricAlignmentKey = stringPreferencesKey("lyric_alignment")
+    private val inlineLyricDustKey = booleanPreferencesKey("inline_lyric_dust")
     private val inlineLyricKey = booleanPreferencesKey("inline_lyric")
     private val animatedArtworkKey = booleanPreferencesKey("animated_artwork")
     private val shuffleQueueKey = booleanPreferencesKey("shuffle_queue_once")
@@ -187,6 +191,8 @@ class SettingsRepository @Inject constructor(
     private val floatingLyricShadowColorKey = intPreferencesKey("floating_lyric_shadow_color")
     private val floatingLyricStrokeKey = booleanPreferencesKey("floating_lyric_stroke")
     private val floatingLyricStrokeColorKey = intPreferencesKey("floating_lyric_stroke_color")
+    private val skipReleaseNotesKey = booleanPreferencesKey("skip_release_notes")
+    private val skipWelcomeKey = booleanPreferencesKey("skip_welcome")
     private val autoCheckUpdatesKey = booleanPreferencesKey("auto_check_updates")
     private fun parseEqBands(raw: String?): List<Float> {
         val parsed = raw?.split(",")?.mapNotNull { it.toFloatOrNull()?.takeIf(Float::isFinite)?.coerceIn(-12f, 12f) }.orEmpty()
@@ -261,6 +267,7 @@ class SettingsRepository @Inject constructor(
             } ?: app.qsmusic.core.model.LyricScriptTarget.Off,
             navBarMaterial = prefs[navBarMaterialKey]?.let { runCatching { app.qsmusic.core.model.NavBarMaterial.valueOf(it) }.getOrNull() } ?: app.qsmusic.core.model.NavBarMaterial.Frosted,
             lyricAlignment = prefs[lyricAlignmentKey]?.let { runCatching { LyricAlignment.valueOf(it) }.getOrNull() } ?: LyricAlignment.Start,
+            inlineLyricDust = prefs[inlineLyricDustKey] ?: true,
             inlineLyric = prefs[inlineLyricKey] ?: true,
             animatedArtwork = prefs[animatedArtworkKey] ?: true,
             autoWifiQuality = prefs[wifiQualityKey] == "Auto",
@@ -320,6 +327,8 @@ class SettingsRepository @Inject constructor(
             floatingLyricShadowColor = prefs[floatingLyricShadowColorKey] ?: 0xB8000000.toInt(),
             floatingLyricStroke = prefs[floatingLyricStrokeKey] ?: false,
             floatingLyricStrokeColor = prefs[floatingLyricStrokeColorKey] ?: 0xFF000000.toInt(),
+            skipReleaseNotes = prefs[skipReleaseNotesKey] ?: false,
+            skipWelcome = prefs[skipWelcomeKey] ?: false,
             autoCheckUpdates = prefs[autoCheckUpdatesKey] ?: true,
         )
     }
@@ -373,13 +382,15 @@ class SettingsRepository @Inject constructor(
         if (id != -1L && id == networkId()) adaptive.sample(id, android.os.SystemClock.elapsedRealtime(), bytes, elapsed)
     }
 
-    internal data class PlaybackQuality(val tier: AudioQuality, val automatic: Boolean, val manual: Boolean)
+    internal data class PlaybackQuality(val tier: AudioQuality, val automatic: Boolean, val manual: Boolean, val budget: Int? = null, val offline: Boolean = false)
     internal fun playbackQuality(s: AppSettings, source: Source? = null): PlaybackQuality {
         val net = link()
         val auto = if (net.wifi) s.autoWifiQuality else s.autoCellularQuality
-        val tier = if (auto) adaptive.select(net.id, android.os.SystemClock.elapsedRealtime(), net.downKbps, net.wifi, source)
+        val now = android.os.SystemClock.elapsedRealtime()
+        val tier = if (auto) adaptive.select(net.id, now, net.downKbps, net.wifi, source)
             else if (net.wifi) s.wifiQuality else s.cellularQuality
-        return PlaybackQuality(tier, auto, !auto && manualChoice == (net.wifi to tier))
+        return PlaybackQuality(tier, auto, !auto && manualChoice == (net.wifi to tier),
+            if (auto) adaptive.measuredBudget(net.id, now) else null, net.id == -1L)
     }
     fun effectiveQuality(s: AppSettings): AudioQuality = playbackQuality(s).tier
     suspend fun currentQuality(): AudioQuality = effectiveQuality(settings.first())
@@ -463,6 +474,10 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setLyricAlignment(value: LyricAlignment) {
         context.dataStore.edit { it[lyricAlignmentKey] = value.name }
+    }
+
+    suspend fun setInlineLyricDust(value: Boolean) {
+        context.dataStore.edit { it[inlineLyricDustKey] = value }
     }
 
     suspend fun setInlineLyric(value: Boolean) {
@@ -562,6 +577,8 @@ class SettingsRepository @Inject constructor(
     suspend fun setFloatingLyricShadowColor(argb: Int) { context.dataStore.edit { it[floatingLyricShadowColorKey] = argb } }
     suspend fun setFloatingLyricStroke(enabled: Boolean) { context.dataStore.edit { it[floatingLyricStrokeKey] = enabled } }
     suspend fun setFloatingLyricStrokeColor(argb: Int) { context.dataStore.edit { it[floatingLyricStrokeColorKey] = argb } }
+    suspend fun setSkipReleaseNotes(value: Boolean) { context.dataStore.edit { it[skipReleaseNotesKey] = value } }
+    suspend fun setSkipWelcome(value: Boolean) { context.dataStore.edit { it[skipWelcomeKey] = value } }
     suspend fun setAutoCheckUpdates(value: Boolean) { context.dataStore.edit { it[autoCheckUpdatesKey] = value } }
     suspend fun resetFloatingLyrics() {
         context.dataStore.edit {

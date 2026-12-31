@@ -7,4 +7,5 @@
         <item>Традиционный китайский</item>
         <item>Язык приложения</item>
     </string-array>
+    <string name="inline_lyric_dust">Плавно рассеивать текст во время долгих пауз</string>
 </resources>

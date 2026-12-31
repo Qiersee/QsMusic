@@ -68,5 +68,5 @@ internal fun Modifier.playerPanel(
 
 @Composable
 internal fun PlayerPanelHandle(modifier: Modifier) {
-    Box(modifier.size(36.dp, 4.dp).clip(CircleShape).background(Color.White.copy(alpha = .32f)))
+    Box(modifier.size(54.dp, 3.dp).clip(CircleShape).background(Color.White.copy(alpha = .32f)))
 }

@@ -209,6 +209,7 @@ class AppleMusicApi @Inject constructor(@ApplicationContext context: Context) {
                 trackCount = 0,
                 creator = null,
                 isLiked = isLiked,
+                acceptsTracks = a.text("canEdit") == "true" && !isLiked,
             )
         }
     }
@@ -277,6 +278,18 @@ class AppleMusicApi @Inject constructor(@ApplicationContext context: Context) {
             val v = o["attributes"]?.jsonObject?.get("value")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
             o["id"]?.jsonPrimitive?.contentOrNull?.takeIf { v == 1 }
         }.toSet()
+    }
+
+    suspend fun addTrack(playlist: String, song: String) = withContext(Dispatchers.IO) {
+        val id = playlist.removePrefix(PLAYLIST_PREFIX)
+        require(id.matches(Regex("p[.][A-Za-z0-9_-]+")) && song.matches(Regex("[0-9]+")))
+        val data = """{"data":[{"id":"$song","type":"songs"}]}"""
+        val request = Request.Builder().url("https://amp-api.music.apple.com/v1/me/library/playlists/$id/tracks")
+            .header("Authorization", "Bearer ${token(forceRefresh = false)}")
+            .header("Media-User-Token", mediaUserToken() ?: throw IOException(UiText.SignInTo("Apple Music")))
+            .header("Origin", "https://music.apple.com").header("User-Agent", UA)
+            .post(data.toRequestBody("application/json".toMediaType())).build()
+        http.newCall(request).execute().use { if (!it.isSuccessful) throw IOException(UiText.ActionFailed()) }
     }
 
     suspend fun loveSong(id: String, love: Boolean) = withContext(Dispatchers.IO) {

@@ -7,4 +7,5 @@
         <item>Chino tradicional</item>
         <item>Idioma de la app</item>
     </string-array>
+    <string name="inline_lyric_dust">Difuminar la letra durante las pausas largas</string>
 </resources>

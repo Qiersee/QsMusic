@@ -1,5 +1,8 @@
 package app.qsmusic.core.data.netease
 
+import app.qsmusic.core.data.player.AudioVariant
+import app.qsmusic.core.data.player.providerEncoding
+import app.qsmusic.core.model.AudioQuality
 import app.qsmusic.core.data.player.mediaUrl
 import app.qsmusic.core.data.player.streamStatus
 
@@ -331,14 +334,17 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
     }
 
     /** Resolves a playable stream URL. Returns null when the song is unavailable to this account. */
-    suspend fun songUrl(id: String, level: String = "lossless"): String? {
+    suspend fun songUrl(id: String, level: String = "lossless"): String? =
+        songVariant(id, level, stopOnTrial = false)?.url
+
+    internal suspend fun songVariant(id: String, level: String, stopOnTrial: Boolean = true): AudioVariant? {
         if (id.toLongOrNull()?.let { it > 0 } != true) return null
         val res = weapi("song/enhance/player/url/v1", buildJsonObject {
             put("ids", "[$id]")
             put("level", level)
             put("encodeType", if (level == "lossless" || level == "hires") "flac" else "mp3")
         })
-        return res.playableSongUrl(id)
+        return res.playableSong(id, stopOnTrial)
     }
 
     suspend fun lyrics(id: String): NeteaseLyrics {
@@ -755,7 +761,9 @@ class NeteaseApi @Inject constructor(private val cookieJar: PersistentCookieJar)
 private fun randomHex(length: Int): String =
     buildString(length) { repeat(length) { append("0123456789abcdef"[(0..15).random()]) } }
 
-internal fun JsonObject.playableSongUrl(id: String): String? {
+internal fun JsonObject.playableSongUrl(id: String): String? = playableSong(id)?.url
+
+internal fun JsonObject.playableSong(id: String, stopOnTrial: Boolean = false): AudioVariant? {
     val rows = this["data"] as? JsonArray ?: return null
     val row = rows.asSequence().filterIsInstance<JsonObject>().firstOrNull {
         (it["id"] as? JsonPrimitive)?.contentOrNull == id
@@ -768,8 +776,15 @@ internal fun JsonObject.playableSongUrl(id: String): String? {
 
     // A preview may have a valid URL but must never enter the full-track cache.
     val trial = row["freeTrialInfo"]
-    if (trial != null && (trial !is JsonPrimitive || (trial.content != "null" && trial.content != "false"))) return null
-    return row.mediaUrl()
+    if (trial != null && (trial !is JsonPrimitive || (trial.content != "null" && trial.content != "false"))) {
+        if (stopOnTrial) throw app.qsmusic.core.data.player.EmptyStream(
+            "NetEase: " + UiText.NoStreamAvailableCheckYourSignIn(), allowLowerTier = false)
+        return null
+    }
+    val url = row.mediaUrl() ?: return null
+    fun text(key: String) = (row[key] as? JsonPrimitive)?.contentOrNull
+    val level = AudioQuality.entries.find { it.neteaseLevel == text("level") }
+    return AudioVariant(url, providerEncoding(level, text("type") ?: text("encodeType"), text("br")?.toIntOrNull()))
 }
 
 internal fun replacementIds(id: Long, song: JsonObject): List<Long> {

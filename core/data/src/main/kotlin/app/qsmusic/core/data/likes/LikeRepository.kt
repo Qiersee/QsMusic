@@ -35,6 +35,8 @@ class LikeRepository @Inject constructor(
     private val cache: app.qsmusic.core.data.library.LibraryCache,
     private val spotifyAuth: SpotifyAuth,
     private val qq: app.qsmusic.core.data.qq.QqMusicApi,
+    private val qishui: app.qsmusic.core.data.qishui.QishuiApi,
+    private val bilibili: app.qsmusic.core.data.bilibili.BilibiliApi,
     private val kugou: app.qsmusic.core.data.kugou.KugouApi,
     private val youtube: app.qsmusic.core.data.youtube.YouTubeMusicApi,
     private val apple: app.qsmusic.core.data.applemusic.AppleMusicApi,
@@ -42,7 +44,7 @@ class LikeRepository @Inject constructor(
     @AppScope private val scope: CoroutineScope,
 ) {
     val qqLoggedIn: Boolean get() = qq.isLoggedIn
-    val likeSources = listOf(Source.Netease, Source.Spotify, Source.QQ, Source.AppleMusic, Source.YouTube)
+    val likeSources = listOf(Source.Netease, Source.Spotify, Source.QQ, Source.AppleMusic, Source.YouTube, Source.Kugou, Source.Bilibili)
 
     fun canLike(source: Source) = source in likeSources
 
@@ -77,7 +79,10 @@ class LikeRepository @Inject constructor(
             val accounts = combine(account.profile, spotifyAuth.loggedIn, apple.loggedIn, youtube.loggedIn) { _, _, _, _ ->
                 likeSources.map(library::owner)
             }
-            combine(accounts, qq.profile, kugou.profile) { _, _, _ -> Source.entries.map(library::owner) }
+            val extraAccounts = combine(bilibili.profile, bilibili.selectedFavIds, qishui.profile, qishui.loggedIn) { _, _, _, _ ->
+                library.owner(Source.Bilibili) to library.owner(Source.Qishui)
+            }
+            combine(accounts, qq.profile, kugou.profile, extraAccounts) { _, _, _, _ -> Source.entries.map(library::owner) }
                 .distinctUntilChanged().collect { sync(false) }
         }
     }
@@ -107,9 +112,18 @@ class LikeRepository @Inject constructor(
                         locks.getValue(src).withLock {
                             if (owner != library.owner(src)) return@launch
                             val p = library.allLikedPlaylists().firstOrNull { it.source == src }
-                            val tracks = p?.let { runCatching { library.playlistTracks(it.id, refresh = true) }.getOrNull() }
+                            val tracks = p?.takeUnless { src == Source.Bilibili || src == Source.Kugou }?.let { runCatching { library.playlistTracks(it.id, refresh = true) }.getOrNull() }
                             val ids = when {
                                 src == Source.Netease -> netease.likedSongIds(account.profile.value?.userId ?: return@launch)
+                                src == Source.Kugou -> runCatching {
+                                    kugou.favoriteFiles().also { check(it.isNotEmpty() || (p?.trackCount ?: 0) == 0) }
+                                }.getOrElse { failure ->
+                                    if (failure is kotlinx.coroutines.CancellationException || p == null) throw failure
+                                    val backup = library.playlistTracks(p.id, refresh = true)
+                                    if (backup.isEmpty() && p.trackCount > 0) throw failure
+                                    backup.flatMapTo(mutableSetOf()) { kugou.fileIds(it.id) }
+                                }
+                                src == Source.Bilibili -> bilibili.favoriteVideos()
                                 tracks != null -> tracks.mapTo(mutableSetOf()) { it.id }
                                 src == Source.Spotify -> spotify.likedTrackIds()
                                 src == Source.YouTube -> youtube.likedVideoIds()
@@ -133,14 +147,32 @@ class LikeRepository @Inject constructor(
         _liked.update { cur -> cur.filterNot { it.startsWith(prefix) }.toSet() + keys }
     }
 
-    fun isLiked(track: Track) = track.key in _liked.value
+    fun accountKey(source: Source) = library.owner(source)
+
+    fun loggedIn(source: Source) = when (source) {
+        Source.Kugou -> kugou.isLoggedIn && kugou.profile.value != null
+        Source.Bilibili -> bilibili.loggedIn && bilibili.profile.value != null
+        else -> !library.owner(source).endsWith(":guest")
+    }
+
+    private fun keys(track: Track): Set<String> = when (track.source) {
+        Source.Kugou -> kugou.fileIds(track.id).mapTo(mutableSetOf()) { "kugou:$it" } + track.key
+        Source.Bilibili -> setOf(track.key.substringBefore('#'))
+        else -> setOf(track.key)
+    }
+
+    fun isLiked(track: Track, saved: Set<String> = _liked.value) = keys(track).any(saved::contains)
 
     fun toggle(track: Track) {
         if (!canLike(track.source)) return
         val owner = library.owner(track.source)
         if (owner.endsWith(":guest")) { _error.value = UiText.SignInTo(track.source.label); return }
-        val key = track.key
-        val like = key !in _liked.value
+        if (track.source in setOf(Source.Kugou, Source.Bilibili) && track.source in reading.value) {
+            _error.value = UiText.CheckingFavorites()
+            return
+        }
+        val key = keys(track)
+        val like = key.none(_liked.value::contains)
         _liked.update { if (like) it + key else it - key }
         scope.launch {
             locks.getValue(track.source).withLock {
@@ -157,17 +189,20 @@ class LikeRepository @Inject constructor(
                         Source.Spotify -> spotify.likeTrack(track.id, like)
                         Source.AppleMusic -> apple.loveSong(track.id, like)
                         Source.YouTube -> youtube.likeSong(track.id, like)
-                        Source.Kugou, Source.Bilibili, Source.Qishui, Source.Local -> Unit
+                        Source.Kugou -> kugou.editCloud(track, like)
+                        Source.Bilibili -> bilibili.editFavorite(track, like)
+                        Source.Qishui, Source.Local -> error(UiText.ActionFailed())
                     }
                 }.onSuccess {
                     if (owner != library.owner(track.source)) return@launch
-                    cache.changeLikes(owner, mapOf(key to like))
+                    cache.changeLikes(owner, key.associateWith { like })
                     _liked.update { if (like) it + key else it - key }
                     library.updateLikedTracks(track, like)
                     recommend.recordExplicitFeedback(track, if (like) BehaviorType.ExplicitLike else BehaviorType.ExplicitUnlike)
                 }.onFailure { e ->
+                    if (owner != library.owner(track.source)) return@launch
                     _liked.update { if (like) it - key else it + key }
-                    _error.value = e.message
+                    _error.value = if (track.source in setOf(Source.Bilibili, Source.Kugou)) UiText.ActionFailed() else e.message
                 }
             }
         }
@@ -177,7 +212,7 @@ class LikeRepository @Inject constructor(
         if (!canLike(track.source)) return
         val owner = library.owner(track.source)
         if (owner.endsWith(":guest")) throw java.io.IOException(UiText.SignInTo(track.source.label))
-        val key = track.key
+        val key = keys(track)
         _liked.update { it - key }
         locks.getValue(track.source).withLock {
             if (library.owner(track.source) != owner) return
@@ -193,15 +228,17 @@ class LikeRepository @Inject constructor(
                     Source.Spotify -> spotify.likeTrack(track.id, false)
                     Source.AppleMusic -> apple.loveSong(track.id, false)
                     Source.YouTube -> youtube.likeSong(track.id, false)
-                    Source.Kugou, Source.Bilibili, Source.Qishui, Source.Local -> Unit
+                    Source.Kugou -> kugou.editCloud(track, false)
+                    Source.Bilibili -> bilibili.editFavorite(track, false)
+                    Source.Qishui, Source.Local -> error(UiText.ActionFailed())
                 }
                 if (owner != library.owner(track.source)) return
-                cache.changeLikes(owner, mapOf(key to false))
+                cache.changeLikes(owner, key.associateWith { false })
                 _liked.update { it - key }
                 library.updateLikedTracks(track, false)
                 recommend.recordExplicitFeedback(track, BehaviorType.ExplicitUnlike)
             } catch (e: Throwable) {
-                _liked.update { it + key }
+                if (owner == library.owner(track.source)) _liked.update { it + key }
                 throw e
             }
         }

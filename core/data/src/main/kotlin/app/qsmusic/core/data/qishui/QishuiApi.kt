@@ -9,6 +9,9 @@ import app.qsmusic.core.model.Artist
 import app.qsmusic.core.model.AudioQuality
 import app.qsmusic.core.model.Playlist
 import app.qsmusic.core.model.Source
+import app.qsmusic.core.data.player.AudioEncoding
+import app.qsmusic.core.data.player.AudioVariant
+import app.qsmusic.core.data.player.chooseAudio
 import app.qsmusic.core.model.Track
 import app.qsmusic.core.model.UiText
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -520,10 +523,13 @@ class QishuiApi @Inject constructor(
     suspend fun songUrl(trackId: String, quality: AudioQuality = AudioQuality.Lossless): String? =
         withContext(Dispatchers.IO) { tracks.streams(trackId, playback = false).forQuality(quality) }
 
-    internal suspend fun playbackUrl(trackId: String, quality: AudioQuality, trace: PlaybackTrace): String? =
+    internal suspend fun playbackVariant(trackId: String, quality: AudioQuality, trace: PlaybackTrace, budget: Int?) =
         withContext(Dispatchers.IO) {
             tracks.streams(trackId, playback = true) { step, result -> trace.mark(step, result) }
-                .forQuality(quality)
+                .map { stream ->
+                    val tier = stream.quality.takeIf { stream.bitrate > 0 || it == AudioQuality.Lossless }
+                    AudioVariant(stream.url, AudioEncoding(tier, stream.codec, stream.bitrate))
+                }.chooseAudio(quality, budget)
         }
 
     internal suspend fun audioOptions(id: String) = withContext(Dispatchers.IO) {

@@ -1,0 +1,12 @@
+<resources>
+    <string name="welcome_2027">Bonne année</string>
+    <string name="celebrate_2027">En route !</string>
+    <string name="skip_release_notes">Masquer les notes de mise à jour au démarrage</string>
+    <string name="skip_special_welcome">Masquer les accueils spéciaux (fêtes, etc.)</string>
+    <string name="player_header_0">Afficher Playing From</string>
+    <string name="player_header_1">Afficher la source des paroles</string>
+    <string name="player_header_2">Rendre les commandes plus transparentes</string>
+    <string name="qq_confirm">Connexion effectuée</string>
+    <string name="qq_checking">Vérification…</string>
+    <string name="qq_retry">Non confirmé · Réessayer</string>
+</resources>

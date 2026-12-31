@@ -15,8 +15,8 @@ class StreamOptionsTest {
     private fun row(raw: String) = Json.parseToJsonElement(raw).jsonObject
 
     @Test fun fallbackIsBoundedAndNeverUpgrades() {
-        assertEquals(listOf(HiRes, Lossless, Exhigh, Standard), playbackOptions(Source.Netease, HiRes, 0))
-        assertEquals(listOf(Lossless, Exhigh, Standard), playbackOptions(Source.Kugou, Lossless, 0))
+        assertEquals(listOf(HiRes, Lossless, Exhigh, Higher, Standard), playbackOptions(Source.Netease, HiRes, 0))
+        assertEquals(listOf(Lossless, Exhigh, Higher, Standard), playbackOptions(Source.Kugou, Lossless, 0))
         assertEquals(listOf(Higher, Standard), playbackOptions(Source.Netease, Higher, 0))
         assertEquals(listOf(Standard), playbackOptions(Source.Kugou, Standard, 0))
         assertEquals(listOf(Exhigh), playbackOptions(Source.QQ, Exhigh, 0))

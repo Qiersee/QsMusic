@@ -7,4 +7,5 @@
         <item>Chinês tradicional</item>
         <item>Idioma do app</item>
     </string-array>
+    <string name="inline_lyric_dust">Suavizar o desaparecimento da letra em pausas longas</string>
 </resources>

@@ -1,0 +1,9 @@
+<resources>
+    <string name="song_info">歌曲資訊</string>
+    <string name="song_album">專輯</string>
+    <string name="song_year">發行年份</string>
+    <string name="song_label">唱片公司</string>
+    <string name="song_duration">時長</string>
+    <string name="song_artist_bio">歌手簡介</string>
+    <string name="song_album_notes">專輯簡介</string>
+</resources>

@@ -1,0 +1,12 @@
+<resources>
+    <string name="welcome_2027">Frohes neues Jahr</string>
+    <string name="celebrate_2027">Los!</string>
+    <string name="skip_release_notes">Nach Updates keine Versionshinweise anzeigen</string>
+    <string name="skip_special_welcome">Sonderbegrüßungen ausblenden (z. B. Feiertage)</string>
+    <string name="player_header_0">Playing From anzeigen</string>
+    <string name="player_header_1">Liedtextquelle anzeigen</string>
+    <string name="player_header_2">Deckkraft der Steuerelemente verringern</string>
+    <string name="qq_confirm">Angemeldet</string>
+    <string name="qq_checking">Prüfen…</string>
+    <string name="qq_retry">Nicht bestätigt · Erneut prüfen</string>
+</resources>

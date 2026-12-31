@@ -21,6 +21,7 @@ import android.content.Context
 import android.util.Base64
 import app.qsmusic.core.data.artist.withCatalog
 import app.qsmusic.core.model.Artist
+import app.qsmusic.core.data.player.AudioVariant
 import app.qsmusic.core.model.AudioQuality
 import app.qsmusic.core.model.Source
 import app.qsmusic.core.model.Track
@@ -53,6 +54,10 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+
+internal fun favoriteFileIds(id: String, files: KugouFiles?): Set<String> =
+    listOfNotNull(id, files?.base, files?.high, files?.lossless, files?.hires)
+        .filter { it.isNotBlank() && it != "0" }.mapTo(linkedSetOf()) { it.lowercase() }
 
 data class KugouProfile(val userId: String, val nickname: String, val avatarUrl: String?, val isVip: Boolean)
 
@@ -396,18 +401,36 @@ class KugouApi @Inject constructor(@ApplicationContext context: Context) {
     private val conceptHttp by lazy { http.newBuilder().followRedirects(false).build() }
 
     internal suspend fun audioOptions(id: String): List<app.qsmusic.core.data.player.AudioOption> {
-        val files = synchronized(variants) { variants[id.lowercase()] } ?: return emptyList()
-        return listOf(
-            AudioQuality.Standard to files.base, AudioQuality.Exhigh to files.high,
-            AudioQuality.Lossless to files.lossless, AudioQuality.HiRes to files.hires,
-        ).filter { !it.second.isNullOrBlank() }.distinctBy { it.second?.lowercase() }.mapNotNull { (q, _) ->
-            val available = try { songUrl(id, q, playback = true) != null }
-                catch (e: IOException) { false }
-            if (available) app.qsmusic.core.data.player.AudioOption(q) else null
+        val files = synchronized(variants) { variants[id.lowercase()] }
+        val signedIn = !prefs.getString(KEY_TOKEN, "").isNullOrBlank()
+        // A queue restored after restart may no longer have its catalog row.
+        // In that case only expose tiers the account endpoint actually confirms.
+        val candidates = AudioQuality.entries.filter { tier ->
+            when (tier) {
+                AudioQuality.Standard -> true
+                AudioQuality.Higher -> signedIn
+                else -> signedIn && (files == null || files.hasTier(tier))
+            }
         }
+        val options = mutableListOf<app.qsmusic.core.data.player.AudioOption>()
+        val seen = mutableSetOf<String>()
+        for (q in candidates) {
+            val stream = try { songVariant(id, q, playback = true) }
+                catch (e: IOException) { break } ?: continue
+            val actual = stream.encoding.tier
+            if (actual != null && actual != q) continue
+            if (actual == null && (q == AudioQuality.Higher || files == null && q != AudioQuality.Standard)) continue
+            if (seen.add(stream.url)) {
+                options += app.qsmusic.core.data.player.AudioOption(q, stream.encoding.bitrate)
+            }
+        }
+        return options
     }
 
-    suspend fun songUrl(id: String, quality: AudioQuality = AudioQuality.Lossless, playback: Boolean = false): String? = withContext(Dispatchers.IO) {
+    suspend fun songUrl(id: String, quality: AudioQuality = AudioQuality.Lossless, playback: Boolean = false): String? =
+        songVariant(id, quality, playback)?.url
+
+    internal suspend fun songVariant(id: String, quality: AudioQuality, playback: Boolean): AudioVariant? = withContext(Dispatchers.IO) {
         val files = synchronized(variants) { variants[id.lowercase()] }
         val hash = files?.fileFor(quality) ?: id
         val uid = prefs.getString(KEY_UID, "0") ?: "0"
@@ -501,8 +524,8 @@ class KugouApi @Inject constructor(@ApplicationContext context: Context) {
             .header("kg-rec", "1")
             .header("kg-rf", "B9EDA08A64250DEFFBCADDEE00F8F25F")
         if (body != null) {
-            req.header("x-router", "cloudlist.service.kugou.com")
-                .post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            if (!path.startsWith("cloudlist.service/")) req.header("x-router", "cloudlist.service.kugou.com")
+            req.post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
         }
         http.newCall(req.build()).execute().use {
             if (!it.isSuccessful) throw IOException("KuGou: " + UiText.CouldnTLoadPlaylist() + " (${it.code})")
@@ -510,7 +533,8 @@ class KugouApi @Inject constructor(@ApplicationContext context: Context) {
             val root = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
                 ?: throw IOException("KuGou: " + UiText.InvalidResponse())
             val errCode = (root.str("error_code") ?: root.str("errcode"))?.toIntOrNull() ?: 0
-            if (root.str("status") == "0" || errCode != 0) {
+            if (root.str("status") == "0" || errCode != 0 ||
+                (path in setOf("cloudlist.service/v6/add_song", "v4/delete_songs") && root.str("status") != "1")) {
                 val msg = root.str("errmsg") ?: root.str("error") ?: root.str("msg")
                 throw IOException("KuGou: " + (msg?.takeIf { s -> s.isNotBlank() } ?: UiText.EmptyResponse()) + if (errCode != 0) " ($errCode)" else "")
             }
@@ -522,6 +546,7 @@ class KugouApi @Inject constructor(@ApplicationContext context: Context) {
         val uid = prefs.getString(KEY_UID, null) ?: error("KuGou: " + UiText.SignedOut())
         val token = prefs.getString(KEY_TOKEN, null) ?: error("KuGou: " + UiText.SignedOut())
         val lists = mutableListOf<app.qsmusic.core.model.Playlist>()
+        val owned = mutableMapOf<String, Long>()
         for (page in 1..20) {
             val body = buildJsonObject {
                 put("userid", uid); put("token", token); put("total_ver", 979)
@@ -531,15 +556,21 @@ class KugouApi @Inject constructor(@ApplicationContext context: Context) {
             val rows = (data["info"] ?: data["list"])?.arr().orEmpty()
             if (rows.isEmpty()) break
             for (row in rows.filterIsInstance<JsonObject>()) {
-                val id = row.str("global_collection_id")?.takeIf { it.isNotBlank() } ?: continue
+                val id = row.str("global_collection_id")?.takeIf { it.isNotBlank() && it != "0" } ?: continue
                 val name = row.str("name") ?: row.str("listname") ?: continue
+                val listId = row.str("listid")?.toLongOrNull()?.takeIf { it > 0 }
+                val own = listId != null && (row.str("list_create_userid") == uid ||
+                    (row.str("list_create_userid") in listOf(null, "", "0") && row.str("source") != "1"))
+                if (own) owned["kg:cloud:$id"] = checkNotNull(listId)
                 lists.add(app.qsmusic.core.model.Playlist(Source.Kugou, "kg:cloud:$id", name,
                     (row.str("pic") ?: row.str("imgurl"))?.replace("{size}", "400")?.https(),
                     row.str("count")?.toIntOrNull() ?: 0, row.str("nickname"),
-                    isLiked = name in setOf("我喜欢", "我喜欢的音乐", "我的收藏") || row.str("listid") == "1"))
+                    isLiked = listId == 1L, subscribed = !own, acceptsTracks = own && listId != 1L))
             }
             if (rows.size < 30) break
         }
+        check(currentSession(uid, token))
+        ownedLists = uid to owned
         lists.distinctBy { it.id }
     }
 
@@ -588,6 +619,74 @@ class KugouApi @Inject constructor(@ApplicationContext context: Context) {
                 ).withCatalog()
             }.distinctBy { it.id }
         }.getOrDefault(emptyList())
+    }
+
+    @Volatile private var ownedLists = "" to emptyMap<String, Long>()
+
+    fun fileIds(id: String): Set<String> {
+        val f = synchronized(variants) { variants[id.lowercase()] }
+        return favoriteFileIds(id, f)
+    }
+
+    private fun cloudRows(uid: String, token: String, list: Long): Sequence<JsonObject> = sequence {
+        for (page in 1..100) {
+            check(currentSession(uid, token))
+            val body = buildJsonObject {
+                put("userid", uid); put("token", token); put("listid", list); put("type", 0)
+                put("page", page); put("pagesize", 300); put("area_code", 1); put("allplatform", 1); put("show_cover", 1)
+            }
+            val data = cloudRequest("v4/get_list_all_file_v3", emptyMap(), body.toString())
+            val rows = (data["info"] ?: data["songs"] ?: data["list"] ?: data["files"] ?: data["file_list"])?.arr()
+                ?: if (data.str("count") == "0") break else throw IOException(UiText.InvalidResponse())
+            yieldAll(rows.filterIsInstance<JsonObject>())
+            if (rows.size < 300) break
+        }
+    }
+
+    suspend fun favoriteFiles(): Set<String> = withContext(Dispatchers.IO) {
+        val uid = checkNotNull(prefs.getString(KEY_UID, null))
+        val token = checkNotNull(prefs.getString(KEY_TOKEN, null))
+        val ids = mutableSetOf<String>()
+        for (row in cloudRows(uid, token, 1L)) {
+            val hash = catalogHash(row) ?: continue
+            ids.addAll(fileIds(hash))
+        }
+        check(currentSession(uid, token))
+        ids
+    }
+
+    suspend fun editCloud(track: Track, add: Boolean, playlist: String? = null) = withContext(Dispatchers.IO) {
+        require(track.source == Source.Kugou)
+        val uid = checkNotNull(prefs.getString(KEY_UID, null))
+        val token = checkNotNull(prefs.getString(KEY_TOKEN, null))
+        val list = if (playlist == null) 1L else {
+            userPlaylists()
+            checkNotNull(ownedLists.takeIf { it.first == uid }?.second?.get(playlist)).also { check(it != 1L) }
+        }
+        val files = synchronized(variants) { variants[track.id.lowercase()] }
+        val aliases = fileIds(track.id)
+        val resource = if (add) buildJsonObject {
+            put("name", listOf(track.artistText, track.title).filter { it.isNotBlank() }.joinToString(" - "))
+            put("hash", files?.base ?: track.id); put("number", 1); put("size", 0); put("sort", 0)
+            put("timelen", track.durationMs); put("bitrate", 0)
+            put("album_id", files?.album?.toLongOrNull() ?: 0L); put("mixsongid", files?.albumAudio?.toLongOrNull() ?: 0L)
+        } else {
+            val row = cloudRows(uid, token, list).firstOrNull { row ->
+                catalogHash(row)?.let { fileIds(it).any(aliases::contains) } == true
+            } ?: throw IOException(UiText.ActionFailed())
+            val file = row.str("fileid")?.toLongOrNull()?.takeIf { it > 0 } ?: throw IOException(UiText.InvalidResponse())
+            buildJsonObject { put("fileid", file) }
+        }
+        val payload = buildJsonObject {
+            put("userid", uid); put("token", token); put("listid", list); put("type", 0); put("list_ver", 0)
+            if (add) { put("slow_upload", 1); put("scene", "false;null") }
+            put("data", JsonArray(listOf(resource)))
+        }
+        check(currentSession(uid, token))
+        if (add) cloudRequest("cloudlist.service/v6/add_song",
+            mapOf("last_time" to (System.currentTimeMillis() / 1000).toString(), "last_area" to "gztx"), payload.toString())
+        else cloudRequest("v4/delete_songs", emptyMap(), payload.toString())
+        check(currentSession(uid, token))
     }
 
     private fun cloudTracks(id: String): List<Track> {
@@ -704,13 +803,13 @@ class KugouApi @Inject constructor(@ApplicationContext context: Context) {
 
     private fun kugouFailure(code: Int) = StreamStatus(code, "KuGou: " + UiText.RequestFailed() + " ($code)")
 
-    private fun JsonObject.playableUrl(step: Step, tier: String): String? {
+    private fun JsonObject.playableUrl(step: Step, tier: String): AudioVariant? {
         val reply = conceptReply(tier)
         if (reply.url == null) {
             PlaybackTrace(Engine.KugouApi).mark(step, reply.result, reply.code)
             if (reply.code in listOf(401, 403, 429) || reply.code in 500..599) throw kugouFailure(reply.code)
         }
-        return reply.url
+        return reply.url?.let { AudioVariant(it, reply.encoding) }
     }
 
     private fun getJson(url: String): JsonElement {

@@ -16,7 +16,7 @@ class AdaptiveQualityTest {
         meter.sample(1, 20, 1_500_000, 1000)
         assertEquals(HiRes, now())
         assertEquals(HiRes, now(source = Source.Kugou))
-        assertEquals(Lossless, now(source = Source.QQ))
+        assertEquals(HiRes, now(source = Source.QQ))
         assertEquals(Lossless, now(source = Source.Bilibili))
     }
 
@@ -42,6 +42,8 @@ class AdaptiveQualityTest {
         assertEquals(Standard, meter.select(1, 0, 0, false, Source.Netease))
         meter.sample(1, 20, 60_000, 1000)
         assertEquals(Higher, now())
-        assertEquals(Standard, now(source = Source.Qishui))
+        assertEquals(Higher, now(source = Source.Qishui))
+        assertEquals(Higher, now(source = Source.Kugou))
+        assertEquals(Higher, now(source = Source.QQ))
     }
 }

@@ -22,7 +22,15 @@ data class DisplayOptions(
     val tilt: Int = 0,
     val start: Int = 30,
     val curve: Int = 100,
+    val densityMode: UiDensityMode? = null,
 ) {
+    // Use the stored scale only in custom mode. Older archives infer a preset.
+    val uiDensity: UiDensityMode get() = densityMode ?: when {
+        scale < 100 -> UiDensityMode.Compact
+        scale > 100 -> UiDensityMode.Relaxed
+        else -> UiDensityMode.Standard
+    }
+
     fun normalized() = copy(
         size = size.coerceIn(80, 140), scale = scale.coerceIn(85, 120), weight = weight.coerceIn(-300, 300),
         intensity = intensity.coerceIn(0, 4), zoom = zoom.coerceIn(0, 200), light = light.coerceIn(0, 200),

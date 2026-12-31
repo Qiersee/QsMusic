@@ -14,5 +14,9 @@ internal fun Playlist.isWritableDestination(): Boolean =
         Source.QQ -> id.startsWith(QqMusicApi.PLAYLIST_PREFIX) &&
             (id.removePrefix(QqMusicApi.PLAYLIST_PREFIX).toLongOrNull() ?: 0) > 0
         Source.Spotify -> SpotifyApi.isSpotifyId(id) && id.length > SpotifyApi.PREFIX.length
-        else -> false
+        Source.Kugou -> acceptsTracks && id.startsWith("kg:cloud:") && id.length > 9
+        Source.Bilibili -> acceptsTracks && id.startsWith("bili:fav:") && (id.removePrefix("bili:fav:").toLongOrNull() ?: 0) > 0
+        Source.YouTube -> acceptsTracks && id.startsWith("yt:PL") && id.length > 5
+        Source.AppleMusic -> acceptsTracks && id.startsWith("am:p.") && id.length > 5
+        Source.Qishui -> false
     }

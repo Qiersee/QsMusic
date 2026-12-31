@@ -8,6 +8,9 @@ import app.qsmusic.core.model.Artist
 import app.qsmusic.core.model.AudioQuality
 import app.qsmusic.core.model.Playlist
 import app.qsmusic.core.model.Source
+import app.qsmusic.core.data.player.AudioEncoding
+import app.qsmusic.core.data.player.AudioVariant
+import app.qsmusic.core.data.player.chooseAudio
 import app.qsmusic.core.model.Track
 import app.qsmusic.core.model.UiText
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -64,6 +67,7 @@ data class BiliFavFolder(
     val mediaCount: Int,
     val isCreated: Boolean = true,
     val kind: BiliFolderKind = BiliFolderKind.Fav,
+    val isDefault: Boolean = false,
 )
 
 data class BiliUpEntry(
@@ -255,6 +259,7 @@ class BilibiliApi @Inject constructor(
                         mediaCount = item.int("media_count"),
                         isCreated = true,
                         kind = BiliFolderKind.Fav,
+                        isDefault = item.str("attr").toIntOrNull()?.and(2) == 0,
                     )
                 }
             }
@@ -311,6 +316,8 @@ class BilibiliApi @Inject constructor(
                 trackCount = f.mediaCount,
                 creator = creator,
                 subscribed = !f.isCreated,
+                isLiked = f.isDefault,
+                acceptsTracks = f.isCreated && !f.isDefault && f.kind == BiliFolderKind.Fav,
             )
         }
     }
@@ -879,15 +886,13 @@ class BilibiliApi @Inject constructor(
     }
 
     suspend fun songUrl(trackId: String, quality: AudioQuality = AudioQuality.Lossless): String? {
-        val options = streams(trackId) ?: return null
-        val key = when (quality) {
-            AudioQuality.HiRes, AudioQuality.Lossless -> AudioQuality.Lossless
-            AudioQuality.Higher -> AudioQuality.Higher
-            AudioQuality.Exhigh -> AudioQuality.Exhigh
-            else -> AudioQuality.Standard
-        }
-        return (options[key] ?: options[AudioQuality.Exhigh] ?: options.values.firstOrNull())?.second
+        return songVariant(trackId, quality, null)?.url
     }
+
+    internal suspend fun songVariant(trackId: String, quality: AudioQuality, budget: Int?) =
+        streams(trackId).orEmpty().entries.distinctBy { it.value.second }.map { (tier, stream) ->
+            AudioVariant(stream.second, AudioEncoding(tier, if (tier == AudioQuality.Lossless) "flac" else "", stream.first))
+        }.chooseAudio(quality, budget)
 
     internal suspend fun audioOptions(id: String) = streams(id).orEmpty().entries
         .distinctBy { it.value.second }
@@ -923,10 +928,60 @@ class BilibiliApi @Inject constructor(
             return if (url.isBlank()) null else row.int("bandwidth") to url
         }
         buildMap {
-            variant(audios.lastOrNull())?.let { put(AudioQuality.Standard, it) }
-            if (audios.size > 2) variant(audios[audios.size / 2])?.let { put(AudioQuality.Higher, it) }
-            variant(audios.firstOrNull())?.let { put(AudioQuality.Exhigh, it) }
+            val lossy = audios.mapNotNull { variant(it) }.distinctBy { it.second }
+            lossy.lastOrNull()?.let { put(AudioQuality.Standard, it) }
+            if (lossy.size > 2) put(AudioQuality.Higher, lossy[lossy.size / 2])
+            if (lossy.size > 1) put(AudioQuality.Exhigh, lossy.first())
             variant(flacAudio)?.let { put(AudioQuality.Lossless, it) }
+        }
+    }
+
+    private fun ownedFolders(): List<JsonObject> {
+        val uid = profile.value?.uid ?: throw IOException(UiText.SignInTo(Source.Bilibili.label))
+        val reply = getJson("https://api.bilibili.com/x/v3/fav/folder/created/list-all?up_mid=$uid")
+        val folders = (reply["data"] as? JsonObject)?.get("list") as? JsonArray ?: throw IOException(UiText.InvalidResponse())
+        return folders.filterIsInstance<JsonObject>()
+    }
+
+    private fun defaultFolder(folders: List<JsonObject>) = folders.singleOrNull {
+        it.str("attr").toIntOrNull()?.and(2) == 0
+    }?.str("id")?.takeIf { (it.toLongOrNull() ?: 0) > 0 } ?: throw IOException(UiText.InvalidResponse())
+
+    suspend fun favoriteVideos(): Set<String> = withContext(Dispatchers.IO) {
+        val folder = defaultFolder(ownedFolders())
+        val videos = mutableSetOf<String>()
+        for (page in 1..500) {
+            val body = getJson("https://api.bilibili.com/x/v3/fav/resource/list?media_id=$folder&pn=$page&ps=20&platform=web")
+            val data = body["data"] as? JsonObject ?: throw IOException(UiText.InvalidResponse())
+            val rows = data["medias"] as? JsonArray ?: if (data.str("has_more") == "false") break else throw IOException(UiText.InvalidResponse())
+            for (item in rows.filterIsInstance<JsonObject>()) {
+                item.str("bvid").ifBlank { item.str("bv_id") }.takeIf { it.isNotBlank() }?.let(videos::add)
+            }
+            if (rows.size < 20 || data.str("has_more") == "false") break
+        }
+        videos
+    }
+
+    suspend fun editFavorite(track: Track, add: Boolean, playlist: String? = null) = withContext(Dispatchers.IO) {
+        require(track.source == Source.Bilibili)
+        val cookie = prefs.getString(KEY_COOKIE, null).orEmpty()
+        val csrf = cookie.split(';').map(String::trim).firstOrNull { it.startsWith("bili_jct=") }
+            ?.substringAfter('=')?.takeIf { it.isNotBlank() } ?: throw IOException(UiText.SignInTo(Source.Bilibili.label))
+        val folders = ownedFolders()
+        val folder = playlist?.removePrefix(FAV_PREFIX) ?: defaultFolder(folders)
+        require(folders.any { it.str("id") == folder })
+        val bv = track.id.substringBefore('#')
+        require(bv.matches(Regex("BV[A-Za-z0-9]+")))
+        val aid = aidCache[bv] ?: (getJson("https://api.bilibili.com/x/web-interface/view?bvid=$bv")["data"] as? JsonObject)
+            ?.str("aid")?.toLongOrNull()?.takeIf { it > 0 } ?: throw IOException(UiText.InvalidResponse())
+        check(cookie == prefs.getString(KEY_COOKIE, null))
+        val form = okhttp3.FormBody.Builder().add("rid", aid.toString()).add("type", "2")
+            .add(if (add) "add_media_ids" else "del_media_ids", folder).add("csrf", csrf).build()
+        val req = Request.Builder().url("https://api.bilibili.com/x/v3/fav/resource/deal")
+            .header("Cookie", cookie).header("Referer", REFERER).header("User-Agent", UA).post(form).build()
+        http.newCall(req).execute().use { response ->
+            if (!response.isSuccessful || json.parseToJsonElement(response.body.string()).jsonObject.str("code") != "0")
+                throw IOException(UiText.ActionFailed())
         }
     }
 
@@ -971,6 +1026,7 @@ class BilibiliApi @Inject constructor(
             trackCount = 0,
             creator = _profile.value?.nickname ?: "哔哩哔哩",
             subscribed = false,
+            acceptsTracks = true,
             isLiked = false,
         )
     }

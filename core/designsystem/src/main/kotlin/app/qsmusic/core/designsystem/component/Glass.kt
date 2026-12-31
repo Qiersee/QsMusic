@@ -155,8 +155,10 @@ fun GlassMiniPlayer(
     onRetryFailure: ((app.qsmusic.core.model.PlaybackFailure) -> Unit)? = null,
     height: androidx.compose.ui.unit.Dp = MiniPlayerHeight,
     showSubtitle: Boolean = true,
+    powerSaving: Boolean = false,
 ) {
     val track = state.track ?: return
+    val transportMotion = !powerSaving && !rememberReducedMotion()
     val colors = Qs.colors
     val level = LocalGlassLevel.current
     val scope = rememberCoroutineScope()
@@ -183,7 +185,7 @@ fun GlassMiniPlayer(
     val retryPlaybackLabel = stringResource(R.string.mini_player_retry_action)
     val playingStateLabel = when {
         activeFailure != null -> failedStateLabel
-        state.isPlaying -> stringResource(R.string.mini_player_playing)
+        state.transportPlaying -> stringResource(R.string.mini_player_playing)
         else -> stringResource(R.string.mini_player_paused)
     }
     val noPrevDesc = stringResource(R.string.mini_player_no_previous)
@@ -465,14 +467,15 @@ fun GlassMiniPlayer(
                                             }
                                         },
                                     iconSize = 22.dp,
+                                    transportMotion = transportMotion,
                                     enabled = state.hasPrevious,
                                 )
                                 MiniAction.PlayPause -> MotionIconButton(
-                                    if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
+                                    if (state.transportPlaying) R.drawable.ic_pause else R.drawable.ic_play,
                                     when {
                                         activeFailure != null && activeFailure.action == app.qsmusic.core.model.PlaybackRecoveryAction.ReloadCurrent -> retryPlaybackLabel
                                         activeFailure != null -> openPlayerLabel
-                                        state.isPlaying -> UiText.Pause()
+                                        state.transportPlaying -> UiText.Pause()
                                         else -> UiText.Play()
                                     },
                                     if (activeFailure != null) colors.accent else colors.label,
@@ -493,6 +496,7 @@ fun GlassMiniPlayer(
                                         .qsFocusRing(CircleShape)
                                         .semantics { stateDescription = playingStateLabel },
                                     iconSize = 22.dp,
+                                    transportMotion = transportMotion,
                                 )
                                 MiniAction.Next -> MotionIconButton(
                                     R.drawable.ic_next, UiText.NextSong(),
@@ -509,6 +513,7 @@ fun GlassMiniPlayer(
                                             }
                                         },
                                     iconSize = 22.dp,
+                                    transportMotion = transportMotion,
                                     enabled = state.hasNext,
                                 )
                             }
@@ -532,7 +537,7 @@ internal fun isMiniPlayerActionTouch(
     touchX >= actionsLeftInBar && touchX <= actionsRightInBar
 
 @Composable
-internal fun capsuleChromeSurface(
+fun capsuleChromeSurface(
     backdrop: Backdrop,
     liquid: Boolean,
     pressProgress: androidx.compose.runtime.State<Float>? = null,
@@ -567,12 +572,15 @@ private fun navigationCapsuleSurface(
     val shadows = rememberNavigationInnerShadows(appearance.usesBackdrop, renderScale = 0.5f)
     val backdrop = LocalGlassBackdrop.current
     val press = pressProgress ?: remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    return remember(context, appearance, shadows, backdrop, press, layerBlock) {
+    val level = LocalGlassLevel.current
+    return remember(context, appearance, shadows, backdrop, press, layerBlock, level) {
         Modifier.navigationGlassBackground(
             backdrop = backdrop, shape = { com.kyant.shapes.Capsule() },
             containerColor = context.colors.container, navigationMaterial = appearance.usesBackdrop,
             innerShadows = shadows, isDark = context.isDark, materialContext = context,
             pressProgressState = press, layerBlock = layerBlock, appearance = appearance,
-        )
+            containerAlphaMultiplier = glassContainerMultiplier(level),
+            materialPaintAlpha = glassPaintAlpha(level),
+        ).tintNavigationGlass(level, context.isDark)
     }
 }

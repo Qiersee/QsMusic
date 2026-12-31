@@ -47,7 +47,7 @@ import app.qsmusic.core.data.R
 import app.qsmusic.core.data.lyrics.LyricsEmptyReason
 import app.qsmusic.core.data.lyrics.LyricsPaneState
 import app.qsmusic.core.designsystem.component.RecoveryActionSpec
-import app.qsmusic.core.designsystem.component.RecoveryFullState
+import app.qsmusic.core.designsystem.component.RecoveryDiagnosticDisclosure
 import app.qsmusic.core.designsystem.component.RecoveryInlineBanner
 import app.qsmusic.core.designsystem.component.localizedFailureTitle
 import app.qsmusic.core.designsystem.theme.LocalDisplay
@@ -88,6 +88,15 @@ private fun Supplement(text: String?, animate: Boolean, content: @Composable (St
 }
 
 @Composable
+private fun LyricTextAction(label: String, color: Color, action: () -> Unit) {
+    Box(
+        Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = action),
+        contentAlignment = Alignment.CenterStart,
+    ) { Text(label, color = color, fontSize = 14.sp, lineHeight = 19.sp) }
+}
+
+@Composable
 internal fun AppleLyrics(
     lineGap: Float,
     scrubbing: Boolean,
@@ -108,6 +117,8 @@ internal fun AppleLyrics(
     interactive: Boolean = true,
     paneState: LyricsPaneState? = null,
     onManualMatch: (() -> Unit)? = null,
+    emptyStart: Dp = 28.dp,
+    reserveOptions: Boolean = false,
 ) {
     // Swap the text at minimum opacity. The list, gesture state and playback clock stay alive.
     val requested = lyrics ?: paneState?.lyrics
@@ -125,51 +136,40 @@ internal fun AppleLyrics(
     val isLoading = (paneState?.loading == true && activeLyrics?.lines.isNullOrEmpty()) ||
         (paneState == null && activeLyrics == null)
     if (isLoading) {
-        Box(Modifier.fillMaxSize().padding(bottom = bottomInset), contentAlignment = Alignment.Center) {
-            Text(UiText.FindingLyrics(), color = Color.White.copy(alpha = 0.78f), fontSize = 17.sp)
+        Box(Modifier.fillMaxSize().padding(bottom = bottomInset), contentAlignment = Alignment.BottomStart) {
+            Text(UiText.FindingLyrics(), color = Color.White.copy(alpha = .79f), fontSize = 17.sp, lineHeight = 23.sp,
+                modifier = Modifier.padding(start = emptyStart, end = emptyStart + if (reserveOptions) 48.dp else 0.dp,
+                    bottom = 44.dp))
         }
         return
     }
     if (activeLyrics == null || activeLyrics.lines.isEmpty()) {
         val reason = paneState?.emptyReason
-        val manualLabel = stringResource(PlayerR.string.lyrics_match_manually)
-        val retryAction = RecoveryActionSpec(label = UiText.SearchAgain(), onClick = onRetry, primary = true)
-        val manualSecondary = onManualMatch?.let { RecoveryActionSpec(label = manualLabel, onClick = it, primary = false) }
-        val manualPrimary = onManualMatch?.let { RecoveryActionSpec(label = manualLabel, onClick = it, primary = true) }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = bottomInset)
-                .verticalScroll(rememberScrollState()),
-            contentAlignment = Alignment.Center,
-        ) {
-            when (reason) {
-                LyricsEmptyReason.Failed -> RecoveryFullState(
-                    title = localizedFailureTitle(paneState.failureDetail?.kind ?: FailureKind.Unknown),
-                    primaryAction = retryAction,
-                    secondaryAction = manualSecondary,
-                    diagnostics = listOfNotNull(paneState.failureDetail),
-                    onDark = true,
-                    showBrokenWave = true,
-                )
-                LyricsEmptyReason.Instrumental -> RecoveryFullState(
-                    title = stringResource(PlayerR.string.lyrics_instrumental_title),
-                    primaryAction = manualPrimary,
-                    onDark = true,
-                    showBrokenWave = false,
-                )
-                LyricsEmptyReason.SourceDisabled -> RecoveryFullState(
-                    title = stringResource(PlayerR.string.lyrics_disabled_title),
-                    primaryAction = manualPrimary,
-                    onDark = true,
-                    showBrokenWave = false,
-                )
-                LyricsEmptyReason.NotFound, null -> RecoveryFullState(
-                    title = UiText.LyricsNotFound(),
-                    primaryAction = retryAction,
-                    secondaryAction = manualSecondary,
-                    onDark = true,
-                    showBrokenWave = false,
+        val failed = reason == LyricsEmptyReason.Failed
+        val title = when (reason) {
+            LyricsEmptyReason.Failed -> localizedFailureTitle(paneState.failureDetail?.kind ?: FailureKind.Unknown)
+            LyricsEmptyReason.Instrumental -> stringResource(PlayerR.string.lyrics_instrumental_title)
+            LyricsEmptyReason.SourceDisabled -> stringResource(PlayerR.string.lyrics_disabled_title)
+            LyricsEmptyReason.NotFound, null -> stringResource(PlayerR.string.lyrics_no_match)
+        }
+        // Scroll only the copy and actions on short windows. The settings button
+        // floats at the trailing edge of this same space, above the seek bar.
+        Box(Modifier.fillMaxSize().padding(bottom = bottomInset), contentAlignment = Alignment.BottomStart) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(start = emptyStart, end = emptyStart + if (reserveOptions) 48.dp else 0.dp),
+            ) {
+                Text(title, fontSize = 17.sp, lineHeight = 23.sp, color = Color.White.copy(alpha = .79f))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    onManualMatch?.let { action ->
+                        LyricTextAction(stringResource(PlayerR.string.lyrics_manual_search), Color(0xFF62ACFF), action)
+                    }
+                    if (failed || reason == null || reason == LyricsEmptyReason.NotFound) {
+                        LyricTextAction(UiText.Retry(), Color.White.copy(alpha = .8f), onRetry)
+                    }
+                }
+                if (failed) RecoveryDiagnosticDisclosure(
+                    details = listOfNotNull(paneState.failureDetail), onDark = true,
                 )
             }
         }

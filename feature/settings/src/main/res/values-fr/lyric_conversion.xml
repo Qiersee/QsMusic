@@ -7,4 +7,5 @@
         <item>Chinois traditionnel</item>
         <item>Langue de l’application</item>
     </string-array>
+    <string name="inline_lyric_dust">Estomper les paroles pendant les longues pauses</string>
 </resources>

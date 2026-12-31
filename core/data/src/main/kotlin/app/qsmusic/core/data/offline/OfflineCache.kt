@@ -9,6 +9,8 @@ import androidx.media3.datasource.cache.CacheEvictor
 import androidx.media3.datasource.cache.CacheSpan
 import androidx.media3.datasource.cache.ContentMetadata
 import java.util.TreeSet
+import androidx.media3.datasource.cache.ContentMetadataMutations
+import app.qsmusic.core.data.player.AudioEncoding
 import android.content.Context
 import app.qsmusic.core.data.alignment.TemporaryAudio
 import app.qsmusic.core.data.alignment.AlignmentNetworkDenied
@@ -27,7 +29,7 @@ import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.SimpleCache
 import app.qsmusic.core.data.di.AppScope
 import app.qsmusic.core.data.player.StreamResolver
-import app.qsmusic.core.data.player.EmptyStream
+import app.qsmusic.core.data.player.canLowerTier
 import app.qsmusic.core.data.player.playbackOptions
 import app.qsmusic.core.data.settings.SettingsRepository
 import app.qsmusic.core.model.AppSettings
@@ -50,6 +52,9 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * Resolve once, then cache by provider-reported encoding. Legacy keys remain read-only.
+ */
 @OptIn(UnstableApi::class)
 @Singleton
 class OfflineCache @Inject constructor(
@@ -107,33 +112,46 @@ class OfflineCache @Inject constructor(
         _version.update { it + 1 }
     }
 
-    private fun key(source: Source, id: String, q: AudioQuality) = "${source.name.lowercase()}/$id@${q.name}"
+    private fun prefix(source: Source, id: String) = "${source.name.lowercase()}/$id"
 
-    // CacheWriter blocks on a hole owned by the player, including while paused. Give the
-    // explicit fill its own slot. Only complete slots may be selected by a player/decoder.
-    private fun completeResource(source: Source, id: String, quality: AudioQuality): String? {
-        val base = key(source, id, quality)
-        val fill = fillResource(base)
-        return when {
-            cache.containsCompleteAudio(fill) -> fill
-            cache.containsCompleteAudio(base) -> base
-            else -> null
-        }
-    }
+    private fun copies(source: Source, id: String) = audioSlots(prefix(source, id))
+        .filter { cache.containsCompleteAudio(it.key) }
 
-    fun cachedQuality(source: Source, id: String): AudioQuality? {
-        if (!source.supportsCache) return null
-        for (q in AudioQuality.entries.reversed()) {
-            if (completeResource(source, id, q) != null) return q
-        }
-        return null
-    }
+    fun cachedAudio(source: Source, id: String): CachedAudio? =
+        if (source.supportsCache) copies(source, id).firstOrNull()?.let { CachedAudio(it.tier) } else null
 
-    internal fun alignmentCopies(track: Track): List<String> {
-        if (!track.source.supportsCache) return emptyList()
-        return AudioQuality.entries.reversed().flatMap { quality ->
-            val base = key(track.source, track.id, quality)
-            listOf(fillResource(base), base).filter { cache.containsCompleteAudio(it) }
+    internal fun alignmentCopies(track: Track): List<String> =
+        if (track.source.supportsCache) copies(track.source, track.id).map { it.key }.toList() else emptyList()
+
+    private val writing = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val generation = "custom_qs_generation"
+
+    // A partial slot may contain a different file, even at the same bitrate. Only
+    // its current owner can append bytes. Complete and legacy slots are never reset.
+    private fun claim(key: String, encoding: AudioEncoding, resume: String? = null): String? {
+        if (!writing.add(key)) return null
+        var acquired = false
+        try {
+            if (cache.containsCompleteAudio(key)) return null
+            if (resume != null) {
+                if (cache.getContentMetadata(key).get(generation, "") != resume) return null
+                acquired = true
+                return resume
+            }
+            cache.removeResource(key)
+            val version = java.util.UUID.randomUUID().toString()
+            val metadata = ContentMetadataMutations()
+            ContentMetadataMutations.setContentLength(metadata, androidx.media3.common.C.LENGTH_UNSET.toLong())
+            ContentMetadataMutations.setRedirectedUri(metadata, null)
+            cache.applyContentMetadataMutations(key, metadata
+                .set(manualFlag, 0L)
+                .set(generation, version)
+                .set("custom_qs_codec", encoding.codec.take(24))
+                .set("custom_qs_bitrate", encoding.bitrate.toLong()))
+            acquired = true
+            return version
+        } finally {
+            if (!acquired) writing.remove(key)
         }
     }
 
@@ -167,18 +185,17 @@ class OfflineCache @Inject constructor(
         }
     }
 
-    fun isCached(track: Track): Boolean = cachedQuality(track.source, track.id) != null
+    fun isCached(track: Track): Boolean = cachedAudio(track.source, track.id) != null
 
-    private fun wanted(s: AppSettings, source: Source): AudioQuality {
-        val decision = settings.playbackQuality(s, source)
-        return cacheTier(decision.tier, decision.automatic || decision.manual, s.cacheEnabled, s.cacheQuality)
-    }
+    private fun wanted(s: AppSettings, decision: SettingsRepository.PlaybackQuality) =
+        cacheTier(decision.tier, decision.automatic || decision.manual, s.cacheEnabled, s.cacheQuality)
 
     private fun sourceOf(uri: Uri): Source? =
         if (uri.scheme != StreamResolver.SCHEME) null else Source.entries.firstOrNull { it.name.lowercase() == uri.host }
 
-    inner class Factory(private val upstream: DataSource.Factory) : DataSource.Factory {
-        override fun createDataSource(): DataSource = TaggingDataSource(upstream)
+    /** 包在解析直链的数据源外面，供播放器使用。 */
+    inner class Factory(private val upstream: DataSource.Factory, private val resolver: StreamResolver) : DataSource.Factory {
+        override fun createDataSource(): DataSource = TaggingDataSource(upstream, resolver)
     }
 
     // Exclude local/cache reads and first-byte latency. Measure in bounded windows
@@ -209,11 +226,17 @@ class OfflineCache @Inject constructor(
         }
     }
 
-    private inner class TaggingDataSource(private val upstream: DataSource.Factory) : DataSource {
+    private class Selection(val uri: Uri, val local: String? = null,
+        val stream: StreamResolver.Resolved? = null, val version: String? = null)
+
+    private inner class TaggingDataSource(
+        private val upstream: DataSource.Factory, private val resolver: StreamResolver,
+    ) : DataSource {
         private val listeners = mutableListOf<TransferListener>(PlaybackSpeed())
         private var active: DataSource? = null
         private var lease: String? = null
-        private var selected: Pair<Uri, AudioQuality>? = null
+        private var selected: Selection? = null
+        private var writeKey: String? = null
         private var external: Pair<Uri, String>? = null
 
         override fun addTransferListener(transferListener: TransferListener) { listeners += transferListener }
@@ -230,13 +253,13 @@ class OfflineCache @Inject constructor(
             }
             val decision = settings.playbackQuality(s, source)
             val manual = decision.tier.takeIf { decision.manual }
-            val want = cacheTier(decision.tier, decision.automatic || decision.manual, s.cacheEnabled, s.cacheQuality)
+            val want = wanted(s, decision)
             val lx = app.qsmusic.core.data.lx.LxSources
             lx.init(context)
             val continuing = dataSpec.position > 0 && external?.first == uri
             val urls = when {
                 continuing -> sequenceOf(requireNotNull(external).second)
-                dataSpec.position > 0 && selected?.first == uri -> emptySequence()
+                dataSpec.position > 0 && selected?.uri == uri -> emptySequence()
                 lx.entries.value.isEmpty() -> emptySequence()
                 else -> lx.urls(context, source, id, want, uri.getQueryParameter("lx"), manual != null)
             }
@@ -264,39 +287,71 @@ class OfflineCache @Inject constructor(
             val leased = "${source.name.lowercase()}:$id"
             lease = leased
             retain(leased)
-            val have = cachedQuality(source, id)
-            val initial = if (manual == null && have != null && (have.ordinal >= want.ordinal || !s.cacheEnabled)) have else want
-            val previous = selected?.takeIf { it.first == uri }?.second
-            val first = if (dataSpec.position > 0L && previous != null) previous else initial
-            val ladder = playbackOptions(source, first, dataSpec.position)
-            val fallback = have?.takeIf { dataSpec.position == 0L && it != first }
-            val options = if (fallback != null) listOf(first, fallback) else ladder
-            for ((index, q) in options.withIndex()) {
-                val tagged = dataSpec.buildUpon()
-                    .setUri(uri.buildUpon().clearQuery().appendQueryParameter("q", q.name).appendQueryParameter("playback", "1").build())
-                    .setKey(completeResource(source, id, q) ?: key(source, id, q))
-                    .build()
-                val candidate = if (!s.cacheEnabled && q != have) {
-                    plain
-                } else {
-                    val cached = cache.audioSource(upstream.createDataSource(), allowWrites = s.cacheEnabled)
-                    listeners.forEach(cached::addTransferListener)
-                    cached
+            fun local(key: String): Long {
+                // Never let an evicted span silently fall through to a new network file.
+                val reader = CacheDataSource.Factory().setCache(cache).createDataSource()
+                listeners.forEach(reader::addTransferListener)
+                active = reader
+                val length = reader.open(dataSpec.buildUpon().setKey(key).build())
+                selected = Selection(uri, local = key)
+                return length
+            }
+
+            fun remote(stream: StreamResolver.Resolved, resume: Selection? = null): Long {
+                val encoding = stream.encoding
+                val slot = audioSlot(prefix(source, id), encoding.tier)
+                val version = if (s.cacheEnabled && (resume?.version != null ||
+                        resume == null && dataSpec.position == 0L)) {
+                    try { claim(slot, encoding, resume?.version) } catch (_: java.io.IOException) { null }
+                } else null
+                val candidate = if (version == null) plain else {
+                    writeKey = slot
+                    cache.audioSource(upstream.createDataSource()).also { listeners.forEach(it::addTransferListener) }
                 }
                 active = candidate
+                val spec = stream.spec.buildUpon().setPosition(dataSpec.position).setLength(dataSpec.length)
+                    .setKey(slot).build()
+                val length = candidate.open(spec)
+                selected = Selection(uri, stream = stream, version = version)
+                return length
+            }
+
+            val previous = selected?.takeIf { it.uri == uri && dataSpec.position > 0L }
+            if (previous != null) {
+                previous.local?.let { return local(it) }
+                return remote(requireNotNull(previous.stream), previous)
+            }
+            selected = null
+            val complete = copies(source, id).toList()
+            val best = complete.firstOrNull()
+            val ladder = playbackOptions(source, want, dataSpec.position)
+            for ((index, q) in ladder.withIndex()) {
+                val cached = complete.preferredCopy(q, manual != null, decision.offline)
+                if (cached != null) return local(cached.key)
+                val tagged = dataSpec.buildUpon().setUri(uri.buildUpon().clearQuery()
+                    .appendQueryParameter("q", q.name).appendQueryParameter("playback", "1").build()).build()
                 try {
-                    val length = candidate.open(tagged)
-                    selected = uri to q
-                    return length
+                    val stream = resolver.resolveAudio(tagged, decision.budget)
+                    val tier = stream.encoding.tier
+                    val match = complete.firstOrNull { betterCopy(it, tier, manual != null) }
+                    if (match != null && dataSpec.position == 0L) return local(match.key)
+                    return remote(stream)
                 } catch (error: java.io.IOException) {
-                    val unavailable = generateSequence<Throwable>(error) { it.cause }.take(8).any { it is EmptyStream }
-                    if (index == options.lastIndex || (!unavailable && fallback == null) ||
-                        Thread.currentThread().isInterrupted) throw error
-                    candidate.close()
+                    if (Thread.currentThread().isInterrupted || dataSpec.position != 0L) throw error
+                    val unavailable = canLowerTier(error)
+                    if (unavailable && index != ladder.lastIndex) continue
+                    if (best == null) throw error
+                    try { active?.close() } finally { releaseWriter() }
                     active = null
+                    return local(best.key)
                 }
             }
             error("Missing playback quality")
+        }
+
+        private fun releaseWriter() {
+            writeKey?.let(writing::remove)
+            writeKey = null
         }
 
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int = active!!.read(buffer, offset, length)
@@ -305,6 +360,7 @@ class OfflineCache @Inject constructor(
         override fun close() {
             try { active?.close() } finally {
                 active = null
+                releaseWriter()
                 lease?.let(::release)
                 lease = null
                 if (current.cacheEnabled) refresh()
@@ -312,9 +368,11 @@ class OfflineCache @Inject constructor(
         }
     }
 
-    @Volatile private var resolverFactory: DataSource.Factory? = null
+    private class Upstream(val factory: DataSource.Factory, val resolver: StreamResolver)
+    @Volatile private var resolverFactory: Upstream? = null
 
-    fun attach(upstream: DataSource.Factory) { resolverFactory = upstream }
+    /** 播放服务启动时登记解析直链的数据源，「立即缓存」复用它。 */
+    fun attach(upstream: DataSource.Factory, resolver: StreamResolver) { resolverFactory = Upstream(upstream, resolver) }
 
     private val removing = mutableSetOf<String>()
 
@@ -330,7 +388,7 @@ class OfflineCache @Inject constructor(
         track: Track, file: java.io.RandomAccessFile, allowed: () -> Boolean, progress: (Int) -> Unit,
     ) {
         require(track.source.supportsCache)
-        val upstream = resolverFactory ?: throw CacheFillFailed()
+        val upstream = resolverFactory?.factory ?: throw CacheFillFailed()
         val uri = StreamResolver.uriFor(track).buildUpon()
             .appendQueryParameter("q", AudioQuality.Standard.name).appendQueryParameter("playback", "1")
             .appendQueryParameter("alignment", "1").build()
@@ -355,11 +413,13 @@ class OfflineCache @Inject constructor(
     private fun beginFill(track: Track, manual: Boolean, onFailure: () -> Unit): Job? {
         if (track.key in removing || !track.source.supportsCache || track.key in jobs) return null
         val upstream = resolverFactory ?: return null
-        val requested = wanted(current, track.source)
+        val snapshot = current
+        val decision = settings.playbackQuality(snapshot, track.source)
+        val requested = wanted(snapshot, decision)
         synchronized(readers) { _caching.update { it + (track.key to 0f) } }
         val task = scope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
             val complete = kotlinx.coroutines.withTimeoutOrNull(300_000L) {
-                fill(track, requested, upstream)
+                fill(track, requested, upstream, decision.budget)
             }
             if (complete == null) {
                 if (isActive) onFailure()
@@ -383,23 +443,31 @@ class OfflineCache @Inject constructor(
         return task
     }
 
-    private suspend fun fill(track: Track, requested: AudioQuality, upstream: DataSource.Factory): String? {
+    private suspend fun fill(track: Track, requested: AudioQuality, upstream: Upstream, budget: Int?): String? {
         val context = kotlinx.coroutines.currentCoroutineContext()
         val trace = app.qsmusic.core.data.log.PlaybackTrace(app.qsmusic.core.data.log.Engine.OfflineDownloads)
         val uri = StreamResolver.uriFor(track)
         for (quality in playbackOptions(track.source, requested, 0L)) {
-            val resource = fillResource(key(track.source, track.id, quality))
             val tagged = uri.buildUpon().appendQueryParameter("q", quality.name)
                 .appendQueryParameter("playback", "1").build()
-            val spec = DataSpec.Builder().setUri(tagged).setKey(resource).build()
             for (attempt in 0..1) {
                 context.ensureActive()
                 if (attempt > 0) kotlinx.coroutines.delay(850)
+                var claimed: String? = null
                 try {
-                    completeResource(track.source, track.id, quality)?.let { return it }
+                    copies(track.source, track.id).firstOrNull { it.tier == quality }?.let { return it.key }
+                    val stream = kotlinx.coroutines.runInterruptible {
+                        upstream.resolver.resolveAudio(DataSpec.Builder().setUri(tagged).build(), budget)
+                    }
+                    val encoding = stream.encoding
+                    val resource = fillResource(audioSlot(prefix(track.source, track.id), encoding.tier))
+                    if (cache.containsCompleteAudio(resource)) return resource
+                    if (claim(resource, encoding) == null) return null
+                    claimed = resource
+                    val spec = stream.spec.buildUpon().setKey(resource).build()
                     trace.mark(Step.STREAM, ResultCode.BEGIN, quality.ordinal)
                     val source = androidx.media3.datasource.cache.CacheDataSource.Factory()
-                        .setCache(cache).setUpstreamDataSourceFactory(upstream).createDataSourceForDownloading()
+                        .setCache(cache).setUpstreamDataSourceFactory(upstream.factory).createDataSourceForDownloading()
                     val writer = CacheWriter(source, spec, null) { length, cached, _ ->
                         if (context.isActive && length > 0L) {
                             val percent = (100 * cached.toDouble() / length).toInt().coerceIn(0, 99)
@@ -411,17 +479,20 @@ class OfflineCache @Inject constructor(
                     }
                     kotlinx.coroutines.runInterruptible { writer.cache() }
                     if (cache.containsCompleteAudio(resource)) {
-                        trace.mark(Step.STREAM, ResultCode.OK, quality.ordinal)
+                        trace.mark(Step.STREAM, ResultCode.OK, encoding.tier?.ordinal ?: -1)
                         return resource
                     }
                     trace.mark(Step.STREAM, ResultCode.UNAVAILABLE, quality.ordinal)
+                    if (attempt == 1) return null
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    val empty = generateSequence<Throwable>(failure) { it.cause }.take(8).any { it is EmptyStream }
+                    val empty = canLowerTier(failure)
                     trace.mark(Step.STREAM, if (empty) ResultCode.UNAVAILABLE else failureKind(failure), quality.ordinal)
                     if (empty) break
-                    if (failure is app.qsmusic.core.data.player.StreamStatus && failure.status in 400..499) return null
+                    if (app.qsmusic.core.data.player.stopPlaybackRetry(failure) || attempt == 1) return null
+                } finally {
+                    claimed?.let(writing::remove)
                 }
             }
         }
@@ -436,11 +507,7 @@ class OfflineCache @Inject constructor(
         scope.launch(Dispatchers.IO) {
             try {
                 job?.join()
-                AudioQuality.entries.forEach { q ->
-                    val base = key(track.source, track.id, q)
-                    cache.removeResource(base)
-                    cache.removeResource(fillResource(base))
-                }
+                audioSlots(prefix(track.source, track.id)).forEach { cache.removeResource(it.key) }
             } finally {
                 synchronized(this@OfflineCache) { removing.remove(track.key) }
                 refresh()

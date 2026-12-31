@@ -7,4 +7,5 @@
         <item>繁体字に変換</item>
         <item>アプリの言語に合わせる</item>
     </string-array>
+    <string name="inline_lyric_dust">歌詞の間隔が長いとき、ぼかしながら消す</string>
 </resources>

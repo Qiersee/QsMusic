@@ -19,6 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import app.qsmusic.core.designsystem.R
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -46,9 +49,12 @@ fun MotionIconButton(
     iconSize: Dp,
     enabled: Boolean = true,
     disabledReason: String? = null,
+    transportMotion: Boolean? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
+    var skips by remember { mutableIntStateOf(0) }
+    val skip = icon == R.drawable.ic_previous || icon == R.drawable.ic_next
+    val pressed = transportMotion == null && interaction.collectIsPressedAsState().value
     val latestEnabled by rememberUpdatedState(enabled)
     val latestClick by rememberUpdatedState(onClick)
     val press by animateFloatAsState(
@@ -66,7 +72,10 @@ fun MotionIconButton(
                         indication = null,
                         enabled = true,
                         role = Role.Button,
-                        onClick = { dispatchIfEnabled(latestEnabled, latestClick) },
+                        onClick = {
+                            if (latestEnabled && skip && transportMotion == true) skips++
+                            dispatchIfEnabled(latestEnabled, latestClick)
+                        },
                     )
                 } else {
                     Modifier.pointerInput(Unit) {
@@ -86,7 +95,10 @@ fun MotionIconButton(
             },
         contentAlignment = Alignment.Center,
     ) {
-        AnimatedContent(
+        if (transportMotion != null) {
+            if (skip) SkipGlyph(icon == R.drawable.ic_previous, skips, transportMotion, Modifier.size(iconSize), tint)
+            else PlaybackGlyph(icon == R.drawable.ic_pause, transportMotion, Modifier.size(iconSize), tint)
+        } else AnimatedContent(
             icon,
             transitionSpec = {
                 (scaleIn(initialScale = 0.5f, animationSpec = spring(dampingRatio = 0.62f, stiffness = 520f)) + fadeIn(tween(120))) togetherWith

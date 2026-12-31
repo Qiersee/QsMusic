@@ -37,6 +37,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
@@ -204,21 +205,36 @@ class DesktopLyricsOverlay @Inject constructor(
                         OverlayTick(style, state, (offsets[state.track?.key] ?: 0L) + (device?.offsetMs ?: 0L))
                     }
                 }
-            }.combine(displayLyrics) { tick, loaded -> tick to loaded }.collect { (tick, loaded) ->
+            }.combine(displayLyrics) { tick, loaded -> tick to loaded }.collectLatest { (tick, loaded) ->
                 val track = tick?.state?.track
                 if (tick == null || !tick.style.enabled || track == null) {
                     detach()
-                    return@collect
+                    return@collectLatest
                 }
                 ensureAttached(tick.style)
                 applyStyleIfChanged(tick.style)
                 val lyrics = loaded?.takeIf { it.first == track.key }?.second ?: Lyrics.Empty
-                val index = lyrics.leadIndexAt(tick.state.positionNow() + tick.offsetMs)
-                val (line, trans) = resolveLine(track, lyrics, index, tick.style.showTranslation)
-                updateText(line, trans, tick.state.isPlaying)
-                val timed = if (tick.style.wordSync) lyrics.lines.getOrNull(index) else null
-                withContext(Dispatchers.Main.immediate) {
-                    mainText?.sync(timed, tick.state, tick.offsetMs, tick.style.wordGlow)
+                val clock = tick.state
+                while (isActive) {
+                    val now = clock.overlayPosition(tick.offsetMs)
+                    val index = lyrics.leadIndexAt(now)
+                    val (line, trans) = resolveLine(track, lyrics, index, tick.style.showTranslation)
+                    val timed = if (tick.style.wordSync) lyrics.lines.getOrNull(index) else null
+                    withContext(Dispatchers.Main.immediate) {
+                        updateText(line, trans, clock.isPlaying)
+                        mainText?.sync(timed, clock, tick.offsetMs, tick.style.wordGlow)
+                    }
+                    if (!clock.isPlaying || clock.isBuffering || lyrics.untimed) break
+                    val current = lyrics.indexAt(now)
+                    val next = lyrics.lines.getOrNull(current + 1)?.startMs
+                    val leadEnd = if (index != current) lyrics.lines.getOrNull(index)?.let { lead ->
+                        lead.words.maxOfOrNull { it.startMs + it.durationMs } ?: lead.endMs
+                    }?.takeIf { it > now } else null
+                    val boundary = minOf(next ?: Long.MAX_VALUE, leadEnd ?: Long.MAX_VALUE)
+                    if (boundary == Long.MAX_VALUE || boundary <= now ||
+                        clock.durationMs > 0L && boundary > clock.durationMs + tick.offsetMs) break
+                    val wait = overlayDelay(clock.overlayPosition(tick.offsetMs), boundary, clock.playbackSpeed)
+                    kotlinx.coroutines.delay(wait ?: 1L)
                 }
             }
         }

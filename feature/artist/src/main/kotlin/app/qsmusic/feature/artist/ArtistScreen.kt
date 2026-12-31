@@ -293,7 +293,7 @@ private fun Hero(
     onPlay: () -> Unit,
     onFollow: () -> Unit,
 ) {
-    val widthPx = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
+    val widthPx = with(LocalDensity.current) { app.qsmusic.core.designsystem.theme.LocalUiWindow.current.widthDp.dp.roundToPx() }
     val context = LocalContext.current
     val videoUrl = artistArt?.videoUrl?.takeIf { animatedArtwork }
     var videoReady by remember(videoUrl) { mutableStateOf(false) }
@@ -438,9 +438,9 @@ private fun TopSongs(
     onPlay: (Int) -> Unit,
     menu: (Track) -> List<MorphMenuItem>,
 ) {
-    val window = LocalConfiguration.current
-    val pageWidth = (window.screenWidthDp - 40).coerceIn(200, 420).dp
-    val rows = app.qsmusic.core.designsystem.component.PhoneContentLayout.shelfRows(window.screenHeightDp)
+    val window = app.qsmusic.core.designsystem.theme.LocalUiWindow.current
+    val pageWidth = (window.widthDp - 40).coerceIn(200, 420).dp
+    val rows = app.qsmusic.core.designsystem.component.PhoneContentLayout.shelfRows(window.heightDp)
     LazyHorizontalGrid(
         rows = GridCells.Fixed(rows),
         modifier = Modifier.fillMaxWidth().height(64.dp * rows),

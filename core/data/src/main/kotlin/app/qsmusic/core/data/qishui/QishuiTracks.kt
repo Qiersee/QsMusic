@@ -16,7 +16,7 @@ import kotlin.math.abs
 internal const val QISHUI_PC_UA = "LunaPC/3.0.0(290101097)"
 internal const val QISHUI_WEB_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
 
-internal data class QishuiStream(val quality: AudioQuality, val bitrate: Int, val url: String)
+internal data class QishuiStream(val quality: AudioQuality, val bitrate: Int, val url: String, val codec: String = "")
 
 internal fun List<QishuiStream>.forQuality(requested: AudioQuality): String? =
     lastOrNull { it.quality <= requested }?.url ?: firstOrNull()?.url
@@ -166,7 +166,7 @@ internal class QishuiTracks(
                 bitrate >= 96000 -> AudioQuality.Higher
                 else -> AudioQuality.Standard
             }
-            choices += QishuiStream(tier, bitrate, url)
+            choices += QishuiStream(tier, bitrate, url, meta.text("vtype").orEmpty().lowercase())
         }
         fun collect(element: JsonElement?, depth: Int = 0) {
             if (depth > 10) return

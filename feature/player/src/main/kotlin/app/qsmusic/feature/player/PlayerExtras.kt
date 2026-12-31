@@ -238,7 +238,7 @@ internal fun PlayingFrom(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .align(Alignment.CenterEnd)
+                        .align(if (context == null) Alignment.Center else Alignment.CenterEnd)
                         .onSizeChanged { rightBadgeW = it.width }
                         .graphicsLayer {
                             alpha = compactAlpha * split

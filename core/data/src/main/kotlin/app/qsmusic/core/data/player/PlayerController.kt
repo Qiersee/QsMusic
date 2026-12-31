@@ -1094,6 +1094,8 @@ class PlayerController @Inject constructor(
             it.copy(
                 track = currentTrack,
                 isPlaying = c.isPlaying,
+                playRequested = (c.playWhenReady || waitingForWeb) && c.playerError == null &&
+                    c.playbackState != Player.STATE_ENDED && currentTrack != null,
                 isBuffering = c.playbackState == Player.STATE_BUFFERING,
                 positionMs = heard?.now(now)?.coerceAtMost(c.duration.takeIf { d -> d > 0 } ?: Long.MAX_VALUE) ?: c.currentPosition,
                 sampledAt = now,

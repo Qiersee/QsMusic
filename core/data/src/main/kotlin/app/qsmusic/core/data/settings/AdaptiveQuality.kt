@@ -5,6 +5,7 @@ import app.qsmusic.core.model.Source
 
 /** Only real network transfers contribute. Never change representations at a byte offset. */
 internal class AdaptiveQuality {
+    private val midTierSources = setOf(Source.Netease, Source.Bilibili, Source.Qishui, Source.Kugou, Source.QQ)
     private var network = Long.MIN_VALUE
     private var at = 0L
     private var estimate = 0L
@@ -24,6 +25,11 @@ internal class AdaptiveQuality {
         at = now
     }
 
+    // Preserve the headroom of the original 720 kbps -> 320 kbps rule.
+    @Synchronized
+    fun measuredBudget(id: Long, now: Long): Int? =
+        if (samples > 0 && id == network && now - at in 0..90_000L) (estimate * 4 / 9).toInt() else null
+
     @Synchronized
     fun select(id: Long, now: Long, downKbps: Int, wifi: Boolean, source: Source?): AudioQuality {
         val fresh = network == id && now - at in 0..90_000L
@@ -36,10 +42,12 @@ internal class AdaptiveQuality {
         }
         return when {
             bps >= 10_000_000 && fresh && samples >= 2 &&
-                (source == null || source == Source.Netease || source == Source.Kugou) -> AudioQuality.HiRes
+                (source == null || source == Source.Netease || source == Source.Kugou || source == Source.QQ) -> AudioQuality.HiRes
             bps >= 3_000_000 -> AudioQuality.Lossless
+            // The common Qishui AAC ladder peaks around 257 kbps, below 320 kbps.
+            fresh && source == Source.Qishui && bps >= 585_000 -> AudioQuality.Exhigh
             bps >= 720_000 -> AudioQuality.Exhigh
-            bps >= 440_000 && (source == Source.Netease || source == Source.Bilibili) -> AudioQuality.Higher
+            bps >= 440_000 && source in midTierSources -> AudioQuality.Higher
             else -> AudioQuality.Standard
         }
     }

@@ -1,0 +1,12 @@
+<resources>
+    <string name="welcome_2027">新年快樂</string>
+    <string name="celebrate_2027">出發！</string>
+    <string name="skip_release_notes">版本更新後不自動顯示更新日誌</string>
+    <string name="skip_special_welcome">不顯示特殊開屏資訊（節日等）</string>
+    <string name="player_header_0">顯示 Playing From</string>
+    <string name="player_header_1">顯示 Lyrics 歌詞來源</string>
+    <string name="player_header_2">降低播放器控制項的透明度</string>
+    <string name="qq_confirm">我已登入</string>
+    <string name="qq_checking">正在確認…</string>
+    <string name="qq_retry">未確認登入 · 重試</string>
+</resources>

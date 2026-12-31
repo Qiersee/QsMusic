@@ -1,0 +1,4 @@
+<resources>
+    <string name="lyrics_no_match">一致する歌詞が見つかりませんでした。</string>
+    <string name="lyrics_manual_search">手動で検索</string>
+</resources>

@@ -1,0 +1,9 @@
+<resources>
+    <string name="song_info">О песне</string>
+    <string name="song_album">Альбом</string>
+    <string name="song_year">Год выпуска</string>
+    <string name="song_label">Лейбл</string>
+    <string name="song_duration">Длительность</string>
+    <string name="song_artist_bio">Об исполнителе</string>
+    <string name="song_album_notes">Об альбоме</string>
+</resources>

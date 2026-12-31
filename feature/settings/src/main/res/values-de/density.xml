@@ -1,0 +1,10 @@
+<resources>
+    <string name="ui_density">Darstellung</string>
+    <string-array name="ui_density_modes">
+        <item>Systemstandard</item>
+        <item>Benutzerdefiniert</item>
+        <item>Kompakt</item>
+        <item>Standard</item>
+        <item>Großzügig</item>
+    </string-array>
+</resources>

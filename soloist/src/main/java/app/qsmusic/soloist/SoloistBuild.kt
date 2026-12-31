@@ -26,10 +26,12 @@ internal class SoloistBuild private constructor(
 
         val b20 by lazy { verify("soloist-arm64-v1|20261225182459|2.1.1|13783293|9370d9c48e5b02da17103068b6951e99a08de07bacf37242b9b9005b0c514a04|33859248|34f78d88adfa052e97498474aea0eb29632a1281854726851d784173f2d06ca3|MEQCIEIbWn9XGeR2HFk0Ex5qqzq14JubpZQ7UdgWivdopv0uAiAUB5XSSxA4ctxNyRB9h+1x1oeN+AqZQz5bdAYf6lkXWQ==") }
 
-        val bundled by lazy { verify("soloist-arm64-v1|20261230062336|2.1.1|13755866|21ed7154667bbcd4407d658ad102ea74c4817ef2b3ce1c62583ff7c600b9921a|33810224|6a895c4db9266e8bf87fd4f6681eb0cb9c0ca502909cdf7b156e3ec9892dacc5|MEQCIA5+SIkDnyrhUO4QPJUY5dkfRfUagobRxiYsfLww7JRvAiB2JmLWbHTWb9PdXQdAxBgcOMc/SLiyx1Yt3BFxjzeEaA==") }
+        val b21 by lazy { verify("soloist-arm64-v1|20261230062336|2.1.1|13755866|21ed7154667bbcd4407d658ad102ea74c4817ef2b3ce1c62583ff7c600b9921a|33810224|6a895c4db9266e8bf87fd4f6681eb0cb9c0ca502909cdf7b156e3ec9892dacc5|MEQCIA5+SIkDnyrhUO4QPJUY5dkfRfUagobRxiYsfLww7JRvAiB2JmLWbHTWb9PdXQdAxBgcOMc/SLiyx1Yt3BFxjzeEaA==") }
+
+        val bundled by lazy { verify("soloist-arm64-v1|20261231162937|2.1.1|13866121|b7789e32625e38fff3ee6fd7a0cac8f1fe1aa540f9b3568b847b4adbe6ed38cd|34056112|c82bb96ba6e42e819b3ce696bf7c25c00ec05e4f335dcf167577fc2a45b1d62b|MEQCICtap4EWjI/Sfw2xdOFA0bb/0piMxmEAknSH+PVmpzMTAiBkzL01G1j6F3TRayg4FJeu7YBPPPvx6IKXAU6WOm3CAA==") }
 
         // Older installations may predate the local signed build cache.
-        val knownBuilds by lazy { listOf(bundled, b20, b18, previous, prior, legacy) }
+        val knownBuilds by lazy { listOf(bundled, b21, b20, b18, previous, prior, legacy) }
 
         fun verify(text: String): SoloistBuild {
             require(text.length in 1..LIMIT && text.all { it.code in 33..126 })

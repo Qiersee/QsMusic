@@ -26,14 +26,19 @@ class StreamResolver(
     private val settings: app.qsmusic.core.data.settings.SettingsRepository,
 ) : ResolvingDataSource.Resolver {
 
-    override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
+    override fun resolveDataSpec(dataSpec: DataSpec): DataSpec =
+        resolveAudio(dataSpec, null).spec
+
+    internal class Resolved(val spec: DataSpec, val encoding: AudioEncoding = AudioEncoding(null))
+
+    internal fun resolveAudio(dataSpec: DataSpec, budget: Int?): Resolved {
         val uri = dataSpec.uri
-        if (uri.scheme != SCHEME) return dataSpec
+        if (uri.scheme != SCHEME) return Resolved(dataSpec)
         val id = uri.lastPathSegment ?: throw EmptyStream(UiText.InvalidSongUrl())
         if (uri.host == Source.Local.name.lowercase()) {
             val contentUri = app.qsmusic.core.data.local.LocalMusicRepository.contentUri(id)
                 ?: throw EmptyStream(UiText.InvalidSongUrl())
-            return dataSpec.withUri(contentUri)
+            return Resolved(dataSpec.withUri(contentUri))
         }
         val quality = uri.getQueryParameter("q")?.let { runCatching { app.qsmusic.core.model.AudioQuality.valueOf(it) }.getOrNull() }
             ?: runBlocking { settings.currentQuality() }
@@ -44,22 +49,22 @@ class StreamResolver(
             else -> Engine.Resolver
         })
         trace.mark(Step.RESOLVE, ResultCode.BEGIN)
-        val url = try {
+        val stream = try {
             when (uri.host) {
                 Source.Netease.name.lowercase() -> runBlocking {
-                    netease.songUrl(id, quality.neteaseLevel)
+                    netease.songVariant(id, quality.neteaseLevel)
                 } ?: throw EmptyStream("NetEase: " + UiText.NoStreamAvailableCheckYourSignIn())
                 Source.Kugou.name.lowercase() -> runBlocking {
-                    kugou.songUrl(id, quality, playback = uri.getQueryParameter("playback") == "1")
+                    kugou.songVariant(id, quality, playback = uri.getQueryParameter("playback") == "1")
                 } ?: throw EmptyStream("KuGou: " + UiText.NoStreamAvailableCheckYourSignIn())
                 Source.QQ.name.lowercase() -> runBlocking {
-                    qq.songUrl(id, quality)
+                    qq.songVariant(id, quality)
                 } ?: throw EmptyStream("QQ Music: " + UiText.NoStreamAvailableCheckYourSignIn())
                 Source.Bilibili.name.lowercase() -> runBlocking {
-                    bilibili.songUrl(id, quality)
+                    bilibili.songVariant(id, quality, budget)
                 } ?: throw EmptyStream("Bilibili: " + UiText.NoStreamAvailableCheckYourSignIn())
                 Source.Qishui.name.lowercase() -> runBlocking {
-                    qishui.playbackUrl(id, quality, trace)
+                    qishui.playbackVariant(id, quality, trace, budget)
                 } ?: throw EmptyStream("Qishui: " + UiText.NoStreamAvailableCheckYourSignIn())
                 else -> throw EmptyStream(UiText.PlaybackUnavailableFromThisSource())
             }
@@ -76,6 +81,7 @@ class StreamResolver(
             }
             throw e
         }
+        val url = stream.url
         if (url.isBlank()) {
             trace.mark(Step.RESOLVE, ResultCode.UNAVAILABLE)
             throw EmptyStream(UiText.NoStreamAvailableCheckYourSignIn())
@@ -94,7 +100,7 @@ class StreamResolver(
         }
         val builder = dataSpec.buildUpon().setUri(parsedUri)
         if (headers.isNotEmpty()) builder.setHttpRequestHeaders(headers)
-        return builder.build()
+        return Resolved(builder.build(), stream.encoding)
     }
 
     companion object {

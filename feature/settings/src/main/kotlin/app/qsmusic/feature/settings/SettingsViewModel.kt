@@ -164,6 +164,7 @@ class SettingsViewModel @Inject constructor(
     fun setLetterLyrics(value: Boolean) = viewModelScope.launch { settingsRepository.setLetterLyrics(value) }
     fun setNavBarMaterial(value: app.qsmusic.core.model.NavBarMaterial) = viewModelScope.launch { settingsRepository.setNavBarMaterial(value) }
     fun setLyricAlignment(value: LyricAlignment) = viewModelScope.launch { settingsRepository.setLyricAlignment(value) }
+    fun setInlineLyricDust(value: Boolean) = viewModelScope.launch { settingsRepository.setInlineLyricDust(value) }
     fun setInlineLyric(value: Boolean) = viewModelScope.launch { settingsRepository.setInlineLyric(value) }
     fun setAnimatedArtwork(value: Boolean) = viewModelScope.launch { settingsRepository.setAnimatedArtwork(value) }
 
@@ -247,6 +248,8 @@ class SettingsViewModel @Inject constructor(
     fun setFloatingLyricShadowColor(argb: Int) = viewModelScope.launch { settingsRepository.setFloatingLyricShadowColor(argb) }
     fun setFloatingLyricStroke(enabled: Boolean) = viewModelScope.launch { settingsRepository.setFloatingLyricStroke(enabled) }
     fun setFloatingLyricStrokeColor(argb: Int) = viewModelScope.launch { settingsRepository.setFloatingLyricStrokeColor(argb) }
+    fun setSkipReleaseNotes(value: Boolean) = viewModelScope.launch { settingsRepository.setSkipReleaseNotes(value) }
+    fun setSkipWelcome(value: Boolean) = viewModelScope.launch { settingsRepository.setSkipWelcome(value) }
     fun setAutoCheckUpdates(value: Boolean) = viewModelScope.launch { settingsRepository.setAutoCheckUpdates(value) }
     val floatingLyricsRows = desktopLyricsOverlay.occupiedRows
     fun resetLyricsPosition() = desktopLyricsOverlay.resetPosition()

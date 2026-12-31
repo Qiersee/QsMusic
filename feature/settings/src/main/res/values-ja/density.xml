@@ -1,0 +1,10 @@
+<resources>
+    <string name="ui_density">表示内容</string>
+    <string-array name="ui_density_modes">
+        <item>システムに合わせる</item>
+        <item>カスタム</item>
+        <item>コンパクト</item>
+        <item>標準</item>
+        <item>ゆったり</item>
+    </string-array>
+</resources>

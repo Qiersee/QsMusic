@@ -710,9 +710,9 @@ private fun CompactTrackGridRow(
     currentKey: String?,
     onPlay: (Int) -> Unit,
 ) {
-    val window = androidx.compose.ui.platform.LocalConfiguration.current
-    val rows = app.qsmusic.core.designsystem.component.PhoneContentLayout.shelfRows(window.screenHeightDp)
-    val pageWidth = (window.screenWidthDp - 64).coerceIn(200, 380).dp
+    val window = app.qsmusic.core.designsystem.theme.LocalUiWindow.current
+    val rows = app.qsmusic.core.designsystem.component.PhoneContentLayout.shelfRows(window.heightDp)
+    val pageWidth = (window.widthDp - 64).coerceIn(200, 380).dp
     val pages = remember(tracks, rows) { tracks.chunked(rows) }
     LazyRow(
         contentPadding = PaddingValues(horizontal = 20.dp),
@@ -773,7 +773,7 @@ private fun AlbumShelfRow(
     onOpenAlbum: (String) -> Unit,
 ) {
     val side = app.qsmusic.core.designsystem.component.PhoneContentLayout.shelfCover(
-        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+        app.qsmusic.core.designsystem.theme.LocalUiWindow.current.widthDp
     ).dp
     LazyRow(
         contentPadding = PaddingValues(horizontal = 20.dp),
@@ -851,7 +851,7 @@ private fun PlaylistShelfRow(
     onLoadMore: () -> Unit,
 ) {
     val side = app.qsmusic.core.designsystem.component.PhoneContentLayout.shelfCover(
-        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+        app.qsmusic.core.designsystem.theme.LocalUiWindow.current.widthDp
     ).dp
     LazyRow(
         contentPadding = PaddingValues(horizontal = 20.dp),
@@ -914,7 +914,7 @@ private fun ChartShelfRow(
     val cardBg = if (isDark) Color(0xFF1C1C20) else Color(0xFFF5F5F7)
     val cardBorder = if (isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.05f)
     val cardShape = RoundedCornerShape(16.dp)
-    val chartWidth = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp - 72).coerceIn(200, 320).dp
+    val chartWidth = (app.qsmusic.core.designsystem.theme.LocalUiWindow.current.widthDp - 72).coerceIn(200, 320).dp
     LazyRow(
         contentPadding = PaddingValues(horizontal = 20.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),

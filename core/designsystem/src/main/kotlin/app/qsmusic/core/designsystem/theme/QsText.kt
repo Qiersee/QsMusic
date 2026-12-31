@@ -24,6 +24,18 @@ private val LocalFaces = staticCompositionLocalOf<Map<String, FontFamily>> { emp
 @Composable
 fun DisplayProvider(options: DisplayOptions, content: @Composable () -> Unit) {
     val density = LocalDensity.current
+    val window = rememberUiWindow(options.uiDensity, options.size, options.scale)
+    val effective = remember(density, window.density, options.size) {
+        AppDensity(density, window.density, options.size / 100f)
+    }
+    val platform = androidx.compose.ui.platform.LocalViewConfiguration.current
+    val touch = remember(platform, effective) {
+        val minSize = platform.minimumTouchTargetSize
+        val factor = (density.density / effective.density).coerceAtLeast(1f)
+        object : androidx.compose.ui.platform.ViewConfiguration by platform {
+            override val minimumTouchTargetSize = DpSize(minSize.width * factor, minSize.height * factor)
+        }
+    }
     val files = LocalContext.current.filesDir
     val faces by produceState<Map<String, FontFamily>>(emptyMap(), options.fonts) {
         value = withContext(Dispatchers.IO) {
@@ -57,7 +69,9 @@ fun DisplayProvider(options: DisplayOptions, content: @Composable () -> Unit) {
         io.github.neoruaa.glasmio.ui.LocalNavigationText provides navText,
         LocalDisplay provides options,
         LocalFaces provides faces,
-        LocalDensity provides Density(density.density * options.scale / 100f, density.fontScale * options.size / 100f),
+        LocalUiWindow provides window,
+        androidx.compose.ui.platform.LocalViewConfiguration provides touch,
+        LocalDensity provides effective,
         content = content,
     )
 }

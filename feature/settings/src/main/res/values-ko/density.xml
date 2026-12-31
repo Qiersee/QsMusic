@@ -1,0 +1,10 @@
+<resources>
+    <string name="ui_density">화면 표시</string>
+    <string-array name="ui_density_modes">
+        <item>시스템 설정 사용</item>
+        <item>사용자 지정</item>
+        <item>좁게</item>
+        <item>표준</item>
+        <item>넓게</item>
+    </string-array>
+</resources>

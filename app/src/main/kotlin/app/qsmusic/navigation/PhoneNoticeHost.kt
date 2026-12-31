@@ -73,31 +73,20 @@ private data class Notice(
 @Composable
 internal fun PhoneNoticeHost(
     source: com.kyant.backdrop.Backdrop?,
+    powerSaving: Boolean, isYearEdition: Boolean,
     localNotes: Boolean, onLocalNotes: (Boolean) -> Unit,
     onRecord: (Boolean) -> Unit, onExpanded: (Boolean) -> Unit, onDark: Boolean,
     ready: Boolean, feedback: Boolean, update: ReleaseInfo?, failure: PlaybackFailure?,
     dismissFeedback: () -> Unit, dismissUpdate: () -> Unit,
     releaseSheet: ReleaseInfo?, presentRelease: (ReleaseInfo) -> Unit, closeRelease: () -> Unit,
 ) {
-    val context = LocalContext.current.applicationContext
-    var pendingVersion by remember(context) { mutableStateOf<Long?>(null) }
-    LaunchedEffect(context) {
-        pendingVersion = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val version = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
-            val prefs = context.getSharedPreferences("release_notes", android.content.Context.MODE_PRIVATE)
-            pendingChangelog(version, prefs.getLong("displayed", 0L))
-        }
+    val festiveNotes = remember(localNotes, isYearEdition) {
+        localNotes && isYearEdition && withinYearWelcome(java.time.LocalDate.now())
     }
-    if (localNotes) {
+    if (festiveNotes) {
+        YearWelcome(powerSaving, startOnNotes = true) { onLocalNotes(false) }
+    } else if (localNotes) {
         ReleaseSheet(null) { onLocalNotes(false) }
-        // Count a real presentation, never a background launch or a deferred request.
-        LaunchedEffect(pendingVersion) {
-            val version = pendingVersion?.takeIf { it > 0L } ?: return@LaunchedEffect
-            withFrameMillis { }
-            context.getSharedPreferences("release_notes", android.content.Context.MODE_PRIVATE)
-                .edit().putLong("displayed", version).apply()
-            pendingVersion = 0L
-        }
     }
     val showingRelease = localNotes || releaseSheet != null
     if (!localNotes && releaseSheet != null) ReleaseSheet(releaseSheet, closeRelease)
@@ -136,7 +125,7 @@ internal fun PhoneNoticeHost(
     }
     val problem = stringResource(SR.string.notice_problem)
     // Keep the selected content stable throughout opening, nested routes and reverse motion.
-    LaunchedEffect(current, resumed, ready, showingRelease, reported, queued, feedback, update, pendingVersion) {
+    LaunchedEffect(current, resumed, ready, showingRelease, reported, queued, feedback, update) {
         if (!resumed || current != null || showingRelease) return@LaunchedEffect
         val event = queued
         val failed = reported
@@ -155,12 +144,6 @@ internal fun PhoneNoticeHost(
                     Kind.PlaybackError -> Notice(event.kind, event.text, actionsHint)
                     else -> Notice(event.kind, event.text)
                 }.copy(eventId = event.id)
-            }
-            pendingVersion == null -> return@LaunchedEffect
-            ready && (pendingVersion ?: 0L) > 0L -> {
-                // Let the landing screen settle before animating the sheet.
-                delay(360)
-                onLocalNotes(true)
             }
             ready && decision?.kind == StartupBannerKind.FeedbackReply ->
                 current = Notice(Kind.Feedback, feedbackTitle, feedbackHint)
@@ -253,9 +236,12 @@ internal fun PhoneNoticeHost(
                 }
             }
         } else {
+            val hostDensity = androidx.compose.ui.platform.LocalDensity.current
             Popup(alignment = Alignment.TopCenter, properties = PopupProperties(focusable = false, clippingEnabled = false)) {
-                Box(Modifier.statusBarsPadding().padding(top = 6.dp)) {
-                    NoticePill(notice, onDark, quiet, resumed, false, finish)
+                CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides hostDensity) {
+                    Box(Modifier.statusBarsPadding().padding(top = 6.dp)) {
+                        NoticePill(notice, onDark, quiet, resumed, false, finish)
+                    }
                 }
             }
         }
@@ -543,8 +529,7 @@ private val noteMarkers = setOf("[!IMPORTANT]", "[!NOTE]", "[!TIP]", "[!CAUTION]
 
 /** Render GitHub callouts as native, selectable text. Never interpret remote HTML as UI. */
 @Composable
-private fun NoteText(text: String, color: Color, surface: Modifier, bold: Boolean) {
-    val accent = Qs.colors.action
+internal fun NoteText(text: String, color: Color, surface: Modifier, bold: Boolean, accent: Color = Qs.colors.action) {
     val annotated = androidx.compose.ui.text.buildAnnotatedString {
         var pos = 0
         for (match in noteLink.findAll(text)) {
@@ -569,15 +554,13 @@ internal fun pendingChangelog(version: Long, displayed: Long): Long =
     if (version > displayed) version else 0L
 
 @Composable
-internal fun ReleaseSheet(info: ReleaseInfo?, close: () -> Unit) {
-    val context = LocalContext.current
+internal fun releaseLines(info: ReleaseInfo?): List<Triple<Boolean, Boolean, String>> {
     val resources = androidx.compose.ui.platform.LocalResources.current
     val notes = info?.notes ?: remember(resources, androidx.compose.ui.platform.LocalConfiguration.current) {
         resources.openRawResource(R.raw.release_notes).bufferedReader().use { it.readText() }
     }
-    val published = if (info == null) stringResource(SR.string.full_changelog) else stringResource(Icons.string.release_published, info.tag)
     val empty = stringResource(Icons.string.release_empty)
-    val lines = remember(notes, empty) {
+    return remember(notes, empty) {
         notes.ifBlank { empty }.lineSequence().map { it.trim() }.map { line ->
             val quote = line.startsWith("> ")
             val text = if (quote) line.drop(2).trimStart() else line
@@ -587,6 +570,13 @@ internal fun ReleaseSheet(info: ReleaseInfo?, close: () -> Unit) {
             Triple(quote, heading, if (text == ">" || text in noteMarkers) "" else clean)
         }.filter { it.third.isNotBlank() }.toList()
     }
+}
+
+@Composable
+internal fun ReleaseSheet(info: ReleaseInfo?, close: () -> Unit) {
+    val context = LocalContext.current
+    val published = if (info == null) stringResource(SR.string.full_changelog) else stringResource(Icons.string.release_published, info.tag)
+    val lines = releaseLines(info)
     QsGlasmioSheet(
         title = published,
         expandable = true,

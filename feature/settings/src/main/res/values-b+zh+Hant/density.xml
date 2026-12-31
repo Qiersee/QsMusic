@@ -1,0 +1,10 @@
+<resources>
+    <string name="ui_density">顯示內容</string>
+    <string-array name="ui_density_modes">
+        <item>跟隨系統</item>
+        <item>自訂</item>
+        <item>緊湊</item>
+        <item>標準</item>
+        <item>寬鬆</item>
+    </string-array>
+</resources>

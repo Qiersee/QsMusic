@@ -26,6 +26,8 @@ data class PlaybackState(
     val notice: PlaybackNotice? = null,
     val context: PlayContext? = null,
     val playbackSpeed: Float = 1f,
+    /** Presentation only. Never use a pending play request to advance lyrics or the clock. */
+    val playRequested: Boolean = false,
 ) {
     fun singleTrackLocked(settings: AppSettings) = settings.dimSingleTrack && queue.size == 1
 
@@ -34,6 +36,7 @@ data class PlaybackState(
 
     val upNext: List<Track> get() = if (index in queue.indices) queue.drop(index + 1) else emptyList()
     val loading: Boolean get() = isBuffering && !isPlaying
+    val transportPlaying: Boolean get() = isPlaying || playRequested
 
     /** Best estimate of the current position, advancing between samples while playing. */
     fun positionNow(now: Long = monotonicMs()): Long {

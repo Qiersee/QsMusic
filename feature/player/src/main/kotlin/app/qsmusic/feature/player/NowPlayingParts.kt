@@ -1,5 +1,8 @@
 package app.qsmusic.feature.player
 
+import app.qsmusic.core.designsystem.component.PlaybackGlyph
+import app.qsmusic.core.designsystem.component.SkipGlyph
+
 import app.qsmusic.core.designsystem.component.qsTick
 import app.qsmusic.core.designsystem.component.qsTap
 import androidx.compose.ui.graphics.Brush
@@ -15,17 +18,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -189,41 +187,30 @@ internal fun TransportButton(
     icon: Int,
     label: String,
     iconSize: Dp,
+    motion: Boolean,
     swap: Boolean? = null,
     loading: Boolean = false,
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val press by animateFloatAsState(if (pressed) 0.8f else 1f, spring(dampingRatio = 0.55f, stiffness = 600f), label = "press")
+    var clicks by remember { mutableIntStateOf(0) }
     val dim by animateFloatAsState(if (loading) 0.5f else 1f, tween(220), label = "loadingDim")
     Box(
         Modifier
             .size(iconSize * 1.9f)
             .graphicsLayer { alpha = if (enabled) 1f else .32f }
-            .clickable(interaction, null, enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .clickable(interaction, null, enabled = enabled, role = androidx.compose.ui.semantics.Role.Button) {
+                if (swap == null && motion) clicks++
+                onClick()
+            }
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
         if (swap == null) {
-            Icon(painterResource(icon), null, Modifier.size(iconSize).graphicsLayer { scaleX = press; scaleY = press }, tint = Color.White)
+            SkipGlyph(icon == R.drawable.ic_previous, clicks, motion, Modifier.size(iconSize))
         } else {
-            AnimatedContent(
-                swap,
-                transitionSpec = {
-                    (scaleIn(initialScale = 0.4f, animationSpec = spring(dampingRatio = 0.6f, stiffness = 500f)) + fadeIn(tween(120))) togetherWith
-                        (scaleOut(targetScale = 0.4f, animationSpec = tween(140)) + fadeOut(tween(100)))
-                },
-                label = "playPause",
-            ) { playing ->
-                Icon(
-                    painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play),
-                    null,
-                    Modifier.size(iconSize).graphicsLayer { scaleX = press; scaleY = press; alpha = dim },
-                    tint = Color.White,
-                )
-            }
+            PlaybackGlyph(swap, motion, Modifier.size(iconSize).graphicsLayer { alpha = dim })
         }
     }
 }
@@ -650,7 +637,7 @@ internal fun AppleQueue(p: PlaybackState, player: PlayerViewModel, compact: Bool
         if (queue.isEmpty()) {
             Text(UiText.QueueIsEmpty(), color = Color.White.copy(alpha = 0.5f), fontSize = 15.sp, modifier = Modifier.padding(horizontal = 28.dp, vertical = 24.dp))
         }
-        LazyColumn(Modifier.fillMaxSize(), state = queueList, contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize().queueLowerEdge(queueList), state = queueList, contentPadding = PaddingValues(bottom = 44.dp)) {
             itemsIndexed(queue, key = { i, s -> "$i-${s.key}" }) { i, s ->
                 val queueIndex = i
                 val lifted = draggingIndex == i

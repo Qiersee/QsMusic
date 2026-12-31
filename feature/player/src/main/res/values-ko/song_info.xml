@@ -1,0 +1,9 @@
+<resources>
+    <string name="song_info">곡 정보</string>
+    <string name="song_album">앨범</string>
+    <string name="song_year">발매 연도</string>
+    <string name="song_label">음반사</string>
+    <string name="song_duration">재생 시간</string>
+    <string name="song_artist_bio">아티스트 소개</string>
+    <string name="song_album_notes">앨범 소개</string>
+</resources>

@@ -114,6 +114,8 @@ data class AppSettings(
     val navBarMaterial: NavBarMaterial = NavBarMaterial.Liquid,
     val lyricAlignment: LyricAlignment = LyricAlignment.Start,
     val inlineLyric: Boolean = true,
+    val inlineLyricDust: Boolean = true,
+    /** Apple Music 式动态封面。 */
     val animatedArtwork: Boolean = true,
     val autoWifiQuality: Boolean = false,
     val autoCellularQuality: Boolean = false,
@@ -173,6 +175,8 @@ data class AppSettings(
     val floatingLyricStroke: Boolean = false,
     val floatingLyricStrokeColor: Int = 0xFF000000.toInt(),
     val autoCheckUpdates: Boolean = true,
+    val skipReleaseNotes: Boolean = false,
+    val skipWelcome: Boolean = false,
     val personalization: Personalization = Personalization(),
 ) {
     val convertLyricScript: Boolean get() = lyricScriptTarget != LyricScriptTarget.Off

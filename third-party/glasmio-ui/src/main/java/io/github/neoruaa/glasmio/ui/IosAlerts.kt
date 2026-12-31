@@ -65,7 +65,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.window.DialogProperties
 import io.github.neoruaa.glasmio.glass.render.Backdrop
@@ -157,7 +156,7 @@ fun GlasmioAlertDialog(
         windowToken = properties.windowToken,
     )
     val dismiss = { if (visible) onDismissRequest() }
-    Dialog(onDismissRequest = dismiss, properties = fullScreenProperties) {
+    HostDensityDialog(onDismissRequest = dismiss, properties = fullScreenProperties) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         val focusManager = LocalFocusManager.current
         val imeStart = WindowInsets.imeAnimationSource
@@ -502,4 +501,3 @@ fun GlasmioAlertTextField(
         },
     )
 }
-

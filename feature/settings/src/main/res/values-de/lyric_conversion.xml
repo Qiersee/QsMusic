@@ -7,4 +7,5 @@
         <item>Langzeichen</item>
         <item>App-Sprache</item>
     </string-array>
+    <string name="inline_lyric_dust">Liedtext bei langen Pausen weich ausblenden</string>
 </resources>

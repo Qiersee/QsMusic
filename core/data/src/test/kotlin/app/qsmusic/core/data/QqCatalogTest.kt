@@ -18,6 +18,45 @@ class QqCatalogTest {
         assertEquals(listOf("M500audio.mp3", "C400audio.m4a"), media.variants(AudioQuality.Standard))
     }
 
+    @Test fun extendedTiersRequirePositiveSizesAndOptIn() {
+        val song = QqMedia.parse(row("""{"mid":"m","file":{"media_mid":"x","size_hires":101,"size_192aac":"23"}}"""))!!
+        assertEquals(listOf("RS01x.flac","F000x.flac","M800x.mp3","C600x.m4a","M500x.mp3","C400x.m4a"),
+            song.variants(AudioQuality.HiRes, true))
+        assertFalse(song.variants(AudioQuality.HiRes).any { it.isExtendedQq() })
+        assertEquals("C600x.m4a", song.variants(AudioQuality.Higher, true).first())
+        assertFalse(song.variants(AudioQuality.Standard, true).any { it.isExtendedQq() })
+        assertFalse(song.copy(hires = null, aac192 = false).variants(AudioQuality.HiRes, true).any { it.isExtendedQq() })
+    }
+
+    @Test fun newTiersAreNotInferredFromPositionsOrDuplicateUrls() {
+        val files = listOf("RS01x.flac", "F000x.flac", "C600x.m4a")
+        val result = qqVariants(row("""{"midurlinfo":[
+            {"filename":"RS01x.flac","result":0,"purl":"a?a=2"},
+            {"filename":"F000x.flac","result":0,"purl":"a?a=1"},
+            {"filename":"C600x.m4a","result":0,"purl":"b"}]}"""), files)
+        assertEquals(listOf(AudioQuality.Lossless, AudioQuality.Higher), result.values.map { it.encoding.tier })
+        assertTrue(qqVariants(row("""{"midurlinfo":[{"result":0,"purl":"unknown"}]}"""), files).isEmpty())
+        assertTrue(qqVariants(row("""{"midurlinfo":[{"filename":"RS01x.flac","result":104003,"purl":"a"}]}"""), files).isEmpty())
+    }
+
+    @Test fun onlyHighDepthFlacHeadersQualify() {
+        val head = ByteArray(42)
+        "fLaC".toByteArray().copyInto(head)
+        head[7] = 34
+        head[18] = 0x17
+        head[19] = 0x70
+        head[20] = 3
+        head[21] = 0x70
+        assertTrue(qqHeaderMatches("RS01x.flac", head))
+        assertFalse(qqHeaderMatches("RS01x.flac", head.copyOf(21)))
+        head[20] = 2
+        head[21] = 0xf0.toByte()
+        assertFalse(qqHeaderMatches("RS01x.flac", head))
+        assertFalse(qqHeaderMatches("C600x.m4a", head))
+        "ftyp".toByteArray().copyInto(head, 4)
+        assertTrue(qqHeaderMatches("C600x.m4a", head))
+    }
+
     @Test fun supportsLegacyPlaylistFields() {
         val item = QqMedia.parse(row("""{"songid":"91","songmid":"abc","strMediaMid":"def","songtype":5}"""))!!
         assertEquals("def", item.file)

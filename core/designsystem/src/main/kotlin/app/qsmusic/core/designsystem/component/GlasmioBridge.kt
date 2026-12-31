@@ -188,6 +188,7 @@ internal fun GlasmioGlassSurface(
                     },
                 backdrop = backdrop,
                 shape = Capsule(),
+                navigationSurfaceAlphaMultiplier = glassContainerMultiplier(LocalGlassLevel.current),
                 enabled = canActivate,
                 onClick = if (canActivate) {
                     { dispatchIfEnabled(latestEnabled) { latestTap(touch.down, touch.size) } }
@@ -370,6 +371,7 @@ fun QsGlasmioSheet(
             }
         }
         val shape = androidx.compose.material3.BottomSheetDefaults.ExpandedShape
+        val hostDensity = androidx.compose.ui.platform.LocalDensity.current
         androidx.compose.material3.ModalBottomSheet(
             shape = shape,
             onDismissRequest = onDismissRequest,
@@ -379,26 +381,28 @@ fun QsGlasmioSheet(
             dragHandle = null,
             contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         ) {
-            // The outer modifier precedes Material's slide offset. Paint inside the moving surface.
-            androidx.compose.foundation.layout.Column(
-                Modifier.fillMaxWidth()
-                    .then(if (!expandable) Modifier else Modifier.fillMaxHeight().layout { measurable, constraints ->
-                        // Material offsets the whole full-height layout. Limit only its inner viewport
-                        // so the footer remains on screen at the half-height anchor.
-                        val height = constraints.maxHeight
-                        val offset = runCatching { state.requireOffset() }.getOrDefault(height / 2f)
-                        val visible = (height - offset.toInt()).coerceIn(height / 2, height)
-                        val child = measurable.measure(constraints.copy(minHeight = visible, maxHeight = visible))
-                        layout(child.width, height) { child.place(0, 0) }
-                    })
-                    .frostedDialog(shape, sheetBg)
-                    .windowInsetsPadding(androidx.compose.material3.BottomSheetDefaults.windowInsets),
-            ) {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    androidx.compose.material3.BottomSheetDefaults.DragHandle()
+            CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides hostDensity) {
+                // The outer modifier precedes Material's slide offset. Paint inside the moving surface.
+                androidx.compose.foundation.layout.Column(
+                    Modifier.fillMaxWidth()
+                        .then(if (!expandable) Modifier else Modifier.fillMaxHeight().layout { measurable, constraints ->
+                            // Material offsets the whole full-height layout. Limit only its inner viewport
+                            // so the footer remains on screen at the half-height anchor.
+                            val height = constraints.maxHeight
+                            val offset = runCatching { state.requireOffset() }.getOrDefault(height / 2f)
+                            val visible = (height - offset.toInt()).coerceIn(height / 2, height)
+                            val child = measurable.measure(constraints.copy(minHeight = visible, maxHeight = visible))
+                            layout(child.width, height) { child.place(0, 0) }
+                        })
+                        .frostedDialog(shape, sheetBg)
+                        .windowInsetsPadding(androidx.compose.material3.BottomSheetDefaults.windowInsets),
+                ) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        androidx.compose.material3.BottomSheetDefaults.DragHandle(width = 54.dp, height = 3.dp)
+                    }
+                    sheetTitle(requestClose)
+                    CompositionLocalProvider(LocalSheetClose provides requestClose) { content() }
                 }
-                sheetTitle(requestClose)
-                CompositionLocalProvider(LocalSheetClose provides requestClose) { content() }
             }
         }
         return
