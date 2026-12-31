@@ -15,6 +15,8 @@ Para a maioria dos dispositivos, baixe a versão ARM64, que ocupa menos espaço.
 
 O projeto é recente. Continuamos a aprimorá-lo e algumas funções ainda precisam de ajustes.
 
+<img src="1000-downloads.png" width="280" alt="Em 31 de dezembro de 2026, o QsMusic alcançou 1.000 downloads no GitHub e no site oficial">
+
 ## Telas
 
 | Início | Em reprodução | Letras bilíngues | Favoritos por serviço |

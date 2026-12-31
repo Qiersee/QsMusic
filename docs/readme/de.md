@@ -15,6 +15,8 @@ Für die meisten Geräte genügt die kleinere ARM64-APK.
 
 Das Projekt ist noch jung. Wir arbeiten weiter daran, denn einige Funktionen brauchen noch Feinschliff.
 
+<img src="1000-downloads.png" width="280" alt="QsMusic erreichte am 31. Dezember 2026 insgesamt 1.000 Downloads auf GitHub und der offiziellen Website">
+
 ## Einblicke
 
 | Startseite | Wiedergabe | Zweisprachige Liedtexte | Favoriten nach Dienst |

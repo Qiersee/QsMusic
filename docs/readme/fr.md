@@ -15,6 +15,8 @@ Pour la plupart des appareils, téléchargez la version ARM64, plus légère.
 
 Le projet est encore jeune. Nous continuons à l’améliorer et certaines fonctions restent à affiner.
 
+<img src="1000-downloads.png" width="280" alt="Le 31 décembre 2026, QsMusic a atteint 1 000 téléchargements sur GitHub et le site officiel">
+
 ## Aperçu
 
 | Accueil | En lecture | Paroles bilingues | Favoris par service |

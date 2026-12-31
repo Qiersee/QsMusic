@@ -15,6 +15,8 @@ For most devices, download the smaller ARM64 APK.
 
 QsMusic is still young. We’re improving it, and some features may feel unfinished.
 
+<img src="1000-downloads.png" width="280" alt="QsMusic reached 1,000 downloads across GitHub and the official website on December 31, 2026">
+
 ## Screenshots
 
 | Home | Now playing | Bilingual lyrics | Favorites across services |
